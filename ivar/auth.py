@@ -1,0 +1,447 @@
+"""Authentication, account self-service, users and permissions."""
+import os
+import secrets
+from datetime import timedelta
+
+from flask import Blueprint, g, jsonify, make_response, request
+
+from .core import (ACTIONS, ACTION_LABELS, MODULES, ROLES, STATUSES, ApiError, T, audit, body, check_pw,
+                   client_ip, commit, create_session, hash_pw, has, iso, login_required, make_token, norm_name,
+                   now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
+                   send_email, set_cookie, use_token, valid_email, validate_password)
+
+bp = Blueprint('auth', __name__, url_prefix='/api')
+LOCK_AFTER = 8
+
+
+def public_user(u):
+    p = perms_of(u)
+    return {'id': u['id'], 'role': u['role'], 'role_label': ROLES.get(u['role']), 'full_name': u['full_name'],
+            'email': u['email'], 'email_verified': bool(u['email_verified']), 'phone': u['phone'],
+            'status': u['status'], 'must_change_password': bool(u['must_change_password']),
+            'perms': {m: sorted(a) for m, a in p.items()}, 'tenant_id': u['tenant_id']}
+
+
+def base_url():
+    return (os.environ.get('IVAR_BASE_URL') or request.host_url).rstrip('/')
+
+
+# ---------------------------------------------------------------- setup (first run)
+@bp.get('/status')
+def status():
+    n = qone('SELECT COUNT(*) c FROM users')['c']
+    return jsonify({'needs_setup': n == 0, 'smtp_configured': bool(os.environ.get('SMTP_HOST')),
+                    'setup_token_required': True})
+
+
+@bp.post('/setup')
+def setup():
+    """One-time first-run: creates the lounge, the Owner and (optionally) the Developer Super Admin."""
+    if qone('SELECT COUNT(*) c FROM users')['c']:
+        raise ApiError('تم إعداد النظام مسبقاً', 403)
+    rate_limit('setup:' + client_ip(), 10, 600)
+    d = body()
+    expected = os.environ.get('IVAR_SETUP_TOKEN', '')
+    if not expected or not secrets.compare_digest(str(d.get('setup_token', '')), expected):
+        raise ApiError('رمز الإعداد غير صحيح', 403)
+    email = valid_email(d.get('owner_email'))
+    name = (d.get('owner_name') or '').strip()
+    if len(name) < 3:
+        raise ApiError('اسم المالك مطلوب')
+    pw = d.get('owner_password')
+    validate_password(pw)
+    lounge = (d.get('lounge_name') or 'IVAR GAMING').strip()[:80]
+    tid = run('INSERT INTO tenants(name,slug,status,plan,created_at) VALUES(?,?,?,?,?)',
+              (lounge, 'main', 'active', 'owner', now())).lastrowid
+    run('INSERT INTO branches(tenant_id,name) VALUES(?,?)', (tid, 'الفرع الرئيسي'))
+    run('INSERT INTO warehouses(tenant_id,name) VALUES(?,?)', (tid, 'المخزن الرئيسي'))
+    run('INSERT INTO settings(tenant_id,key,value) VALUES(?,?,?)', (tid, 'business_name', lounge))
+    uid = run('INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,phone,password_hash,created_at) '
+              'VALUES(?,?,?,?,?,?,?,?,?)',
+              (tid, 'owner', email, 0, name, norm_name(name), d.get('owner_phone'), hash_pw(pw), now())).lastrowid
+    audit('setup_owner', 'user', uid, new={'email': email, 'role': 'owner'}, user_id=uid, tenant_id=tid)
+    verify_sent = send_email(email, 'IVAR GAMING — تأكيد البريد الإلكتروني',
+                             f'مرحباً {name}\nاضغط الرابط لتأكيد بريدك:\n{base_url()}/#/verify/'
+                             f'{make_token(uid, "email_verify", hours=48)}')
+    dev_email = (d.get('developer_email') or '').strip()
+    dev_link = None
+    if dev_email:
+        dev_email = valid_email(dev_email)
+        dev_name = (d.get('developer_name') or 'مطوّر النظام').strip()
+        did = run('INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,password_hash,'
+                  'must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                  (tid, 'developer_super_admin', dev_email, 0, dev_name, norm_name(dev_name),
+                   hash_pw(secrets.token_urlsafe(24)), 1, now())).lastrowid
+        audit('setup_developer', 'user', did, new={'email': dev_email, 'role': 'developer_super_admin'},
+              user_id=uid, tenant_id=tid)
+        tok = make_token(did, 'password_reset', hours=72)
+        link = f'{base_url()}/#/reset/{tok}'
+        if not send_email(dev_email, 'IVAR GAMING — تفعيل حساب مطوّر النظام',
+                          f'تم إنشاء حساب مطوّر النظام لك. عيّن كلمة مرورك من الرابط:\n{link}'):
+            dev_link = link
+    commit()
+    return jsonify({'ok': True, 'verification_email_sent': verify_sent, 'developer_link': dev_link,
+                    'note': None if verify_sent else 'لم يُضبط البريد (SMTP) بعد؛ لن يصل رابط التأكيد حتى يُضبط.'})
+
+
+# ---------------------------------------------------------------- login / logout
+@bp.post('/login')
+def login():
+    d = body()
+    ident = (d.get('identifier') or '').strip()
+    pw = d.get('password') or ''
+    if not ident or not pw:
+        raise ApiError('أدخل الاسم أو البريد وكلمة المرور')
+    rate_limit('login:' + client_ip(), 30, 300)
+    if '@' in ident:
+        cands = qall('SELECT * FROM users WHERE lower(email)=? ', (ident.lower(),))
+    else:
+        tenants = qall("SELECT id FROM tenants WHERE status='active'")
+        slug = (d.get('lounge') or '').strip()
+        if slug:
+            t = qone('SELECT id FROM tenants WHERE slug=?', (slug,))
+            tenants = [t] if t else []
+        elif len(tenants) > 1:
+            raise ApiError('حدد رمز الصالة')
+        cands = []
+        for t in tenants:
+            cands += qall("SELECT * FROM users WHERE tenant_id=? AND name_norm=? AND role IN ('employee','manager')",
+                          (t['id'], norm_name(ident)))
+    chosen = None
+    fail_user = None
+    for u in cands:
+        fail_user = fail_user or u
+        if u['locked_until'] and u['locked_until'] > now():
+            continue
+        if check_pw(pw, u['password_hash']):
+            chosen = u
+            break
+    if chosen is None:
+        for u in cands:
+            n = u['failed_logins'] + 1
+            lock = None
+            if n >= LOCK_AFTER:
+                lock = iso(now_dt() + timedelta(minutes=15))
+                n = 0
+            run('UPDATE users SET failed_logins=?,locked_until=? WHERE id=?', (n, lock, u['id']))
+        audit('login_failed', 'user', fail_user['id'] if fail_user else None, new={'identifier': ident[:60]},
+              tenant_id=fail_user['tenant_id'] if fail_user else None)
+        commit()
+        raise ApiError('بيانات الدخول غير صحيحة', 401)
+    u = chosen
+    if u['status'] != 'active':
+        raise ApiError('هذا الحساب غير نشط: ' + STATUSES.get(u['status'], ''), 403)
+    if u['tenant_id']:
+        t = qone('SELECT status FROM tenants WHERE id=?', (u['tenant_id'],))
+        if t and t['status'] != 'active':
+            raise ApiError('اشتراك هذه الصالة موقوف', 403)
+    run('UPDATE users SET failed_logins=0,locked_until=NULL,last_login=? WHERE id=?', (now(), u['id']))
+    tok, csrf = create_session(u['id'])
+    g.user = u
+    audit('login', 'user', u['id'], user_id=u['id'], tenant_id=u['tenant_id'])
+    commit()
+    resp = make_response(jsonify({'user': public_user(u), 'csrf': csrf}))
+    set_cookie(resp, tok)
+    return resp
+
+
+@bp.post('/logout')
+def logout():
+    if g.get('sess'):
+        run('UPDATE sessions SET revoked=1 WHERE id=?', (g.sess['id'],))
+    resp = make_response(jsonify({'ok': True}))
+    resp.delete_cookie('ivar_session', path='/')
+    return resp
+
+
+@bp.get('/me')
+@login_required
+def me():
+    return jsonify({'user': public_user(g.user), 'csrf': g.sess['csrf'],
+                    'business_name': (qone('SELECT name FROM tenants WHERE id=?', (g.user['tenant_id'],)) or {}).get('name')})
+
+
+# ---------------------------------------------------------------- account self-service
+@bp.patch('/account/profile')
+@login_required
+def update_profile():
+    d = body()
+    name = (d.get('full_name') or g.user['full_name']).strip()
+    if len(name) < 3:
+        raise ApiError('الاسم قصير جداً')
+    if g.user['role'] == 'employee' and name != g.user['full_name']:
+        raise ApiError('تغيير اسم الموظف يتم من المالك')
+    run('UPDATE users SET full_name=?,name_norm=?,phone=? WHERE id=?',
+        (name, norm_name(name), (d.get('phone') or '').strip() or None, g.user['id']))
+    audit('profile_update', 'user', g.user['id'], old={'full_name': g.user['full_name'], 'phone': g.user['phone']},
+          new={'full_name': name, 'phone': d.get('phone')})
+    return jsonify({'ok': True})
+
+
+@bp.post('/account/password')
+@login_required
+def change_password():
+    d = body()
+    rate_limit('pw:%s' % g.user['id'], 10, 600)
+    if not check_pw(d.get('current_password') or '', g.user['password_hash']):
+        raise ApiError('كلمة المرور الحالية غير صحيحة', 403)
+    validate_password(d.get('new_password'))
+    if d.get('new_password') == d.get('current_password'):
+        raise ApiError('اختر كلمة مرور مختلفة عن الحالية')
+    run('UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?', (hash_pw(d['new_password']), g.user['id']))
+    revoke_user_sessions(g.user['id'], except_id=g.sess['id'])
+    audit('password_change', 'user', g.user['id'])
+    if g.user['email']:
+        send_email(g.user['email'], 'IVAR GAMING — تم تغيير كلمة المرور',
+                   'تم تغيير كلمة مرور حسابك. إن لم تكن أنت، تواصل مع المالك فوراً.')
+    return jsonify({'ok': True})
+
+
+@bp.post('/account/email/request')
+@login_required
+def email_request():
+    d = body()
+    if not g.user['email']:
+        raise ApiError('هذا الحساب لا يعتمد على البريد')
+    rate_limit('em:%s' % g.user['id'], 5, 3600)
+    if not check_pw(d.get('current_password') or '', g.user['password_hash']):
+        raise ApiError('كلمة المرور غير صحيحة', 403)
+    new = valid_email(d.get('new_email'))
+    if qone('SELECT id FROM users WHERE lower(email)=?', (new,)):
+        raise ApiError('هذا البريد مستخدم')
+    tok = make_token(g.user['id'], 'email_change', new_email=new, hours=24)
+    sent = send_email(new, 'IVAR GAMING — تأكيد البريد الجديد',
+                      f'لتأكيد تغيير بريدك افتح الرابط:\n{base_url()}/#/confirm-email/{tok}')
+    audit('email_change_requested', 'user', g.user['id'], new={'new_email': new})
+    if not sent:
+        raise ApiError('تعذر إرسال رسالة التأكيد (البريد غير مضبوط). لم يتغير البريد القديم.', 503)
+    return jsonify({'ok': True, 'message': 'أُرسل رابط التأكيد إلى البريد الجديد. يبقى البريد القديم فعالاً حتى التأكيد.'})
+
+
+@bp.post('/account/email/confirm')
+def email_confirm():
+    t = use_token(body().get('token'), 'email_change')
+    u = qone('SELECT * FROM users WHERE id=?', (t['user_id'],))
+    if qone('SELECT id FROM users WHERE lower(email)=? AND id!=?', (t['new_email'], u['id'])):
+        raise ApiError('هذا البريد مستخدم')
+    old = u['email']
+    run('UPDATE users SET email=?,email_verified=1 WHERE id=?', (t['new_email'], u['id']))
+    revoke_user_sessions(u['id'])
+    audit('email_changed', 'user', u['id'], old={'email': old}, new={'email': t['new_email']},
+          user_id=u['id'], tenant_id=u['tenant_id'])
+    if old:
+        send_email(old, 'IVAR GAMING — تم تغيير البريد', f'تم تغيير بريد الحساب إلى {t["new_email"]}.')
+    return jsonify({'ok': True})
+
+
+@bp.post('/account/email/verify')
+def email_verify():
+    t = use_token(body().get('token'), 'email_verify')
+    run('UPDATE users SET email_verified=1 WHERE id=?', (t['user_id'],))
+    u = qone('SELECT tenant_id FROM users WHERE id=?', (t['user_id'],))
+    audit('email_verified', 'user', t['user_id'], user_id=t['user_id'], tenant_id=u['tenant_id'])
+    return jsonify({'ok': True})
+
+
+@bp.post('/account/email/resend')
+@login_required
+def email_resend():
+    if g.user['email_verified'] or not g.user['email']:
+        raise ApiError('البريد مؤكد مسبقاً')
+    rate_limit('rs:%s' % g.user['id'], 3, 3600)
+    tok = make_token(g.user['id'], 'email_verify', hours=48)
+    if not send_email(g.user['email'], 'IVAR GAMING — تأكيد البريد', f'{base_url()}/#/verify/{tok}'):
+        raise ApiError('البريد (SMTP) غير مضبوط على الخادم، تعذر الإرسال', 503)
+    return jsonify({'ok': True})
+
+
+@bp.get('/account/sessions')
+@login_required
+def my_sessions():
+    rows = qall('SELECT id,created_at,last_seen,ip,user_agent FROM sessions WHERE user_id=? AND revoked=0 AND expires_at>? '
+                'ORDER BY last_seen DESC', (g.user['id'], now()))
+    for r in rows:
+        r['current'] = r['id'] == g.sess['id']
+    return jsonify({'sessions': rows})
+
+
+@bp.post('/account/sessions/revoke-others')
+@login_required
+def revoke_others():
+    revoke_user_sessions(g.user['id'], except_id=g.sess['id'])
+    audit('sessions_revoked_others', 'user', g.user['id'])
+    return jsonify({'ok': True})
+
+
+@bp.delete('/account/sessions/<int:sid>')
+@login_required
+def revoke_one(sid):
+    run('UPDATE sessions SET revoked=1 WHERE id=? AND user_id=?', (sid, g.user['id']))
+    return jsonify({'ok': True})
+
+
+# ---------------------------------------------------------------- password recovery
+@bp.post('/password/forgot')
+def forgot():
+    d = body()
+    rate_limit('fg:' + client_ip(), 5, 3600)
+    email = (d.get('email') or '').strip().lower()
+    u = qone("SELECT * FROM users WHERE lower(email)=? AND status='active'", (email,)) if email else None
+    if u:
+        tok = make_token(u['id'], 'password_reset', hours=1)
+        send_email(u['email'], 'IVAR GAMING — استعادة كلمة المرور', f'{base_url()}/#/reset/{tok}')
+        audit('password_reset_requested', 'user', u['id'], user_id=u['id'], tenant_id=u['tenant_id'])
+    return jsonify({'ok': True, 'message': 'إن كان البريد مسجلاً فسيصلك رابط الاستعادة.'})
+
+
+@bp.post('/password/reset')
+def reset():
+    d = body()
+    validate_password(d.get('new_password'))
+    t = use_token(d.get('token'), 'password_reset')
+    u = qone('SELECT * FROM users WHERE id=?', (t['user_id'],))
+    run('UPDATE users SET password_hash=?,must_change_password=0,failed_logins=0,locked_until=NULL '
+        'WHERE id=?', (hash_pw(d['new_password']), u['id']))
+    revoke_user_sessions(u['id'])
+    audit('password_reset', 'user', u['id'], user_id=u['id'], tenant_id=u['tenant_id'])
+    return jsonify({'ok': True})
+
+
+# ---------------------------------------------------------------- user management (owner / developer)
+def _manageable(uid):
+    u = qone('SELECT * FROM users WHERE id=? AND tenant_id=?', (uid, T()))
+    if not u:
+        raise ApiError('المستخدم غير موجود', 404)
+    if u['role'] == 'owner' and g.user['role'] != 'owner':
+        raise ApiError('لا يمكن تعديل حساب المالك', 403)
+    if u['role'] == 'developer_super_admin' and g.user['role'] not in ('owner', 'developer_super_admin'):
+        raise ApiError('غير مسموح', 403)
+    return u
+
+
+@bp.get('/users')
+@owner_or_dev
+def users_list():
+    rows = qall('SELECT id,role,full_name,email,email_verified,phone,status,perm_mode,last_login,created_at '
+                'FROM users WHERE tenant_id=? ORDER BY id', (T(),))
+    for r in rows:
+        r['role_label'] = ROLES.get(r['role'])
+        r['status_label'] = STATUSES.get(r['status'])
+    return jsonify({'users': rows, 'modules': MODULES, 'actions': ACTION_LABELS, 'roles': ROLES, 'statuses': STATUSES})
+
+
+@bp.post('/users')
+@owner_or_dev
+def users_create():
+    d = body()
+    role = d.get('role')
+    if role not in ('manager', 'employee', 'developer_super_admin'):
+        raise ApiError('الدور غير صالح')
+    if role == 'developer_super_admin' and g.user['role'] not in ('owner', 'developer_super_admin'):
+        raise ApiError('غير مسموح', 403)
+    name = (d.get('full_name') or '').strip()
+    if len(name) < 3:
+        raise ApiError('الاسم مطلوب (الاسم الثلاثي للموظف)')
+    if role == 'employee' and len(name.split()) < 3:
+        raise ApiError('الموظف يدخل بالاسم الثلاثي: أدخل ثلاث كلمات على الأقل')
+    email = valid_email(d['email']) if (d.get('email') or role != 'employee') else None
+    if email and qone('SELECT id FROM users WHERE lower(email)=?', (email,)):
+        raise ApiError('البريد مستخدم')
+    link = None
+    if role == 'employee':
+        pw = d.get('password')
+        validate_password(pw)
+        must = 1
+    else:
+        pw = secrets.token_urlsafe(24)
+        must = 1
+    uid = run('INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,phone,password_hash,'
+              'must_change_password,perm_mode,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+              (T(), role, email, 0, name, norm_name(name), d.get('phone'), hash_pw(pw), must,
+               'custom' if role == 'manager' else 'default', now())).lastrowid
+    if role != 'employee':
+        tok = make_token(uid, 'password_reset', hours=72)
+        l = f'{base_url()}/#/reset/{tok}'
+        if not send_email(email, 'IVAR GAMING — تفعيل حسابك', f'عيّن كلمة مرورك من الرابط:\n{l}'):
+            link = l
+    audit('user_create', 'user', uid, new={'role': role, 'full_name': name, 'email': email})
+    return jsonify({'id': uid, 'setup_link': link,
+                    'note': 'سلّم الرابط لصاحب الحساب مباشرة فقط' if link else None})
+
+
+@bp.patch('/users/<int:uid>')
+@owner_or_dev
+def users_update(uid):
+    u = _manageable(uid)
+    d = body()
+    new = {}
+    if 'status' in d:
+        if d['status'] not in STATUSES:
+            raise ApiError('الحالة غير صالحة')
+        if u['role'] in ('owner', 'developer_super_admin') and d['status'] != 'active':
+            raise ApiError('لا يمكن إيقاف حساب المالك أو مطوّر النظام من هنا', 403)
+        new['status'] = d['status']
+    if 'full_name' in d and len(d['full_name'].strip()) >= 3:
+        new['full_name'] = d['full_name'].strip()
+        new['name_norm'] = norm_name(d['full_name'])
+    if 'phone' in d:
+        new['phone'] = d['phone']
+    if not new:
+        raise ApiError('لا تغييرات')
+    run('UPDATE users SET ' + ','.join(f'{k}=?' for k in new) + ' WHERE id=?', (*new.values(), uid))
+    if new.get('status', 'active') != 'active':
+        revoke_user_sessions(uid)
+    audit('user_update', 'user', uid, old={k: u[k] for k in new}, new=new, reason=d.get('reason'))
+    return jsonify({'ok': True})
+
+
+@bp.post('/users/<int:uid>/reset-password')
+@owner_or_dev
+def users_reset_pw(uid):
+    u = _manageable(uid)
+    if u['role'] in ('owner', 'developer_super_admin'):
+        raise ApiError('يستخدم هذا الحساب "نسيت كلمة المرور" عبر بريده', 403)
+    pw = body().get('password')
+    validate_password(pw)
+    run('UPDATE users SET password_hash=?,must_change_password=1,failed_logins=0,locked_until=NULL WHERE id=?',
+        (hash_pw(pw), uid))
+    revoke_user_sessions(uid)
+    audit('user_password_reset', 'user', uid)
+    return jsonify({'ok': True})
+
+
+@bp.post('/users/<int:uid>/revoke-sessions')
+@owner_or_dev
+def users_revoke(uid):
+    _manageable(uid)
+    revoke_user_sessions(uid)
+    audit('user_sessions_revoked', 'user', uid)
+    return jsonify({'ok': True})
+
+
+@bp.get('/users/<int:uid>/permissions')
+@owner_or_dev
+def perms_get(uid):
+    u = _manageable(uid)
+    return jsonify({'perms': {m: sorted(a) for m, a in perms_of(u).items()}, 'modules': MODULES,
+                    'actions': ACTION_LABELS})
+
+
+@bp.put('/users/<int:uid>/permissions')
+@owner_or_dev
+def perms_set(uid):
+    u = _manageable(uid)
+    if u['role'] in ('owner', 'developer_super_admin'):
+        raise ApiError('صلاحيات هذا الحساب كاملة ولا تُعدَّل', 403)
+    d = body().get('perms')
+    if not isinstance(d, dict):
+        raise ApiError('الصلاحيات غير صالحة')
+    old = {m: sorted(a) for m, a in perms_of(u).items()}
+    run('DELETE FROM user_permissions WHERE user_id=?', (uid,))
+    run("UPDATE users SET perm_mode='custom' WHERE id=?", (uid,))
+    for m, acts in d.items():
+        acts = [a for a in acts if a in ACTIONS]
+        if m in MODULES and acts:
+            run('INSERT INTO user_permissions VALUES(?,?,?)', (uid, m, ','.join(acts)))
+    audit('permissions_set', 'user', uid, old=old, new=d)
+    return jsonify({'ok': True})

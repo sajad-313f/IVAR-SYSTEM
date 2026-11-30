@@ -1,0 +1,323 @@
+"""Business assistant (rule-based, reads real data), system maintenance/backups, platform (SaaS) admin."""
+import os
+import re
+import secrets
+import sqlite3
+from datetime import datetime, timedelta
+
+from flask import Blueprint, current_app, g, jsonify, request, send_file
+
+from .core import (ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, now, now_dt,
+                   own, qall, qone, run, send_email, to_int, today_local, SETTING_DEFAULTS)
+from .hr import performance_data, period_range
+from .inventory import items_list
+from .reports import game_usage, peak_hours, summary, top_products
+
+bp = Blueprint('sys', __name__, url_prefix='/api')
+
+
+# ================================================================ assistant
+_FIX = str.maketrans({'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ى': 'ي', 'ة': 'ه', 'ؤ': 'و', 'ئ': 'ي'})
+
+
+def _n(s):
+    return re.sub(r'[ً-ْـ]', '', (s or '').translate(_FIX)).lower()
+
+
+def fmt(n):
+    return f'{int(round(n)):,} د.ع'
+
+
+def _period(q):
+    t = today_local()
+    d = datetime.strptime(t, '%Y-%m-%d')
+    if 'اليوم' in q:
+        return t, t, 'اليوم'
+    if 'الاسبوع' in q or 'اسبوع' in q:
+        return (d - timedelta(days=6)).strftime('%Y-%m-%d'), t, 'آخر 7 أيام'
+    if 'السنه' in q or 'العام' in q:
+        return d.replace(month=1, day=1).strftime('%Y-%m-%d'), t, 'هذه السنة'
+    return d.replace(day=1).strftime('%Y-%m-%d'), t, 'هذا الشهر'
+
+
+def _deny(mod):
+    return {'answer': 'لا تملك صلاحية الاطلاع على هذه البيانات.', 'source': mod, 'kind': 'denied'}
+
+
+@bp.post('/assistant')
+@need('assistant', 'view')
+def assistant():
+    q = _n(body().get('question'))
+    if len(q) < 2:
+        raise ApiError('اكتب سؤالك')
+    d1, d2, label = _period(q)
+    a, b = day_range(d1, d2)
+
+    if ('ربح' in q and ('شكد' in q or 'كم' in q or 'اليوم' in q)) and 'ليش' not in q and 'انخفض' not in q:
+        if not has('reports', 'view'):
+            return jsonify(_deny('reports'))
+        if 'اليوم' not in q and 'الشهر' not in q and 'الاسبوع' not in q:
+            d1 = d2 = today_local()
+            label = 'اليوم'
+        s = summary(d1, d2)
+        return jsonify({'answer': f'{label}: الإيراد {fmt(s["revenue"])}، كلفة البضاعة {fmt(s["cogs"])}، الربح الإجمالي {fmt(s["gross_profit"])}. '
+                                  f'بعد المصاريف التشغيلية ({fmt(s["operating_expenses"])}) والرواتب المدفوعة ({fmt(s["payroll_paid"])}) '
+                                  f'والهدر ({fmt(s["waste_cost"])}) يكون الربح التشغيلي {fmt(s["operating_profit"])}.',
+                        'period': f'{d1} → {d2}', 'source': 'الفواتير المكتملة والمرتجعات والمصاريف والرواتب المدفوعة', 'kind': 'fact',
+                        'note': 'خدمات اللعب لا تُسجَّل لها كلفة بضاعة، لذلك الربح الإجمالي قد يبدو مرتفعاً.'})
+
+    if 'ليش' in q and ('انخفض' in q or 'قل' in q or 'نزل' in q):
+        if not has('reports', 'view'):
+            return jsonify(_deny('reports'))
+        days = (datetime.strptime(d2, '%Y-%m-%d') - datetime.strptime(d1, '%Y-%m-%d')).days + 1
+        p2 = (datetime.strptime(d1, '%Y-%m-%d') - timedelta(days=1)).strftime('%Y-%m-%d')
+        p1 = (datetime.strptime(p2, '%Y-%m-%d') - timedelta(days=days - 1)).strftime('%Y-%m-%d')
+        cur, prev = summary(d1, d2), summary(p1, p2)
+        keys = [('revenue', 'الإيراد'), ('cogs', 'كلفة البضاعة'), ('discounts', 'الخصومات'), ('returns', 'المرتجعات'),
+                ('operating_expenses', 'المصاريف'), ('waste_cost', 'الهدر'), ('orders', 'عدد الفواتير')]
+        diffs = [f'{n}: {fmt(cur[k]) if k != "orders" else cur[k]} مقابل {fmt(prev[k]) if k != "orders" else prev[k]}' for k, n in keys]
+        change = cur['gross_profit'] - prev['gross_profit']
+        movers = sorted(keys[:-1], key=lambda kn: -abs(cur[kn[0]] - prev[kn[0]]))[:2]
+        return jsonify({'answer': f'الربح الإجمالي {label} {fmt(cur["gross_profit"])} مقابل {fmt(prev["gross_profit"])} للفترة السابقة ({p1} → {p2}) '
+                                  f'— التغيّر {fmt(change)}. أكبر التغيّرات: {" و".join(n for _, n in movers)}. التفاصيل: ' + '؛ '.join(diffs),
+                        'period': f'{d1} → {d2} مقارنة بـ {p1} → {p2}', 'source': 'ملخص مالي من السجلات', 'kind': 'analysis',
+                        'note': 'هذا تحليل لمؤشرات مسجّلة وليس تأكيداً للسبب الفعلي.'})
+
+    if 'اكثر' in q and 'منتج' in q:
+        if not has('reports', 'view'):
+            return jsonify(_deny('reports'))
+        rows = top_products(a, b, 5)
+        if not rows:
+            return jsonify({'answer': f'لا توجد مبيعات منتجات {label}.', 'period': f'{d1} → {d2}', 'source': 'order_items', 'kind': 'fact'})
+        return jsonify({'answer': f'أكثر المنتجات مبيعاً {label}: ' + '؛ '.join(f'{r["name"]} ({r["units"]:g} وحدة، {fmt(r["revenue"])})' for r in rows),
+                        'period': f'{d1} → {d2}', 'source': 'الفواتير المكتملة', 'kind': 'fact'})
+
+    if 'موظف' in q and ('فرق' in q or 'اداء' in q):
+        if not has('reports', 'view'):
+            return jsonify(_deny('reports'))
+        rows = performance_data(d1, d2)
+        if not rows:
+            return jsonify({'answer': 'لا يوجد موظفون بحسابات دخول لمقارنتهم.', 'source': 'employees', 'kind': 'fact'})
+        rows.sort(key=lambda r: -r['score'])
+        return jsonify({'answer': f'مقارنة الأداء {label} (درجة 0-100 مُسوّاة حسب ساعات العمل عند توفر الحضور): ' +
+                                  '؛ '.join(f'{r["name"]}: {r["score"]} (مبيعات {fmt(r["sales"])}، جلسات {r["sessions"]})' for r in rows),
+                        'period': f'{d1} → {d2}', 'source': 'سجلات البيع والجلسات والحضور والتقييم', 'kind': 'fact',
+                        'note': 'مؤشر للمراجعة وليس حكماً على الموظف.'})
+
+    if 'موظف' in q and ('يبيع' in q or 'مبيعا' in q):
+        if not has('reports', 'view'):
+            return jsonify(_deny('reports'))
+        rows = sorted(performance_data(d1, d2), key=lambda r: -r['sales'])[:3]
+        if not rows or not rows[0]['sales']:
+            return jsonify({'answer': f'لا توجد مبيعات موثّقة بأسماء الموظفين {label}.', 'source': 'orders', 'kind': 'fact'})
+        return jsonify({'answer': f'الأعلى مبيعاً {label}: ' + '؛ '.join(f'{r["name"]} ({fmt(r["sales"])}، {r["invoices"]} فاتورة)' for r in rows),
+                        'period': f'{d1} → {d2}', 'source': 'الفواتير المكتملة المنسوبة لموظف', 'kind': 'fact'})
+
+    if 'موظف' in q and ('يجذب' in q or 'زبائن' in q or 'عملاء' in q):
+        if not has('reports', 'view'):
+            return jsonify(_deny('reports'))
+        rows = sorted(performance_data(d1, d2), key=lambda r: -r['attraction'])[:3]
+        if not rows or not rows[0]['attraction']:
+            return jsonify({'answer': f'لا توجد بيانات جذب زبائن {label}.', 'source': 'sessions/customers', 'kind': 'fact'})
+        return jsonify({'answer': f'الأكثر جذباً {label} (جلسات + حجوزات + عملاء جدد): ' +
+                                  '؛ '.join(f'{r["name"]} ({r["attraction"]})' for r in rows),
+                        'period': f'{d1} → {d2}', 'source': 'الجلسات والحجوزات والعملاء المسجّلون', 'kind': 'fact'})
+
+    if 'لعبه' in q:
+        if not has('reports', 'view'):
+            return jsonify(_deny('reports'))
+        rows = game_usage(a, b)[:5]
+        if not rows:
+            return jsonify({'answer': f'لا توجد جلسات بألعاب محددة {label}.', 'source': 'game_sessions', 'kind': 'fact'})
+        return jsonify({'answer': f'أكثر الألعاب استخداماً {label}: ' + '؛ '.join(f'{r["game"]} ({r["sessions"]} جلسة، {r["hours"]} ساعة)' for r in rows),
+                        'period': f'{d1} → {d2}', 'source': 'الجلسات المنتهية', 'kind': 'fact',
+                        'note': 'اختيار اللعبة يدوي عند بدء الجلسة.'})
+
+    if 'نفاد' in q or ('قريب' in q and 'منتج' in q):
+        if not has('inventory', 'view'):
+            return jsonify(_deny('inventory'))
+        low = [i for i in items_list().get_json()['items'] if i['low']]
+        return jsonify({'answer': 'مواد قريبة من النفاد: ' + '؛ '.join(f'{i["name"]} ({i["qty"]:g} {i["unit"]} من حد أدنى {i["min_stock"]:g})' for i in low)
+                        if low else 'لا توجد مواد تحت الحد الأدنى حالياً.', 'source': 'المخزون الحالي والحد الأدنى', 'kind': 'fact'})
+
+    if 'اشتري' in q or 'شراء' in q:
+        if not has('inventory', 'view'):
+            return jsonify(_deny('inventory'))
+        a7 = iso(now_dt() - timedelta(days=7))
+        used = {r['item_id']: -r['q'] for r in qall("SELECT item_id,SUM(qty_delta) q FROM stock_moves WHERE tenant_id=? AND qty_delta<0 "
+                                                       "AND reason IN ('sale','waste','spoilage') AND created_at>=? GROUP BY item_id", (T(), a7))}
+        need_l = []
+        for i in items_list().get_json()['items']:
+            want = max(used.get(i['id'], 0) - max(i['qty'], 0), i['min_stock'] - i['qty'], 0)
+            if want > 0:
+                need_l.append(f'{i["name"]}: ~{want:.1f} {i["unit"]}')
+        return jsonify({'answer': 'تقدير مشتريات الأسبوع القادم: ' + '؛ '.join(need_l) if need_l else 'المخزون يغطي استهلاك آخر 7 أيام ولا توجد مواد تحت الحد الأدنى.',
+                        'source': 'استهلاك آخر 7 أيام مقابل المخزون الحالي', 'kind': 'estimate',
+                        'note': 'تقدير يفترض أن الأسبوع القادم يشبه الأسبوع الماضي.'})
+
+    if 'زخم' in q or ('اوقات' in q):
+        if not has('reports', 'view'):
+            return jsonify(_deny('reports'))
+        a30 = iso(now_dt() - timedelta(days=30))
+        c = peak_hours(a30, now())
+        if not c:
+            return jsonify({'answer': 'لا توجد بيانات كافية لتحديد أوقات الزخم.', 'source': 'orders/sessions', 'kind': 'fact'})
+        top = c.most_common(3)
+        return jsonify({'answer': 'أوقات الزخم (آخر 30 يوماً): ' + '؛ '.join(f'الساعة {h}:00 ({n} عملية)' for h, n in top),
+                        'period': 'آخر 30 يوماً', 'source': 'الفواتير والجلسات', 'kind': 'fact'})
+
+    if 'راتب' in q or 'رواتب' in q or 'مصاريف' in q or 'مصروف' in q:
+        if not (has('payroll', 'view') and has('expenses', 'view')):
+            return jsonify(_deny('payroll/expenses'))
+        s = summary(d1, d2)
+        return jsonify({'answer': f'{label}: الرواتب المدفوعة {fmt(s["payroll_paid"])}، المصاريف التشغيلية {fmt(s["operating_expenses"])}، '
+                                  f'مشتريات الأصول (خارج الربح التشغيلي) {fmt(s["asset_purchases_excluded"])}.',
+                        'period': f'{d1} → {d2}', 'source': 'كشوف الرواتب المدفوعة وسجل المصاريف', 'kind': 'fact'})
+
+    return jsonify({'answer': 'أستطيع الإجابة عن: شكد ربحت اليوم؟ — شنو أكثر منتج مبيعاً؟ — منو أكثر موظف يبيع؟ — منو أكثر موظف يجذب زبائن؟ — '
+                              'شنو أكثر لعبة مستخدمة؟ — شنو المنتجات القريبة من النفاد؟ — شنو لازم أشتري الأسبوع القادم؟ — ليش انخفض الربح؟ — '
+                              'شنو أوقات الزخم؟ — شنو الفرق بين أداء الموظفين؟ — شكد الرواتب والمصاريف؟',
+                    'source': None, 'kind': 'help',
+                    'note': 'المساعد يعتمد على قواعد ويقرأ بياناتك الفعلية؛ ليس نموذجاً لغوياً ولا ينفّذ أي تعديل.'})
+
+
+# ================================================================ maintenance (backups, diagnostics)
+def backup_now(dest_dir, keep=14):
+    os.makedirs(dest_dir, exist_ok=True)
+    name = f'ivar-{now_dt().strftime("%Y%m%d-%H%M%S")}.db'
+    path = os.path.join(dest_dir, name)
+    src = sqlite3.connect(current_app.config['DB_PATH'])
+    dst = sqlite3.connect(path)
+    with dst:
+        src.backup(dst)
+    ok = dst.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+    dst.close()
+    src.close()
+    if not ok:
+        os.remove(path)
+        raise ApiError('فشل التحقق من النسخة الاحتياطية', 500)
+    files = sorted(f for f in os.listdir(dest_dir) if f.startswith('ivar-') and f.endswith('.db'))
+    for old in files[:-keep]:
+        os.remove(os.path.join(dest_dir, old))
+    return name, os.path.getsize(path)
+
+
+@bp.get('/maintenance/diagnostics')
+@need('maintenance', 'view')
+def diagnostics():
+    db = current_app.config['DB_PATH']
+    conn = sqlite3.connect(db)
+    integ = conn.execute('PRAGMA integrity_check').fetchone()[0]
+    conn.close()
+    bdir = current_app.config['BACKUP_DIR']
+    backups = sorted(os.listdir(bdir)) if os.path.isdir(bdir) else []
+    return jsonify({'db_size_mb': round(os.path.getsize(db) / 1048576, 2), 'integrity': integ,
+                    'users': qone('SELECT COUNT(*) c FROM users')['c'], 'orders': qone('SELECT COUNT(*) c FROM orders')['c'],
+                    'smtp_configured': bool(os.environ.get('SMTP_HOST')), 'backups': backups[-14:],
+                    'pending_emails': qone("SELECT COUNT(*) c FROM email_outbox WHERE status IN ('unsent','failed')")['c'],
+                    'version': '1.0.0'})
+
+
+@bp.post('/maintenance/backup')
+@need('maintenance', 'manage')
+def backup_route():
+    name, size = backup_now(current_app.config['BACKUP_DIR'])
+    audit('backup_create', 'backup', name, new={'size': size})
+    return jsonify({'name': name, 'size': size, 'verified': True})
+
+
+@bp.get('/maintenance/backup/<name>')
+@need('maintenance', 'manage')
+def backup_download(name):
+    if not re.fullmatch(r'ivar-\d{8}-\d{6}\.db', name):
+        raise ApiError('اسم غير صالح', 404)
+    p = os.path.join(current_app.config['BACKUP_DIR'], name)
+    if not os.path.isfile(p):
+        raise ApiError('غير موجود', 404)
+    audit('backup_download', 'backup', name)
+    from .core import commit
+    commit()
+    return send_file(p, as_attachment=True)
+
+
+@bp.get('/maintenance/logs')
+@need('maintenance', 'view')
+def app_logs():
+    p = os.path.join(os.path.dirname(current_app.config['DB_PATH']), 'app.log')
+    lines = []
+    if os.path.isfile(p):
+        with open(p, encoding='utf-8', errors='replace') as f:
+            lines = f.readlines()[-200:]
+    return jsonify({'lines': [l.rstrip() for l in lines]})
+
+
+@bp.get('/maintenance/emails')
+@need('maintenance', 'view')
+def email_status():
+    return jsonify({'emails': qall('SELECT id,to_addr,subject,status,error,created_at FROM email_outbox ORDER BY id DESC LIMIT 30')})
+
+
+# ================================================================ platform (SaaS) admin
+def platform_only(f):
+    from functools import wraps
+
+    @wraps(f)
+    def w(*a, **k):
+        if not g.get('user'):
+            raise ApiError('يجب تسجيل الدخول', 401)
+        if g.user['role'] != 'platform_super_admin':
+            raise ApiError('لمشرف المنصة فقط', 403)
+        return f(*a, **k)
+    return w
+
+
+@bp.get('/platform/tenants')
+@platform_only
+def tenants_list():
+    # Deliberately no business data: only tenant metadata and counts.
+    rows = qall('SELECT id,name,slug,status,plan,trial_ends,created_at FROM tenants ORDER BY id')
+    for r in rows:
+        r['users'] = qone('SELECT COUNT(*) c FROM users WHERE tenant_id=?', (r['id'],))['c']
+    return jsonify({'tenants': rows})
+
+
+@bp.post('/platform/tenants')
+@platform_only
+def tenants_create():
+    d = body()
+    name = (d.get('name') or '').strip()
+    slug = re.sub(r'[^a-z0-9-]', '', (d.get('slug') or '').lower())
+    from .core import norm_name, valid_email
+    email = valid_email(d.get('owner_email'))
+    oname = (d.get('owner_name') or '').strip()
+    if not name or len(slug) < 3 or len(oname) < 3:
+        raise ApiError('الاسم والرمز (3 أحرف لاتينية على الأقل) واسم المالك مطلوبة')
+    if qone('SELECT 1 FROM tenants WHERE slug=?', (slug,)) or qone('SELECT 1 FROM users WHERE lower(email)=?', (email,)):
+        raise ApiError('الرمز أو البريد مستخدم')
+    plan = d.get('plan', 'trial')
+    trial = iso(now_dt() + timedelta(days=14)) if plan == 'trial' else None
+    tid = run('INSERT INTO tenants(name,slug,status,plan,trial_ends,created_at) VALUES(?,?,?,?,?,?)', (name, slug, 'active', plan, trial, now())).lastrowid
+    run('INSERT INTO branches(tenant_id,name) VALUES(?,?)', (tid, 'الفرع الرئيسي'))
+    run('INSERT INTO warehouses(tenant_id,name) VALUES(?,?)', (tid, 'المخزن الرئيسي'))
+    uid = run('INSERT INTO users(tenant_id,role,email,full_name,name_norm,password_hash,must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?)',
+              (tid, 'owner', email, oname, norm_name(oname), hash_pw(secrets.token_urlsafe(24)), 1, now())).lastrowid
+    tok = make_token(uid, 'password_reset', hours=72)
+    base = (os.environ.get('IVAR_BASE_URL') or request.host_url).rstrip('/')
+    link = f'{base}/#/reset/{tok}'
+    sent = send_email(email, 'IVAR GAMING — تفعيل حساب المالك', f'عيّن كلمة مرورك:\n{link}')
+    audit('tenant_create', 'tenant', tid, new={'name': name, 'slug': slug}, tenant_id=None)
+    return jsonify({'id': tid, 'setup_link': None if sent else link})
+
+
+@bp.post('/platform/tenants/<int:tid>/<action>')
+@platform_only
+def tenants_action(tid, action):
+    if action not in ('suspend', 'activate'):
+        raise ApiError('إجراء غير معروف', 404)
+    if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
+        raise ApiError('غير موجود', 404)
+    run('UPDATE tenants SET status=? WHERE id=?', ('suspended' if action == 'suspend' else 'active', tid))
+    if action == 'suspend':
+        run('UPDATE sessions SET revoked=1 WHERE user_id IN (SELECT id FROM users WHERE tenant_id=?)', (tid,))
+    audit('tenant_' + action, 'tenant', tid, tenant_id=None)
+    return jsonify({'ok': True})

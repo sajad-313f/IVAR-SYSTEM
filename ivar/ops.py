@@ -1,0 +1,967 @@
+"""Lounge operations: devices, games, sessions, catalogue, customers, POS, printing, QR ordering."""
+import json
+import math
+import re
+
+from flask import Blueprint, g, jsonify, request
+
+from .core import (ApiError, T, audit, body, client_ip, commit, get_db, has, local_now, need, now, now_dt, own,
+                   parse, qall, qone, rate_limit, run, setting, to_int, to_num, today_local)
+
+bp = Blueprint('ops', __name__, url_prefix='/api')
+
+DEPTS = {'gaming': 'الألعاب', 'mini_bar': 'المشروبات والحلويات', 'hookah': 'الأركيلة', 'cashier': 'الكاشير'}
+METHODS = {'cash': 'نقداً', 'card': 'بطاقة', 'zaincash': 'زين كاش', 'transfer': 'حوالة', 'other': 'أخرى'}
+
+
+def clean(s, n=120):
+    return (s or '').strip()[:n]
+
+
+# ================================================================ devices & games
+@bp.get('/devices')
+@need('devices', 'view')
+def devices_list():
+    rows = qall('SELECT * FROM devices WHERE tenant_id=? AND active=1 ORDER BY kind,name', (T(),))
+    act = {s['device_id']: s for s in qall(
+        "SELECT s.*,c.name customer_name,g.name game_name FROM game_sessions s LEFT JOIN customers c ON c.id=s.customer_id "
+        "LEFT JOIN games g ON g.id=s.game_id WHERE s.tenant_id=? AND s.status IN ('active','paused')", (T(),))}
+    res = {r['device_id']: r for r in qall(
+        "SELECT r.*,c.name customer_name FROM reservations r LEFT JOIN customers c ON c.id=r.customer_id "
+        "WHERE r.tenant_id=? AND r.status='active'", (T(),))}
+    for d in rows:
+        s = act.get(d['id'])
+        d['state'] = ('occupied' if s and s['status'] == 'active' else 'paused' if s else
+                      'broken' if d['status'] in ('broken', 'maintenance') else
+                      'reserved' if d['id'] in res or d['status'] == 'reserved' else 'available')
+        d['session'] = session_view(s) if s else None
+        d['reservation'] = res.get(d['id'])
+    return jsonify({'devices': rows})
+
+
+@bp.post('/devices')
+@need('devices', 'create')
+def devices_create():
+    d = body()
+    if d.get('kind') not in ('pc', 'ps5'):
+        raise ApiError('نوع الجهاز: pc أو ps5')
+    name = clean(d.get('name'))
+    if not name:
+        raise ApiError('اسم الجهاز مطلوب')
+    rate = to_int(d.get('hourly_rate', 0), 'سعر الساعة', 0)
+    did = run('INSERT INTO devices(tenant_id,branch_id,name,kind,hourly_rate,notes) VALUES(?,?,?,?,?,?)',
+              (T(), d.get('branch_id'), name, d['kind'], rate, d.get('notes'))).lastrowid
+    audit('device_create', 'device', did, new={'name': name, 'rate': rate})
+    return jsonify({'id': did})
+
+
+@bp.patch('/devices/<int:did>')
+@need('devices', 'edit')
+def devices_update(did):
+    dev = own('devices', did, 'الجهاز')
+    d = body()
+    new = {}
+    if 'name' in d and clean(d['name']):
+        new['name'] = clean(d['name'])
+    if 'hourly_rate' in d:
+        new['hourly_rate'] = to_int(d['hourly_rate'], 'سعر الساعة', 0)
+        if not has('devices', 'configure'):
+            raise ApiError('تغيير الأسعار يحتاج صلاحية إعداد', 403)
+    if 'status' in d:
+        if d['status'] not in ('available', 'broken', 'maintenance'):
+            raise ApiError('حالة غير صالحة')
+        if d['status'] != 'available' and qone("SELECT 1 FROM game_sessions WHERE device_id=? AND status!='ended'", (did,)):
+            raise ApiError('أنهِ الجلسة الجارية على الجهاز أولاً')
+        new['status'] = d['status']
+    if 'notes' in d:
+        new['notes'] = d['notes']
+    if not new:
+        raise ApiError('لا تغييرات')
+    run('UPDATE devices SET ' + ','.join(f'{k}=?' for k in new) + ' WHERE id=?', (*new.values(), did))
+    audit('device_update', 'device', did, old={k: dev[k] for k in new}, new=new)
+    return jsonify({'ok': True})
+
+
+@bp.delete('/devices/<int:did>')
+@need('devices', 'delete')
+def devices_delete(did):
+    own('devices', did, 'الجهاز')
+    if qone("SELECT 1 FROM game_sessions WHERE device_id=? AND status!='ended'", (did,)):
+        raise ApiError('أنهِ الجلسة الجارية أولاً')
+    run('UPDATE devices SET active=0 WHERE id=?', (did,))
+    audit('device_archive', 'device', did)
+    return jsonify({'ok': True})
+
+
+@bp.get('/games')
+@need('sessions', 'view')
+def games_list():
+    return jsonify({'games': qall('SELECT * FROM games WHERE tenant_id=? AND active=1 ORDER BY name', (T(),))})
+
+
+@bp.post('/games')
+@need('devices', 'create')
+def games_create():
+    d = body()
+    name = clean(d.get('name'))
+    if not name or d.get('platform') not in ('pc', 'ps5'):
+        raise ApiError('اسم اللعبة والمنصة (pc/ps5) مطلوبان')
+    gid = run('INSERT INTO games(tenant_id,name,platform) VALUES(?,?,?)', (T(), name, d['platform'])).lastrowid
+    audit('game_create', 'game', gid, new={'name': name})
+    return jsonify({'id': gid})
+
+
+@bp.patch('/games/<int:gid>')
+@need('devices', 'edit')
+def games_update(gid):
+    own('games', gid, 'اللعبة')
+    d = body()
+    if clean(d.get('name')):
+        run('UPDATE games SET name=? WHERE id=?', (clean(d['name']), gid))
+    if d.get('active') is False:
+        run('UPDATE games SET active=0 WHERE id=?', (gid,))
+    audit('game_update', 'game', gid, new=d)
+    return jsonify({'ok': True})
+
+
+# ================================================================ sessions
+def active_seconds(s, at=None):
+    end = parse(s['ended_at']) if s['ended_at'] else (parse(s['paused_at']) if s['paused_at'] else (at or now_dt()))
+    return max(0, int((end - parse(s['started_at'])).total_seconds()) - s['paused_sec'])
+
+
+def session_price(rate, secs):
+    if secs <= 0:
+        return 0
+    step = max(1, to_int(setting('billing_rounding') or 250, 'التقريب', 1))
+    return int(math.ceil(rate * secs / 3600 / step) * step)
+
+
+def session_view(s):
+    secs = active_seconds(s)
+    out = dict(s)
+    out['seconds'] = secs
+    out['price_now'] = s['price'] if s['status'] == 'ended' else session_price(s['rate'], secs)
+    if s.get('planned_minutes'):
+        out['remaining_seconds'] = max(0, s['planned_minutes'] * 60 - secs)
+    return out
+
+
+def next_number(prefix):
+    n = qone('SELECT COUNT(*)+1 n FROM orders WHERE tenant_id=?', (T(),))['n']
+    return f'{prefix}{local_now().strftime("%y%m%d")}-{n:04d}'
+
+
+def new_order(source='cashier', customer_id=None, status='open', note=None):
+    num = next_number('S' if source == 'session' else 'Q' if source == 'qr' else 'B')
+    return run('INSERT INTO orders(tenant_id,number,customer_id,user_id,status,source,note,created_at) VALUES(?,?,?,?,?,?,?,?)',
+               (T(), num, customer_id, g.user['id'], status, source, note, now())).lastrowid
+
+
+@bp.post('/sessions')
+@need('sessions', 'create')
+def session_start():
+    d = body()
+    dev = own('devices', d.get('device_id'), 'الجهاز', 'AND active=1')
+    if dev['status'] in ('broken', 'maintenance'):
+        raise ApiError('الجهاز معطّل أو في الصيانة')
+    if qone("SELECT 1 FROM game_sessions WHERE device_id=? AND status!='ended'", (dev['id'],)):
+        raise ApiError('الجهاز مشغول بجلسة أخرى')
+    cust = own('customers', d['customer_id'], 'العميل') if d.get('customer_id') else None
+    game = own('games', d['game_id'], 'اللعبة') if d.get('game_id') else None
+    r = qone("SELECT * FROM reservations WHERE device_id=? AND status='active'", (dev['id'],))
+    if r:
+        run("UPDATE reservations SET status='used' WHERE id=?", (r['id'],))
+    planned = to_int(d['planned_minutes'], 'المدة', 1) if d.get('planned_minutes') else None
+    oid = new_order('session', cust['id'] if cust else None)
+    sid = run('INSERT INTO game_sessions(tenant_id,device_id,customer_id,game_id,user_id,order_id,started_at,planned_minutes,'
+              'rate,controller,accessories,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+              (T(), dev['id'], cust['id'] if cust else None, game['id'] if game else None, g.user['id'], oid, now(),
+               planned, dev['hourly_rate'], clean(d.get('controller'), 40), clean(d.get('accessories'), 120),
+               clean(d.get('note'), 200))).lastrowid
+    audit('session_start', 'session', sid, new={'device': dev['name'], 'rate': dev['hourly_rate']})
+    return jsonify({'id': sid, 'order_id': oid})
+
+
+def _active_session(sid):
+    s = own('game_sessions', sid, 'الجلسة')
+    if s['status'] == 'ended':
+        raise ApiError('الجلسة منتهية')
+    return s
+
+
+@bp.post('/sessions/<int:sid>/pause')
+@need('sessions', 'edit')
+def session_pause(sid):
+    s = _active_session(sid)
+    if s['status'] != 'active':
+        raise ApiError('الجلسة متوقفة مسبقاً')
+    run("UPDATE game_sessions SET status='paused',paused_at=? WHERE id=?", (now(), sid))
+    audit('session_pause', 'session', sid)
+    return jsonify({'ok': True})
+
+
+@bp.post('/sessions/<int:sid>/resume')
+@need('sessions', 'edit')
+def session_resume(sid):
+    s = _active_session(sid)
+    if s['status'] != 'paused':
+        raise ApiError('الجلسة ليست متوقفة')
+    add = int((now_dt() - parse(s['paused_at'])).total_seconds())
+    run("UPDATE game_sessions SET status='active',paused_at=NULL,paused_sec=paused_sec+? WHERE id=?", (add, sid))
+    audit('session_resume', 'session', sid)
+    return jsonify({'ok': True})
+
+
+@bp.post('/sessions/<int:sid>/extend')
+@need('sessions', 'edit')
+def session_extend(sid):
+    s = _active_session(sid)
+    m = to_int(body().get('minutes'), 'الدقائق', 1)
+    if m > 600:
+        raise ApiError('التمديد كبير جداً')
+    base = s['planned_minutes'] or math.ceil(active_seconds(s) / 60)
+    run('UPDATE game_sessions SET planned_minutes=?,extensions=extensions+1 WHERE id=?', (base + m, sid))
+    audit('session_extend', 'session', sid, new={'minutes': m})
+    return jsonify({'planned_minutes': base + m})
+
+
+@bp.post('/sessions/<int:sid>/transfer')
+@need('sessions', 'edit')
+def session_transfer(sid):
+    s = _active_session(sid)
+    dev = own('devices', body().get('device_id'), 'الجهاز', 'AND active=1')
+    if dev['id'] == s['device_id']:
+        raise ApiError('الجهاز نفسه')
+    if dev['status'] in ('broken', 'maintenance') or qone("SELECT 1 FROM game_sessions WHERE device_id=? AND status!='ended'", (dev['id'],)):
+        raise ApiError('الجهاز الهدف غير متاح')
+    # close the current segment at the old rate and continue on the new device
+    secs = active_seconds(s)
+    seg = session_price(s['rate'], secs)
+    t = now()
+    run("UPDATE game_sessions SET status='ended',ended_at=?,price=? WHERE id=?", (t, seg, sid))
+    if seg:
+        run("INSERT INTO order_items(order_id,kind,name,qty,price,cost,department) VALUES(?,?,?,?,?,?,?)",
+            (s['order_id'], 'session', f'جلسة لعب (قبل النقل) {secs // 60} د', 1, seg, 0, 'gaming'))
+    nid = run('INSERT INTO game_sessions(tenant_id,device_id,customer_id,game_id,user_id,order_id,started_at,planned_minutes,'
+              'rate,controller,accessories,note,transfer_from) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+              (T(), dev['id'], s['customer_id'], s['game_id'], s['user_id'], s['order_id'], t, None, dev['hourly_rate'],
+               s['controller'], s['accessories'], s['note'], sid)).lastrowid
+    audit('session_transfer', 'session', sid, new={'to_device': dev['name'], 'new_session': nid})
+    return jsonify({'id': nid})
+
+
+@bp.post('/sessions/<int:sid>/stop')
+@need('sessions', 'edit')
+def session_stop(sid):
+    s = _active_session(sid)
+    if s['status'] == 'paused':
+        run('UPDATE game_sessions SET paused_sec=paused_sec+?,paused_at=NULL WHERE id=?',
+            (int((now_dt() - parse(s['paused_at'])).total_seconds()), sid))
+        s = own('game_sessions', sid)
+    secs = active_seconds(s)
+    price = session_price(s['rate'], secs)
+    run("UPDATE game_sessions SET status='ended',ended_at=?,price=?,paused_at=NULL WHERE id=?", (now(), price, sid))
+    if price:
+        run("INSERT INTO order_items(order_id,kind,name,qty,price,cost,department) VALUES(?,?,?,?,?,?,?)",
+            (s['order_id'], 'session', f'جلسة لعب {secs // 60} د', 1, price, 0, 'gaming'))
+    recalc(s['order_id'])
+    audit('session_stop', 'session', sid, new={'seconds': secs, 'price': price})
+    return jsonify({'seconds': secs, 'price': price, 'order_id': s['order_id']})
+
+
+@bp.get('/sessions')
+@need('sessions', 'view')
+def sessions_list():
+    d1 = request.args.get('from') or today_local()
+    d2 = request.args.get('to') or d1
+    from .core import day_range
+    a, b = day_range(d1, d2)
+    rows = qall('SELECT s.*,d.name device_name,d.kind,c.name customer_name,g.name game_name FROM game_sessions s '
+                'JOIN devices d ON d.id=s.device_id LEFT JOIN customers c ON c.id=s.customer_id '
+                'LEFT JOIN games g ON g.id=s.game_id WHERE s.tenant_id=? AND s.started_at>=? AND s.started_at<? '
+                'ORDER BY s.id DESC LIMIT 500', (T(), a, b))
+    return jsonify({'sessions': [session_view(r) for r in rows]})
+
+
+@bp.post('/reservations')
+@need('sessions', 'create')
+def reserve():
+    d = body()
+    dev = own('devices', d.get('device_id'), 'الجهاز', 'AND active=1')
+    if dev['status'] in ('broken', 'maintenance'):
+        raise ApiError('الجهاز معطّل')
+    if qone("SELECT 1 FROM game_sessions WHERE device_id=? AND status!='ended'", (dev['id'],)) or \
+       qone("SELECT 1 FROM reservations WHERE device_id=? AND status='active'", (dev['id'],)):
+        raise ApiError('الجهاز غير متاح للحجز')
+    cust = own('customers', d['customer_id'], 'العميل') if d.get('customer_id') else None
+    rid = run('INSERT INTO reservations(tenant_id,device_id,customer_id,note,user_id,created_at) VALUES(?,?,?,?,?,?)',
+              (T(), dev['id'], cust['id'] if cust else None, clean(d.get('note'), 200), g.user['id'], now())).lastrowid
+    audit('reservation_create', 'reservation', rid)
+    return jsonify({'id': rid})
+
+
+@bp.delete('/reservations/<int:rid>')
+@need('sessions', 'edit')
+def reserve_cancel(rid):
+    own('reservations', rid, 'الحجز')
+    run("UPDATE reservations SET status='cancelled' WHERE id=?", (rid,))
+    audit('reservation_cancel', 'reservation', rid)
+    return jsonify({'ok': True})
+
+
+# ================================================================ catalogue
+def product_cost(p):
+    rec = qall('SELECT r.qty,i.avg_cost FROM recipes r JOIN inventory_items i ON i.id=r.item_id WHERE r.product_id=?', (p['id'],))
+    if rec:
+        return int(round(sum(r['qty'] * r['avg_cost'] for r in rec)))
+    if p.get('item_id'):
+        i = qone('SELECT avg_cost FROM inventory_items WHERE id=?', (p['item_id'],))
+        if i and i['avg_cost']:
+            return int(round(i['avg_cost']))
+    return p['cost']
+
+
+@bp.get('/categories')
+@need('products', 'view')
+def cats_list():
+    return jsonify({'categories': qall('SELECT * FROM categories WHERE tenant_id=? AND active=1 ORDER BY name', (T(),)),
+                    'departments': DEPTS})
+
+
+@bp.post('/categories')
+@need('products', 'create')
+def cats_create():
+    d = body()
+    name = clean(d.get('name'))
+    dept = d.get('department', 'mini_bar')
+    if not name or dept not in ('mini_bar', 'hookah'):
+        raise ApiError('اسم التصنيف والقسم (mini_bar/hookah) مطلوبان')
+    cid = run('INSERT INTO categories(tenant_id,name,department) VALUES(?,?,?)', (T(), name, dept)).lastrowid
+    audit('category_create', 'category', cid, new=d)
+    return jsonify({'id': cid})
+
+
+@bp.get('/products')
+@need('products', 'view')
+def products_list():
+    rows = qall('SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id '
+                'WHERE p.tenant_id=? AND p.active=1 ORDER BY c.name,p.name', (T(),))
+    show_cost = has('products', 'edit')
+    out = []
+    for r in rows:
+        if show_cost:
+            r['cost_calc'] = product_cost(r)
+            r['margin_pct'] = round((r['price'] - r['cost_calc']) * 100 / r['price'], 1) if r['price'] else 0
+            r['recipe'] = qall('SELECT r.item_id,r.qty,i.name,i.unit FROM recipes r JOIN inventory_items i ON i.id=r.item_id '
+                               'WHERE r.product_id=?', (r['id'],))
+        else:
+            r.pop('cost', None)
+        out.append(r)
+    return jsonify({'products': out})
+
+
+def _product_fields(d, partial=False):
+    f = {}
+    if not partial or 'name' in d:
+        f['name'] = clean(d.get('name'))
+        if not f['name']:
+            raise ApiError('اسم المنتج مطلوب')
+    if not partial or 'price' in d:
+        f['price'] = to_int(d.get('price'), 'السعر', 0)
+    if 'cost' in d:
+        f['cost'] = to_int(d['cost'], 'الكلفة', 0)
+    if 'category_id' in d:
+        if d['category_id']:
+            c = own('categories', d['category_id'], 'التصنيف')
+            f['category_id'] = c['id']
+            f['department'] = c['department']
+        else:
+            f['category_id'] = None
+    if 'department' in d and 'category_id' not in f:
+        if d['department'] not in ('mini_bar', 'hookah'):
+            raise ApiError('قسم غير صالح')
+        f['department'] = d['department']
+    if 'item_id' in d:
+        f['item_id'] = own('inventory_items', d['item_id'], 'مادة المخزون')['id'] if d['item_id'] else None
+    return f
+
+
+def _set_recipe(pid, recipe):
+    if recipe is None:
+        return
+    run('DELETE FROM recipes WHERE product_id=?', (pid,))
+    for r in recipe:
+        item = own('inventory_items', r.get('item_id'), 'مكوّن الوصفة')
+        q = to_num(r.get('qty'), 'كمية المكوّن', 0)
+        if q > 0:
+            run('INSERT OR REPLACE INTO recipes(product_id,item_id,qty) VALUES(?,?,?)', (pid, item['id'], q))
+
+
+@bp.post('/products')
+@need('products', 'create')
+def products_create():
+    d = body()
+    f = _product_fields(d)
+    f.setdefault('department', 'mini_bar')
+    pid = run('INSERT INTO products(tenant_id,' + ','.join(f) + ') VALUES(?,' + ','.join('?' * len(f)) + ')',
+              (T(), *f.values())).lastrowid
+    _set_recipe(pid, d.get('recipe'))
+    audit('product_create', 'product', pid, new=f)
+    return jsonify({'id': pid})
+
+
+@bp.patch('/products/<int:pid>')
+@need('products', 'edit')
+def products_update(pid):
+    p = own('products', pid, 'المنتج')
+    d = body()
+    f = _product_fields(d, partial=True)
+    if 'price' in f and f['price'] != p['price'] and not has('products', 'configure'):
+        raise ApiError('تغيير الأسعار يحتاج صلاحية إعداد', 403)
+    if f:
+        run('UPDATE products SET ' + ','.join(f'{k}=?' for k in f) + ' WHERE id=?', (*f.values(), pid))
+    _set_recipe(pid, d.get('recipe'))
+    audit('product_update', 'product', pid, old={k: p[k] for k in f}, new=f, reason=d.get('reason'))
+    return jsonify({'ok': True})
+
+
+@bp.delete('/products/<int:pid>')
+@need('products', 'delete')
+def products_archive(pid):
+    own('products', pid, 'المنتج')
+    run('UPDATE products SET active=0 WHERE id=?', (pid,))
+    audit('product_archive', 'product', pid)
+    return jsonify({'ok': True})
+
+
+# ================================================================ customers
+@bp.get('/customers')
+@need('customers', 'view')
+def customers_list():
+    q = clean(request.args.get('q'), 50)
+    sql, args = 'SELECT * FROM customers WHERE tenant_id=? AND active=1', [T()]
+    if q:
+        sql += ' AND (name LIKE ? OR phone LIKE ?)'
+        args += [f'%{q}%', f'%{q}%']
+    rows = qall(sql + ' ORDER BY name LIMIT 300', args)
+    return jsonify({'customers': rows})
+
+
+@bp.post('/customers')
+@need('customers', 'create')
+def customers_create():
+    d = body()
+    name = clean(d.get('name'))
+    if not name:
+        raise ApiError('اسم العميل مطلوب')
+    cid = run('INSERT INTO customers(tenant_id,name,phone,notes,created_by,created_at) VALUES(?,?,?,?,?,?)',
+              (T(), name, clean(d.get('phone'), 30), clean(d.get('notes'), 300), g.user['id'], now())).lastrowid
+    audit('customer_create', 'customer', cid, new={'name': name})
+    return jsonify({'id': cid})
+
+
+@bp.patch('/customers/<int:cid>')
+@need('customers', 'edit')
+def customers_update(cid):
+    own('customers', cid, 'العميل')
+    d = body()
+    for k in ('name', 'phone', 'notes'):
+        if k in d:
+            run(f'UPDATE customers SET {k}=? WHERE id=?', (clean(d[k], 300), cid))
+    audit('customer_update', 'customer', cid, new=d)
+    return jsonify({'ok': True})
+
+
+@bp.get('/customers/<int:cid>')
+@need('customers', 'view')
+def customers_detail(cid):
+    c = own('customers', cid, 'العميل')
+    hours = qone("SELECT COALESCE(SUM(CAST((julianday(ended_at)-julianday(started_at))*86400 AS INTEGER)-paused_sec),0) s "
+                 "FROM game_sessions WHERE customer_id=? AND status='ended'", (cid,))['s']
+    spent = qone("SELECT COALESCE(SUM(total),0) s FROM orders WHERE customer_id=? AND status='completed'", (cid,))['s']
+    fav = qall("SELECT oi.name,SUM(oi.qty) q FROM order_items oi JOIN orders o ON o.id=oi.order_id "
+               "WHERE o.customer_id=? AND o.status='completed' AND oi.kind='product' GROUP BY oi.name ORDER BY q DESC LIMIT 5", (cid,))
+    c.update({'gaming_hours': round(hours / 3600, 1), 'total_spent': spent, 'favorites': fav})
+    return jsonify({'customer': c})
+
+
+def vip_tier(points):
+    return 'ذهبي' if points >= 2000 else 'VIP' if points >= 500 else 'عادي'
+
+
+# ================================================================ POS / orders
+def recalc(oid):
+    r = qone('SELECT COALESCE(SUM(qty*price),0) s FROM order_items WHERE order_id=?', (oid,))
+    o = qone('SELECT discount FROM orders WHERE id=?', (oid,))
+    sub = int(round(r['s']))
+    disc = min(o['discount'], sub)
+    run('UPDATE orders SET subtotal=?,discount=?,total=? WHERE id=?', (sub, disc, sub - disc, oid))
+
+
+def order_view(o):
+    o['items'] = qall('SELECT * FROM order_items WHERE order_id=? ORDER BY id', (o['id'],))
+    o['payments'] = qall('SELECT * FROM payments WHERE order_id=? ORDER BY id', (o['id'],))
+    o['paid'] = sum(p['amount'] for p in o['payments'])
+    o['remaining'] = max(0, o['total'] - o['paid'])
+    o['returned'] = qone('SELECT COALESCE(SUM(amount),0) s FROM returns WHERE order_id=?', (o['id'],))['s']
+    if o.get('customer_id'):
+        c = qone('SELECT name FROM customers WHERE id=?', (o['customer_id'],))
+        o['customer_name'] = c['name'] if c else None
+    s = qall("SELECT s.id,s.status,d.name device_name FROM game_sessions s JOIN devices d ON d.id=s.device_id "
+             "WHERE s.order_id=? AND s.status!='ended'", (o['id'],))
+    o['live_sessions'] = s
+    return o
+
+
+def _order(oid, states=None):
+    o = own('orders', oid, 'الطلب')
+    if states and o['status'] not in states:
+        raise ApiError('لا يمكن هذا الإجراء على طلب بحالة: ' + o['status'])
+    return o
+
+
+@bp.get('/orders')
+@need('pos', 'view')
+def orders_list():
+    st = request.args.get('status', 'open')
+    sts = {'open': ('open', 'cancel_requested'), 'pending': ('pending_review',)}.get(st)
+    if st == 'today':
+        from .core import day_range
+        a, b = day_range(today_local())
+        rows = qall('SELECT o.*,u.full_name cashier FROM orders o LEFT JOIN users u ON u.id=o.user_id '
+                    'WHERE o.tenant_id=? AND o.created_at>=? AND o.created_at<? ORDER BY o.id DESC LIMIT 300', (T(), a, b))
+    else:
+        if not sts:
+            raise ApiError('حالة غير صالحة')
+        rows = qall('SELECT o.*,u.full_name cashier FROM orders o LEFT JOIN users u ON u.id=o.user_id '
+                    f'WHERE o.tenant_id=? AND o.status IN ({",".join("?" * len(sts))}) ORDER BY o.id DESC', (T(), *sts))
+    paid = {r['order_id']: r['s'] for r in qall('SELECT order_id,SUM(amount) s FROM payments WHERE tenant_id=? GROUP BY order_id', (T(),))}
+    for r in rows:
+        r['paid'] = paid.get(r['id'], 0)
+        r['items_count'] = qone('SELECT COUNT(*) c FROM order_items WHERE order_id=?', (r['id'],))['c']
+    return jsonify({'orders': rows})
+
+
+@bp.post('/orders')
+@need('pos', 'create')
+def orders_create():
+    d = body()
+    cust = own('customers', d['customer_id'], 'العميل') if d.get('customer_id') else None
+    oid = new_order('cashier', cust['id'] if cust else None, note=clean(d.get('note'), 200))
+    audit('order_create', 'order', oid)
+    return jsonify({'id': oid})
+
+
+@bp.get('/orders/<int:oid>')
+@need('pos', 'view')
+def orders_get(oid):
+    return jsonify({'order': order_view(_order(oid))})
+
+
+@bp.post('/orders/<int:oid>/items')
+@need('pos', 'create')
+def order_add_item(oid):
+    o = _order(oid, ('open',))
+    d = body()
+    p = own('products', d.get('product_id'), 'المنتج', 'AND active=1')
+    q = to_num(d.get('qty', 1), 'الكمية', 0.01)
+    if q > 200:
+        raise ApiError('الكمية كبيرة جداً')
+    run('INSERT INTO order_items(order_id,product_id,kind,name,qty,price,cost,department,note) VALUES(?,?,?,?,?,?,?,?,?)',
+        (oid, p['id'], 'product', p['name'], q, p['price'], product_cost(p), p['department'], clean(d.get('note'), 100)))
+    recalc(oid)
+    return jsonify({'ok': True})
+
+
+@bp.delete('/orders/<int:oid>/items/<int:iid>')
+@need('pos', 'create')
+def order_remove_item(oid, iid):
+    _order(oid, ('open',))
+    it = qone('SELECT * FROM order_items WHERE id=? AND order_id=?', (iid, oid))
+    if not it:
+        raise ApiError('البند غير موجود', 404)
+    if it['kind'] == 'session':
+        raise ApiError('لا يمكن حذف بند الجلسة؛ ألغِ الطلب أو عدّل الجلسة')
+    if it['sent_batch'] is not None and not has('pos', 'approve'):
+        raise ApiError('البند أُرسل للتحضير؛ الحذف يحتاج اعتماد', 403)
+    run('DELETE FROM order_items WHERE id=?', (iid,))
+    recalc(oid)
+    audit('order_item_remove', 'order', oid, old={'name': it['name'], 'qty': it['qty']})
+    return jsonify({'ok': True})
+
+
+@bp.post('/orders/<int:oid>/discount')
+@need('pos', 'create')
+def order_discount(oid):
+    o = _order(oid, ('open',))
+    d = body()
+    amt = to_int(d.get('amount'), 'الخصم', 0)
+    reason = clean(d.get('reason'), 150)
+    recalc(oid)
+    o = _order(oid)
+    if amt and not reason:
+        raise ApiError('سبب الخصم مطلوب')
+    limit = to_num(setting('max_employee_discount_pct') or 10, 'حد الخصم', 0)
+    if amt > o['subtotal']:
+        raise ApiError('الخصم أكبر من المجموع')
+    if o['subtotal'] and amt * 100 / o['subtotal'] > limit and not has('pos', 'approve'):
+        raise ApiError(f'الخصم يتجاوز {limit:g}% ويحتاج صلاحية اعتماد', 403)
+    run('UPDATE orders SET discount=?,discount_reason=?,approved_by=? WHERE id=?',
+        (amt, reason, g.user['id'] if amt else None, oid))
+    recalc(oid)
+    audit('order_discount', 'order', oid, old={'discount': o['discount']}, new={'discount': amt}, reason=reason)
+    return jsonify({'ok': True})
+
+
+@bp.post('/orders/<int:oid>/customer')
+@need('pos', 'create')
+def order_customer(oid):
+    _order(oid, ('open',))
+    c = own('customers', body().get('customer_id'), 'العميل')
+    run('UPDATE orders SET customer_id=? WHERE id=?', (c['id'], oid))
+    return jsonify({'ok': True})
+
+
+@bp.post('/orders/<int:oid>/send')
+@need('pos', 'create')
+def order_send(oid):
+    """Create department tickets for items not yet sent (one shared order number)."""
+    o = _order(oid, ('open',))
+    items = qall("SELECT * FROM order_items WHERE order_id=? AND sent_batch IS NULL AND kind='product'", (oid,))
+    if not items:
+        return jsonify({'jobs': 0, 'message': 'لا توجد بنود جديدة للإرسال'})
+    batch = (qone('SELECT COALESCE(MAX(sent_batch),0)+1 b FROM order_items WHERE order_id=?', (oid,))['b'])
+    by = {}
+    for it in items:
+        by.setdefault(it['department'], []).append(it)
+    n = 0
+    for dept, its in by.items():
+        payload = {'order': o['number'], 'department': dept, 'time': local_now().strftime('%H:%M'),
+                   'items': [{'name': i['name'], 'qty': i['qty'], 'note': i['note']} for i in its]}
+        pr = _printer_for(dept)
+        cur = run('INSERT OR IGNORE INTO print_jobs(tenant_id,order_id,department,kind,printer_id,batch,payload,created_at) '
+                  'VALUES(?,?,?,?,?,?,?,?)', (T(), oid, dept, 'ticket', pr, batch, json.dumps(payload, ensure_ascii=False), now()))
+        n += cur.rowcount
+    run('UPDATE order_items SET sent_batch=? WHERE order_id=? AND sent_batch IS NULL AND kind=?', (batch, oid, 'product'))
+    return jsonify({'jobs': n, 'batch': batch})
+
+
+def _printer_for(dept):
+    for p in qall('SELECT * FROM printers WHERE tenant_id=? AND active=1', (T(),)):
+        if dept in (p['departments'] or '').split(','):
+            return p['id']
+    return None
+
+
+@bp.post('/orders/<int:oid>/pay')
+@need('pos', 'create')
+def order_pay(oid):
+    o = _order(oid, ('open',))
+    d = body()
+    live = qone("SELECT 1 FROM game_sessions WHERE order_id=? AND status!='ended'", (oid,))
+    if live:
+        raise ApiError('أنهِ جلسة اللعب المرتبطة بالطلب قبل الدفع')
+    recalc(oid)
+    o = _order(oid)
+    if o['total'] <= 0 or not qone('SELECT 1 FROM order_items WHERE order_id=?', (oid,)):
+        raise ApiError('الطلب فارغ')
+    reg = qone("SELECT id FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
+    if not reg:
+        raise ApiError('افتح الصندوق أولاً قبل استلام الدفع')
+    pays = d.get('payments')
+    if not isinstance(pays, list) or not pays:
+        raise ApiError('أدخل طريقة الدفع والمبلغ')
+    paid_before = qone('SELECT COALESCE(SUM(amount),0) s FROM payments WHERE order_id=?', (oid,))['s']
+    total_in = 0
+    rows = []
+    for p in pays:
+        if p.get('method') not in METHODS:
+            raise ApiError('طريقة دفع غير صالحة')
+        amt = to_int(p.get('amount'), 'المبلغ', 1)
+        rows.append((p['method'], amt))
+        total_in += amt
+    remaining = o['total'] - paid_before
+    if total_in > remaining:
+        raise ApiError(f'المبلغ يتجاوز المتبقي ({remaining})')
+    for m, a in rows:
+        run('INSERT INTO payments(tenant_id,order_id,method,amount,register_id,created_at) VALUES(?,?,?,?,?,?)',
+            (T(), oid, m, a, reg['id'], now()))
+    done = False
+    if paid_before + total_in >= o['total']:
+        cur = run("UPDATE orders SET status='completed',completed_at=?,paid=? WHERE id=? AND status='open'",
+                  (now(), o['total'], oid))
+        if cur.rowcount == 1:
+            done = True
+            _complete_side_effects(o)
+    else:
+        run('UPDATE orders SET paid=? WHERE id=?', (paid_before + total_in, oid))
+    audit('order_pay', 'order', oid, new={'payments': rows, 'completed': done})
+    return jsonify({'completed': done, 'remaining': max(0, remaining - total_in)})
+
+
+def default_warehouse():
+    w = setting('default_warehouse_id')
+    if w:
+        r = qone('SELECT id FROM warehouses WHERE id=? AND tenant_id=?', (w, T()))
+        if r:
+            return r['id']
+    r = qone('SELECT id FROM warehouses WHERE tenant_id=? AND active=1 ORDER BY id LIMIT 1', (T(),))
+    return r['id'] if r else None
+
+
+def _complete_side_effects(o):
+    """Runs exactly once per order (guarded by the status transition): stock deduction, loyalty, invoice job."""
+    wh = default_warehouse()
+    for it in qall("SELECT * FROM order_items WHERE order_id=? AND kind='product' AND product_id IS NOT NULL", (o['id'],)):
+        p = qone('SELECT item_id FROM products WHERE id=?', (it['product_id'],))
+        uses = [(r['item_id'], r['qty']) for r in qall('SELECT item_id,qty FROM recipes WHERE product_id=?', (it['product_id'],))]
+        if not uses and p and p['item_id']:
+            uses = [(p['item_id'], 1)]
+        for item_id, per in uses:
+            if wh:
+                deduct(wh, item_id, per * it['qty'], 'sale', 'order', o['id'])
+    if o['customer_id']:
+        per = max(1, to_int(setting('loyalty_iqd_per_point') or 1000, 'نقاط', 1))
+        tot = qone('SELECT total FROM orders WHERE id=?', (o['id'],))['total']
+        c = qone('SELECT points FROM customers WHERE id=?', (o['customer_id'],))
+        pts = c['points'] + tot // per
+        run('UPDATE customers SET points=?,vip_tier=?,visits=visits+1,last_visit=? WHERE id=?',
+            (pts, vip_tier(pts), now(), o['customer_id']))
+    run('INSERT OR IGNORE INTO print_jobs(tenant_id,order_id,department,kind,printer_id,batch,payload,created_at) VALUES(?,?,?,?,?,?,?,?)',
+        (T(), o['id'], 'cashier', 'invoice', _printer_for('cashier'), 0, None, now()))
+
+
+def deduct(wh, item_id, qty, reason, ref_type, ref_id, note=None):
+    run('INSERT OR IGNORE INTO stock(tenant_id,warehouse_id,item_id,qty) VALUES(?,?,?,0)', (T(), wh, item_id))
+    run('UPDATE stock SET qty=qty-? WHERE warehouse_id=? AND item_id=?', (qty, wh, item_id))
+    cost = qone('SELECT avg_cost FROM inventory_items WHERE id=?', (item_id,))['avg_cost']
+    run('INSERT INTO stock_moves(tenant_id,warehouse_id,item_id,qty_delta,reason,ref_type,ref_id,unit_cost,note,user_id,created_at) '
+        'VALUES(?,?,?,?,?,?,?,?,?,?,?)', (T(), wh, item_id, -qty, reason, ref_type, ref_id, cost, note, g.user['id'], now()))
+
+
+@bp.post('/orders/<int:oid>/cancel')
+@need('pos', 'create')
+def order_cancel(oid):
+    o = _order(oid, ('open', 'cancel_requested', 'pending_review'))
+    reason = clean(body().get('reason'), 200)
+    if not reason:
+        raise ApiError('سبب الإلغاء مطلوب')
+    if qone('SELECT 1 FROM payments WHERE order_id=?', (oid,)):
+        raise ApiError('الطلب فيه دفعات؛ استخدم المرتجعات')
+    if qone("SELECT 1 FROM game_sessions WHERE order_id=? AND status!='ended'", (oid,)):
+        raise ApiError('أنهِ الجلسة المرتبطة أولاً')
+    if has('pos', 'approve'):
+        run("UPDATE orders SET status='cancelled',cancel_reason=?,approved_by=? WHERE id=?", (reason, g.user['id'], oid))
+        audit('order_cancel', 'order', oid, reason=reason)
+        return jsonify({'status': 'cancelled'})
+    run("UPDATE orders SET status='cancel_requested',cancel_reason=? WHERE id=?", (reason, oid))
+    audit('order_cancel_request', 'order', oid, reason=reason)
+    return jsonify({'status': 'cancel_requested'})
+
+
+@bp.post('/orders/<int:oid>/cancel-decision')
+@need('pos', 'approve')
+def order_cancel_decision(oid):
+    o = _order(oid, ('cancel_requested',))
+    if body().get('approve'):
+        run("UPDATE orders SET status='cancelled',approved_by=? WHERE id=?", (g.user['id'], oid))
+        audit('order_cancel_approved', 'order', oid, reason=o['cancel_reason'])
+    else:
+        run("UPDATE orders SET status='open',cancel_reason=NULL WHERE id=?", (oid,))
+        audit('order_cancel_rejected', 'order', oid)
+    return jsonify({'ok': True})
+
+
+@bp.post('/orders/<int:oid>/accept')
+@need('pos', 'create')
+def order_accept(oid):
+    _order(oid, ('pending_review',))
+    d = body()
+    if d.get('accept', True):
+        run("UPDATE orders SET status='open',user_id=? WHERE id=?", (g.user['id'], oid))
+        audit('qr_order_accept', 'order', oid)
+    else:
+        run("UPDATE orders SET status='cancelled',cancel_reason=?,approved_by=? WHERE id=?",
+            ('رُفض من الموظف', g.user['id'], oid))
+        audit('qr_order_reject', 'order', oid)
+    return jsonify({'ok': True})
+
+
+@bp.post('/orders/<int:oid>/return')
+@need('pos', 'approve')
+def order_return(oid):
+    o = _order(oid, ('completed',))
+    d = body()
+    amt = to_int(d.get('amount'), 'مبلغ الإرجاع', 1)
+    reason = clean(d.get('reason'), 200)
+    if not reason:
+        raise ApiError('سبب الإرجاع مطلوب')
+    done = qone('SELECT COALESCE(SUM(amount),0) s FROM returns WHERE order_id=?', (oid,))['s']
+    if amt + done > o['total']:
+        raise ApiError('مبلغ الإرجاع يتجاوز قيمة الفاتورة')
+    reg = qone("SELECT id FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
+    if not reg:
+        raise ApiError('افتح الصندوق أولاً لتسجيل الإرجاع')
+    method = d.get('method', 'cash')
+    if method not in METHODS:
+        raise ApiError('طريقة غير صالحة')
+    rid = run('INSERT INTO returns(tenant_id,order_id,amount,method,reason,approved_by,register_id,created_at) VALUES(?,?,?,?,?,?,?,?)',
+              (T(), oid, amt, method, reason, g.user['id'], reg['id'], now())).lastrowid
+    if amt + done >= o['total']:
+        run("UPDATE orders SET status='refunded' WHERE id=?", (oid,))
+    audit('order_return', 'order', oid, new={'amount': amt, 'method': method}, reason=reason)
+    return jsonify({'id': rid})
+
+
+# ---------------------------------------------------------------- cash register
+@bp.get('/register')
+@need('pos', 'view')
+def register_state():
+    reg = qone("SELECT * FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
+    if reg:
+        reg.update(register_totals(reg))
+    return jsonify({'register': reg})
+
+
+def register_totals(reg):
+    cash = qone("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE register_id=? AND method='cash'", (reg['id'],))['s']
+    allp = qone('SELECT COALESCE(SUM(amount),0) s FROM payments WHERE register_id=?', (reg['id'],))['s']
+    ret_cash = qone("SELECT COALESCE(SUM(amount),0) s FROM returns WHERE register_id=? AND method='cash'", (reg['id'],))['s']
+    return {'cash_sales': cash, 'all_sales': allp, 'cash_returns': ret_cash,
+            'expected': reg['opening_amount'] + cash - ret_cash}
+
+
+@bp.post('/register/open')
+@need('pos', 'create')
+def register_open():
+    if qone("SELECT 1 FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id'])):
+        raise ApiError('لديك صندوق مفتوح مسبقاً')
+    amt = to_int(body().get('opening_amount', 0), 'رصيد الافتتاح', 0)
+    rid = run('INSERT INTO cash_registers(tenant_id,user_id,opened_at,opening_amount) VALUES(?,?,?,?)',
+              (T(), g.user['id'], now(), amt)).lastrowid
+    audit('register_open', 'register', rid, new={'opening': amt})
+    return jsonify({'id': rid})
+
+
+@bp.post('/register/close')
+@need('pos', 'create')
+def register_close():
+    reg = qone("SELECT * FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
+    if not reg:
+        raise ApiError('لا يوجد صندوق مفتوح')
+    counted = to_int(body().get('counted_amount'), 'المبلغ المعدود', 0)
+    t = register_totals(reg)
+    diff = counted - t['expected']
+    run("UPDATE cash_registers SET status='closed',closed_at=?,counted_amount=?,expected_amount=?,diff=? WHERE id=?",
+        (now(), counted, t['expected'], diff, reg['id']))
+    audit('register_close', 'register', reg['id'], new={'expected': t['expected'], 'counted': counted, 'diff': diff})
+    return jsonify({'expected': t['expected'], 'counted': counted, 'diff': diff})
+
+
+# ================================================================ printers
+@bp.get('/printers')
+@need('printers', 'view')
+def printers_list():
+    return jsonify({'printers': qall('SELECT * FROM printers WHERE tenant_id=? AND active=1', (T(),))})
+
+
+@bp.post('/printers')
+@need('printers', 'configure')
+def printers_create():
+    d = body()
+    name = clean(d.get('name'))
+    if not name:
+        raise ApiError('اسم الطابعة مطلوب')
+    conn = d.get('connection', 'lan')
+    if conn not in ('usb', 'lan', 'wifi', 'bluetooth'):
+        raise ApiError('نوع الاتصال غير صالح')
+    depts = [x for x in (d.get('departments') or []) if x in ('cashier', 'mini_bar', 'hookah')]
+    pid = run('INSERT INTO printers(tenant_id,name,manufacturer,model,serial,connection,ip,port,paper,departments) '
+              'VALUES(?,?,?,?,?,?,?,?,?,?)',
+              (T(), name, clean(d.get('manufacturer'), 60), clean(d.get('model'), 60), clean(d.get('serial'), 60), conn,
+               clean(d.get('ip'), 60), d.get('port'), d.get('paper', '80') if d.get('paper') in ('58', '80') else '80',
+               ','.join(depts))).lastrowid
+    audit('printer_create', 'printer', pid, new=d)
+    return jsonify({'id': pid})
+
+
+@bp.delete('/printers/<int:pid>')
+@need('printers', 'configure')
+def printers_delete(pid):
+    own('printers', pid, 'الطابعة')
+    run('UPDATE printers SET active=0 WHERE id=?', (pid,))
+    audit('printer_archive', 'printer', pid)
+    return jsonify({'ok': True})
+
+
+@bp.get('/print-jobs')
+@need('printers', 'view')
+def jobs_list():
+    st = request.args.get('status')
+    sql, args = 'SELECT j.*,o.number FROM print_jobs j JOIN orders o ON o.id=j.order_id WHERE j.tenant_id=?', [T()]
+    if st in ('queued', 'printed', 'failed'):
+        sql += ' AND j.status=?'
+        args.append(st)
+    return jsonify({'jobs': qall(sql + ' ORDER BY j.id DESC LIMIT 200', args)})
+
+
+@bp.post('/print-jobs/<int:jid>/mark')
+@need('printers', 'view')
+def job_mark(jid):
+    j = own('print_jobs', jid, 'مهمة الطباعة')
+    st = body().get('status')
+    if st not in ('printed', 'failed'):
+        raise ApiError('حالة غير صالحة')
+    run('UPDATE print_jobs SET status=?,attempts=attempts+1,printed_at=? WHERE id=?', (st, now() if st == 'printed' else None, jid))
+    return jsonify({'ok': True})
+
+
+@bp.post('/print-jobs/<int:jid>/reprint')
+@need('printers', 'approve')
+def job_reprint(jid):
+    own('print_jobs', jid, 'مهمة الطباعة')
+    run("UPDATE print_jobs SET status='queued',reprints=reprints+1 WHERE id=?", (jid,))
+    audit('print_reprint', 'print_job', jid)
+    return jsonify({'ok': True})
+
+
+# ================================================================ QR ordering (public)
+@bp.get('/public/menu')
+def public_menu():
+    t = qone("SELECT id,name FROM tenants WHERE slug=? AND status='active'", (request.args.get('lounge', 'main'),))
+    if not t:
+        raise ApiError('الصالة غير موجودة', 404)
+    rows = qall('SELECT p.id,p.name,p.price,c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id '
+                'WHERE p.tenant_id=? AND p.active=1 ORDER BY c.name,p.name', (t['id'],))
+    return jsonify({'lounge': t['name'], 'products': rows})
+
+
+@bp.post('/public/order')
+def public_order():
+    rate_limit('qr:' + client_ip(), 10, 600)
+    d = body()
+    t = qone("SELECT id FROM tenants WHERE slug=? AND status='active'", (d.get('lounge', 'main'),))
+    if not t:
+        raise ApiError('الصالة غير موجودة', 404)
+    items = d.get('items')
+    if not isinstance(items, list) or not items or len(items) > 30:
+        raise ApiError('اختر منتجات (حتى 30 بنداً)')
+    label = clean(d.get('table'), 40)
+    cname = clean(d.get('name'), 60)
+    num = f'Q{local_now().strftime("%y%m%d")}-{qone("SELECT COUNT(*)+1 n FROM orders WHERE tenant_id=?", (t["id"],))["n"]:04d}'
+    oid = run("INSERT INTO orders(tenant_id,number,status,source,note,created_at) VALUES(?,?,'pending_review','qr',?,?)",
+              (t['id'], num, f'QR | {label} | {cname}', now())).lastrowid
+    for it in items:
+        p = qone('SELECT * FROM products WHERE id=? AND tenant_id=? AND active=1', (it.get('product_id'), t['id']))
+        if not p:
+            raise ApiError('منتج غير صالح')
+        q = to_num(it.get('qty', 1), 'الكمية', 1)
+        if q > 20:
+            raise ApiError('الكمية كبيرة')
+        run('INSERT INTO order_items(order_id,product_id,kind,name,qty,price,cost,department) VALUES(?,?,?,?,?,?,?,?)',
+            (oid, p['id'], 'product', p['name'], int(q), p['price'], p['cost'], p['department']))
+    sub = qone('SELECT COALESCE(SUM(qty*price),0) s FROM order_items WHERE order_id=?', (oid,))['s']
+    run('UPDATE orders SET subtotal=?,total=? WHERE id=?', (int(sub), int(sub), oid))
+    audit('qr_order', 'order', oid, tenant_id=t['id'], user_id=None)
+    return jsonify({'number': num, 'message': 'تم استلام طلبك وسيراجعه الموظف'})

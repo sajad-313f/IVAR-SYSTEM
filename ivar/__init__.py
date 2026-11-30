@@ -1,0 +1,66 @@
+"""IVAR GAMING — gaming lounge management platform."""
+import logging
+import os
+import threading
+import time
+from logging.handlers import RotatingFileHandler
+
+from flask import Flask, send_from_directory
+
+from . import core
+
+
+def create_app(config=None):
+    app = Flask(__name__, static_folder=os.path.join(os.path.dirname(__file__), 'static'), static_url_path='')
+    app.config.update(config or {})
+    core.init_app(app)
+
+    from . import auth, hr, inventory, ops, reports, system
+    for m in (auth, ops, inventory, hr, reports, system):
+        app.register_blueprint(m.bp)
+
+    log_path = os.path.join(os.path.dirname(app.config['DB_PATH']), 'app.log')
+    if not app.testing:
+        h = RotatingFileHandler(log_path, maxBytes=1_000_000, backupCount=3, encoding='utf-8')
+        h.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
+        app.logger.addHandler(h)
+        app.logger.setLevel(logging.INFO)
+
+    @app.get('/')
+    def index():
+        return _nocache(send_from_directory(app.static_folder, 'index.html'))
+
+    @app.get('/sw.js')
+    def sw():
+        return _nocache(send_from_directory(app.static_folder, 'sw.js', mimetype='application/javascript'))
+
+    @app.get('/healthz')
+    def healthz():
+        return {'ok': True}
+
+    if not app.testing and os.environ.get('IVAR_AUTOBACKUP', '1') == '1':
+        _start_backup_thread(app)
+    return app
+
+
+def _nocache(resp):
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+
+
+def _start_backup_thread(app):
+    def loop():
+        from .system import backup_now
+        while True:
+            try:
+                with app.app_context():
+                    d = app.config['BACKUP_DIR']
+                    files = sorted(f for f in (os.listdir(d) if os.path.isdir(d) else []) if f.startswith('ivar-'))
+                    last = os.path.getmtime(os.path.join(d, files[-1])) if files else 0
+                    if time.time() - last > 23 * 3600:
+                        name, size = backup_now(d)
+                        app.logger.info('auto backup %s (%d bytes)', name, size)
+            except Exception:  # noqa: BLE001
+                app.logger.exception('auto backup failed')
+            time.sleep(3600)
+    threading.Thread(target=loop, daemon=True, name='ivar-backup').start()

@@ -1,0 +1,492 @@
+"""Core helpers: database, auth, permissions, audit, email, settings."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import smtplib
+import sqlite3
+import time
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from functools import wraps
+
+from flask import current_app, g, jsonify, request
+
+TZ = timezone(timedelta(hours=3))  # Baghdad (UTC+3, no DST)
+UTC = timezone.utc
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+class ApiError(Exception):
+    def __init__(self, msg, status=400):
+        super().__init__(msg)
+        self.msg = msg
+        self.status = status
+
+
+# ---------------------------------------------------------------- time
+def now_dt():
+    return datetime.now(UTC)
+
+
+def iso(dt):
+    return dt.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def now():
+    return iso(now_dt())
+
+
+def parse(s):
+    return datetime.strptime(s, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=UTC)
+
+
+def local_now():
+    return now_dt().astimezone(TZ)
+
+
+def today_local():
+    return local_now().strftime('%Y-%m-%d')
+
+
+def day_range(d1, d2=None):
+    """Local (Baghdad) dates -> [start, end) in UTC ISO strings."""
+    try:
+        a = datetime.strptime(d1, '%Y-%m-%d').replace(tzinfo=TZ)
+        b = datetime.strptime(d2 or d1, '%Y-%m-%d').replace(tzinfo=TZ) + timedelta(days=1)
+    except (TypeError, ValueError):
+        raise ApiError('تاريخ غير صالح، الصيغة المطلوبة YYYY-MM-DD')
+    return iso(a), iso(b)
+
+
+# ---------------------------------------------------------------- database
+def get_db():
+    if 'db' not in g:
+        db = sqlite3.connect(current_app.config['DB_PATH'], timeout=15)
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
+        g.db = db
+    return g.db
+
+
+def qall(sql, args=()):
+    return [dict(r) for r in get_db().execute(sql, args).fetchall()]
+
+
+def qone(sql, args=()):
+    r = get_db().execute(sql, args).fetchone()
+    return dict(r) if r else None
+
+
+def run(sql, args=()):
+    return get_db().execute(sql, args)
+
+
+def commit():
+    get_db().commit()
+
+
+def migrate(db_path):
+    os.makedirs(os.path.dirname(db_path) or '.', exist_ok=True)
+    db = sqlite3.connect(db_path)
+    db.execute('PRAGMA journal_mode=WAL')
+    db.execute('CREATE TABLE IF NOT EXISTS schema_migrations(version TEXT PRIMARY KEY, applied_at TEXT)')
+    done = {r[0] for r in db.execute('SELECT version FROM schema_migrations')}
+    files = [('001_schema', os.path.join(HERE, 'schema.sql'))]
+    mdir = os.path.join(HERE, 'migrations')
+    if os.path.isdir(mdir):
+        files += [(f[:-4], os.path.join(mdir, f)) for f in sorted(os.listdir(mdir)) if f.endswith('.sql')]
+    for ver, path in files:
+        if ver in done:
+            continue
+        with open(path, encoding='utf-8') as fh:
+            db.executescript(fh.read())
+        db.execute('INSERT INTO schema_migrations VALUES(?,?)', (ver, now()))
+        db.commit()
+    db.close()
+
+
+# ---------------------------------------------------------------- passwords
+def _b64(b):
+    return base64.b64encode(b).decode()
+
+
+def hash_pw(pw):
+    salt = os.urandom(16)
+    n, r, p = 2 ** 14, 8, 1
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=n, r=r, p=p, dklen=32, maxmem=64 * 1024 * 1024)
+    return f'scrypt${n}${r}${p}${_b64(salt)}${_b64(h)}'
+
+
+def check_pw(pw, stored):
+    try:
+        _, n, r, p, salt, h = stored.split('$')
+        calc = hashlib.scrypt(pw.encode(), salt=base64.b64decode(salt), n=int(n), r=int(r), p=int(p),
+                              dklen=32, maxmem=64 * 1024 * 1024)
+        return hmac.compare_digest(calc, base64.b64decode(h))
+    except Exception:
+        return False
+
+
+def validate_password(pw):
+    if not isinstance(pw, str) or len(pw) < 10:
+        raise ApiError('كلمة المرور يجب أن تكون 10 أحرف على الأقل')
+    if pw.isdigit() or pw.isalpha():
+        raise ApiError('كلمة المرور يجب أن تجمع بين أحرف وأرقام (أو رموز)')
+    if len(pw) > 200:
+        raise ApiError('كلمة المرور طويلة جداً')
+
+
+_AR_FIX = str.maketrans({'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ى': 'ي', 'ة': 'ه', 'ـ': ''})
+
+
+def norm_name(s):
+    s = re.sub(r'[ً-ْ]', '', (s or '').translate(_AR_FIX))
+    return re.sub(r'\s+', ' ', s).strip().lower()
+
+
+EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+
+
+def valid_email(e):
+    if not isinstance(e, str) or not EMAIL_RE.match(e.strip()) or len(e) > 200:
+        raise ApiError('البريد الإلكتروني غير صالح')
+    return e.strip().lower()
+
+
+# ---------------------------------------------------------------- rate limit
+_hits = {}
+
+
+def rate_limit(key, limit, window):
+    t = time.time()
+    lst = [x for x in _hits.get(key, []) if t - x < window]
+    if len(lst) >= limit:
+        raise ApiError('محاولات كثيرة، حاول مرة أخرى بعد قليل', 429)
+    lst.append(t)
+    _hits[key] = lst
+
+
+def client_ip():
+    if os.environ.get('IVAR_TRUST_PROXY') == '1':
+        xf = request.headers.get('X-Forwarded-For', '')
+        if xf:
+            return xf.split(',')[0].strip()
+    return request.remote_addr or ''
+
+
+# ---------------------------------------------------------------- permissions
+ACTIONS = ['view', 'create', 'edit', 'approve', 'export', 'delete', 'configure', 'manage']
+ACTION_LABELS = {'view': 'عرض', 'create': 'إنشاء', 'edit': 'تعديل', 'approve': 'اعتماد',
+                 'export': 'تصدير', 'delete': 'حذف', 'configure': 'إعداد', 'manage': 'إدارة'}
+MODULES = {
+    'dashboard': 'لوحة التحكم', 'sessions': 'جلسات الألعاب', 'devices': 'الأجهزة', 'pos': 'الكاشير',
+    'products': 'المنتجات', 'inventory': 'المخزون', 'purchasing': 'المشتريات', 'suppliers': 'الموردون',
+    'customers': 'العملاء', 'employees': 'الموظفون', 'attendance': 'الحضور', 'payroll': 'الرواتب',
+    'expenses': 'المصاريف', 'assets': 'الأصول والصيانة', 'reports': 'التقارير', 'offers': 'العروض',
+    'printers': 'الطابعات', 'settings': 'الإعدادات', 'users': 'المستخدمون والصلاحيات',
+    'audit': 'سجل التدقيق', 'assistant': 'المساعد الذكي', 'maintenance': 'صيانة النظام', 'branches': 'الفروع',
+}
+ROLE_DEFAULTS = {
+    'dashboard': {'view'}, 'sessions': {'view', 'create', 'edit'}, 'devices': {'view'},
+    'pos': {'view', 'create'}, 'products': {'view'}, 'customers': {'view', 'create'},
+}
+ROLES = {'owner': 'المالك', 'developer_super_admin': 'مطوّر النظام (Super Admin)', 'manager': 'مدير',
+         'employee': 'موظف', 'platform_super_admin': 'مشرف المنصة'}
+STATUSES = {'active': 'نشط', 'suspended': 'موقوف مؤقتاً', 'hidden': 'مخفي',
+            'archived': 'مؤرشف', 'terminated': 'منتهي العمل'}
+
+
+def perms_of(user):
+    if user['role'] in ('owner', 'developer_super_admin'):
+        return {m: set(ACTIONS) for m in MODULES}
+    if user['role'] == 'platform_super_admin':
+        return {}
+    p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in ROLE_DEFAULTS.items()}
+    for r in qall('SELECT module,actions FROM user_permissions WHERE user_id=?', (user['id'],)):
+        if r['module'] in MODULES:
+            p.setdefault(r['module'], set()).update(a for a in r['actions'].split(',') if a in ACTIONS)
+    return p
+
+
+def has(module, action='view'):
+    return action in g.get('perms', {}).get(module, ())
+
+
+def T():
+    return g.user['tenant_id']
+
+
+def need(module, action='view'):
+    def deco(f):
+        @wraps(f)
+        def w(*a, **k):
+            if not g.get('user'):
+                raise ApiError('يجب تسجيل الدخول', 401)
+            if not has(module, action):
+                raise ApiError('لا تملك صلاحية لهذا الإجراء', 403)
+            return f(*a, **k)
+        return w
+    return deco
+
+
+def login_required(f):
+    @wraps(f)
+    def w(*a, **k):
+        if not g.get('user'):
+            raise ApiError('يجب تسجيل الدخول', 401)
+        return f(*a, **k)
+    return w
+
+
+def owner_or_dev(f):
+    @wraps(f)
+    def w(*a, **k):
+        if not g.get('user'):
+            raise ApiError('يجب تسجيل الدخول', 401)
+        if g.user['role'] not in ('owner', 'developer_super_admin'):
+            raise ApiError('هذا الإجراء للمالك أو مطوّر النظام فقط', 403)
+        return f(*a, **k)
+    return w
+
+
+# ---------------------------------------------------------------- sessions
+SESSION_DAYS = 14
+
+
+def create_session(user_id):
+    tok = secrets.token_urlsafe(32)
+    csrf = secrets.token_urlsafe(16)
+    run('INSERT INTO sessions(token_hash,user_id,csrf,created_at,last_seen,expires_at,ip,user_agent) '
+        'VALUES(?,?,?,?,?,?,?,?)',
+        (hashlib.sha256(tok.encode()).hexdigest(), user_id, csrf, now(), now(),
+         iso(now_dt() + timedelta(days=SESSION_DAYS)), client_ip(), (request.headers.get('User-Agent') or '')[:200]))
+    return tok, csrf
+
+
+def revoke_user_sessions(user_id, except_id=None):
+    run('UPDATE sessions SET revoked=1 WHERE user_id=? AND revoked=0 AND id IS NOT ?', (user_id, except_id))
+
+
+def set_cookie(resp, tok):
+    resp.set_cookie('ivar_session', tok, max_age=SESSION_DAYS * 86400, httponly=True,
+                    secure=not current_app.config['DEV'], samesite='Lax', path='/')
+
+
+# ---------------------------------------------------------------- audit
+_SECRET_KEY = re.compile(r'pass|hash|token|secret', re.I)
+
+
+def _clean(obj):
+    if isinstance(obj, dict):
+        return {k: ('***' if _SECRET_KEY.search(k) else _clean(v)) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_clean(x) for x in obj]
+    return obj
+
+
+def audit(action, entity=None, entity_id=None, old=None, new=None, reason=None, user_id=None, tenant_id=None):
+    u = g.get('user') or {}
+    run('INSERT INTO audit_log(tenant_id,user_id,action,entity,entity_id,old_json,new_json,reason,ip,user_agent,created_at) '
+        'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        (tenant_id if tenant_id is not None else u.get('tenant_id'),
+         user_id if user_id is not None else u.get('id'), action, entity,
+         None if entity_id is None else str(entity_id),
+         json.dumps(_clean(old), ensure_ascii=False, default=str) if old is not None else None,
+         json.dumps(_clean(new), ensure_ascii=False, default=str) if new is not None else None,
+         reason, client_ip(), (request.headers.get('User-Agent') or '')[:200], now()))
+
+
+# ---------------------------------------------------------------- settings
+SETTING_DEFAULTS = {
+    'business_name': 'IVAR GAMING', 'currency': 'IQD', 'business_hours': '', 'shift_start': '16:00',
+    'shift_hours': '8', 'late_grace_minutes': '10', 'billing_rounding': '250',
+    'max_employee_discount_pct': '10', 'overtime_multiplier': '1.5', 'default_warehouse_id': '',
+    'cash_diff_alert': '5000', 'loyalty_iqd_per_point': '1000',
+    'perf_weights': json.dumps({'sales': 30, 'attraction': 25, 'additional': 15, 'satisfaction': 10,
+                                'attendance': 10, 'quality': 10}),
+}
+
+
+def setting(key, tenant_id=None):
+    tid = tenant_id if tenant_id is not None else g.user['tenant_id']
+    r = qone('SELECT value FROM settings WHERE tenant_id=? AND key=?', (tid, key))
+    return r['value'] if r and r['value'] is not None else SETTING_DEFAULTS.get(key, '')
+
+
+# ---------------------------------------------------------------- email
+def send_email(to, subject, body):
+    """Queue the email and try real SMTP delivery. Returns True only if actually sent."""
+    # The body (which may contain one-time links) is never stored; only delivery metadata is kept.
+    cur = run('INSERT INTO email_outbox(to_addr,subject,body,status,created_at) VALUES(?,?,?,?,?)',
+              (to, subject, '', 'queued', now()))
+    oid = cur.lastrowid
+    host = os.environ.get('SMTP_HOST')
+    if not host:
+        run('UPDATE email_outbox SET status=?,error=? WHERE id=?', ('unsent', 'SMTP not configured', oid))
+        return False
+    try:
+        msg = EmailMessage()
+        msg['From'] = os.environ.get('SMTP_FROM') or os.environ.get('SMTP_USER') or 'no-reply@localhost'
+        msg['To'] = to
+        msg['Subject'] = subject
+        msg.set_content(body)
+        port = int(os.environ.get('SMTP_PORT', '587'))
+        if port == 465:
+            s = smtplib.SMTP_SSL(host, port, timeout=10)
+        else:
+            s = smtplib.SMTP(host, port, timeout=10)
+            s.starttls()
+        if os.environ.get('SMTP_USER'):
+            s.login(os.environ['SMTP_USER'], os.environ.get('SMTP_PASS', ''))
+        s.send_message(msg)
+        s.quit()
+        run('UPDATE email_outbox SET status=? WHERE id=?', ('sent', oid))
+        return True
+    except Exception as e:  # noqa: BLE001
+        run('UPDATE email_outbox SET status=?,error=? WHERE id=?', ('failed', str(e)[:300], oid))
+        return False
+
+
+def make_token(user_id, kind, new_email=None, hours=2):
+    tok = secrets.token_urlsafe(32)
+    run('INSERT INTO email_tokens(user_id,kind,new_email,token_hash,expires_at) VALUES(?,?,?,?,?)',
+        (user_id, kind, new_email, hashlib.sha256(tok.encode()).hexdigest(), iso(now_dt() + timedelta(hours=hours))))
+    return tok
+
+
+def use_token(tok, kind):
+    h = hashlib.sha256((tok or '').encode()).hexdigest()
+    r = qone('SELECT * FROM email_tokens WHERE token_hash=? AND kind=? AND used_at IS NULL AND expires_at>?',
+             (h, kind, now()))
+    if not r:
+        raise ApiError('الرابط غير صالح أو انتهت صلاحيته')
+    run('UPDATE email_tokens SET used_at=? WHERE id=?', (now(), r['id']))
+    return r
+
+
+# ---------------------------------------------------------------- request helpers
+def body():
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict):
+        raise ApiError('البيانات المرسلة غير صالحة')
+    return d
+
+
+def to_int(v, label='القيمة', minimum=None):
+    try:
+        if isinstance(v, bool):
+            raise ValueError
+        n = int(round(float(v)))
+    except (TypeError, ValueError):
+        raise ApiError(f'{label} غير صالحة')
+    if minimum is not None and n < minimum:
+        raise ApiError(f'{label} يجب ألا تقل عن {minimum}')
+    return n
+
+
+def to_num(v, label='القيمة', minimum=None):
+    try:
+        if isinstance(v, bool):
+            raise ValueError
+        n = float(v)
+    except (TypeError, ValueError):
+        raise ApiError(f'{label} غير صالحة')
+    if n != n or n in (float('inf'), float('-inf')):
+        raise ApiError(f'{label} غير صالحة')
+    if minimum is not None and n < minimum:
+        raise ApiError(f'{label} يجب ألا تقل عن {minimum}')
+    return n
+
+
+def own(table, rid, label='السجل', extra=''):
+    """Fetch a row by id guaranteeing it belongs to the caller's tenant (IDOR protection)."""
+    if rid is None:
+        raise ApiError(f'{label} مطلوب')
+    r = qone(f'SELECT * FROM {table} WHERE id=? AND tenant_id=? {extra}', (rid, T()))
+    if not r:
+        raise ApiError(f'{label} غير موجود', 404)
+    return r
+
+
+def init_app(app):
+    app.config.setdefault('DEV', os.environ.get('IVAR_DEV') == '1')
+    app.config.setdefault('DB_PATH', os.environ.get('IVAR_DB') or os.path.join(os.path.dirname(HERE), 'instance', 'ivar.db'))
+    app.config.setdefault('UPLOAD_DIR', os.environ.get('IVAR_UPLOADS') or os.path.join(os.path.dirname(HERE), 'instance', 'uploads'))
+    app.config.setdefault('BACKUP_DIR', os.environ.get('IVAR_BACKUPS') or os.path.join(os.path.dirname(HERE), 'instance', 'backups'))
+    app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024
+    migrate(app.config['DB_PATH'])
+
+    PUBLIC_POST = {'/api/login', '/api/setup', '/api/password/forgot', '/api/password/reset',
+                   '/api/account/email/confirm', '/api/public/order'}
+    ALLOWED_WHEN_MUST_CHANGE = {'/api/me', '/api/account/password', '/api/logout'}
+
+    @app.before_request
+    def _load():
+        g.user = None
+        g.sess = None
+        g.perms = {}
+        if not request.path.startswith('/api/'):
+            return
+        tok = request.cookies.get('ivar_session')
+        if tok:
+            h = hashlib.sha256(tok.encode()).hexdigest()
+            s = qone('SELECT * FROM sessions WHERE token_hash=? AND revoked=0 AND expires_at>?', (h, now()))
+            if s:
+                u = qone('SELECT * FROM users WHERE id=?', (s['user_id'],))
+                tn = qone('SELECT status FROM tenants WHERE id=?', (u['tenant_id'],)) if u and u['tenant_id'] else None
+                if u and u['status'] == 'active' and (tn is None or tn['status'] == 'active'):
+                    g.user, g.sess, g.perms = u, s, perms_of(u)
+                    run('UPDATE sessions SET last_seen=? WHERE id=?', (now(), s['id']))
+        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path not in PUBLIC_POST:
+            if g.user and not hmac.compare_digest(request.headers.get('X-CSRF-Token', ''), g.sess['csrf']):
+                raise ApiError('رمز الحماية غير صالح، أعد تحميل الصفحة', 403)
+        if g.user and g.user['must_change_password'] and request.path not in ALLOWED_WHEN_MUST_CHANGE:
+            raise ApiError('يجب تغيير كلمة المرور المؤقتة أولاً', 403)
+
+    @app.after_request
+    def _finish(resp):
+        db = g.pop('db', None)
+        if db is not None:
+            try:
+                if resp.status_code < 400:
+                    db.commit()
+                else:
+                    db.rollback()
+            finally:
+                db.close()
+        resp.headers['X-Content-Type-Options'] = 'nosniff'
+        resp.headers['X-Frame-Options'] = 'DENY'
+        resp.headers['Referrer-Policy'] = 'same-origin'
+        resp.headers['Content-Security-Policy'] = (
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+            "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+        if request.path.startswith('/api/'):
+            resp.headers['Cache-Control'] = 'no-store'
+        return resp
+
+    @app.errorhandler(ApiError)
+    def _api_error(e):
+        return jsonify({'error': e.msg}), e.status
+
+    @app.errorhandler(404)
+    def _nf(e):
+        if request.path.startswith('/api/'):
+            return jsonify({'error': 'غير موجود'}), 404
+        return e
+
+    @app.errorhandler(413)
+    def _big(e):
+        return jsonify({'error': 'الملف كبير جداً (الحد الأقصى 10 ميغابايت)'}), 413
+
+    @app.errorhandler(sqlite3.IntegrityError)
+    def _integrity(e):
+        return jsonify({'error': 'البيانات تتعارض مع سجل موجود أو ناقصة'}), 409
+
+    @app.errorhandler(500)
+    def _err(e):
+        app.logger.exception('server error')
+        return jsonify({'error': 'خطأ داخلي في الخادم'}), 500

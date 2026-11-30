@@ -1,0 +1,102 @@
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SETUP_TOKEN = 'test-setup-token'
+OWNER_PW = 'Owner-Pass-123'
+DEV_PW = 'Dev-Pass-12345'
+
+
+class Client:
+    def __init__(self, app):
+        self.c = app.test_client()
+        self.csrf = None
+
+    def req(self, method, url, **kw):
+        h = kw.pop('headers', {})
+        if self.csrf:
+            h['X-CSRF-Token'] = self.csrf
+        return getattr(self.c, method)(url, headers=h, **kw)
+
+    def get(self, url, **kw):
+        return self.req('get', url, **kw)
+
+    def post(self, url, data=None, **kw):
+        return self.req('post', url, json=data if data is not None else {}, **kw)
+
+    def patch(self, url, data=None):
+        return self.req('patch', url, json=data or {})
+
+    def put(self, url, data=None):
+        return self.req('put', url, json=data or {})
+
+    def delete(self, url):
+        return self.req('delete', url)
+
+    def login(self, ident, pw, **extra):
+        r = self.post('/api/login', {'identifier': ident, 'password': pw, **extra})
+        if r.status_code == 200:
+            self.csrf = r.get_json()['csrf']
+        return r
+
+
+@pytest.fixture(scope='session')
+def env():
+    d = tempfile.mkdtemp()
+    os.environ['IVAR_DB'] = os.path.join(d, 't.db')
+    os.environ['IVAR_UPLOADS'] = os.path.join(d, 'up')
+    os.environ['IVAR_BACKUPS'] = os.path.join(d, 'bk')
+    os.environ['IVAR_SETUP_TOKEN'] = SETUP_TOKEN
+    os.environ['IVAR_DEV'] = '1'
+    os.environ.pop('SMTP_HOST', None)
+    from ivar import create_app
+    app = create_app({'TESTING': True})
+    return app
+
+
+@pytest.fixture(scope='session')
+def db_path(env):
+    return env.config['DB_PATH']
+
+
+SENT = []
+
+
+class FakeSMTP:
+    """Stands in for the mail server so the real send_email code path is exercised."""
+    def __init__(self, host, port, timeout=10):
+        pass
+
+    def starttls(self):
+        pass
+
+    def login(self, u, p):
+        pass
+
+    def send_message(self, msg):
+        SENT.append((msg['To'], msg['Subject'], msg.get_content()))
+
+    def quit(self):
+        pass
+
+
+@pytest.fixture
+def smtp(monkeypatch):
+    import smtplib
+    monkeypatch.setenv('SMTP_HOST', 'smtp.test')
+    monkeypatch.setenv('SMTP_FROM', 'ivar@example.com')
+    monkeypatch.setattr(smtplib, 'SMTP', FakeSMTP)
+    return SENT
+
+
+def last_token(kind_hint, to=None):
+    for (addr, _subj, body) in reversed(SENT):
+        m = re.search(r'#/' + kind_hint + r'/([A-Za-z0-9_\-]+)', body)
+        if m and (to is None or addr == to):
+            return m.group(1)
+    raise AssertionError('no token for ' + kind_hint)
