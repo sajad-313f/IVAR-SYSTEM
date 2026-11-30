@@ -33,6 +33,13 @@ gunicorn wsgi:app --bind 0.0.0.0:8000 --workers 1 --threads 8
 ```
 أو بالـ Docker: `docker build -t ivar . && docker run -p 8000:8000 -v ivar-data:/data --env-file .env ivar`
 
+### تجربة مجانية بدون بطاقة: GitHub Codespaces
+المستودع فيه إعداد `.devcontainer` يشغّل الموقع تلقائياً داخل Codespace (حصة مجانية شهرية لحسابات GitHub المجانية حسب وثائق GitHub، ولا تحتاج بطاقة طالما ضمن الحصة).
+1. من صفحة المستودع: **Code ← Codespaces ← Create codespace on main**.
+2. انتظر حتى ينتهي البناء. رمز التهيئة موجود في الملف `instance/SETUP_TOKEN.txt` داخل الـ Codespace (مولَّد محلياً وغير مرفوع إلى GitHub).
+3. افتح تبويب **Ports** واضغط على رابط المنفذ 8000 (يكون خاصاً بحسابك فقط)، وأضف `/#/setup` بآخر الرابط.
+> هذا الإعداد **غير مُختبر على Codespaces فعلياً**. هو تجربة فقط: الـ Codespace يتوقف عند عدم الاستخدام وليس استضافة دائمة.
+
 ### متغيرات البيئة
 انظر `.env.example`. الأهم:
 

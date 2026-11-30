@@ -6,6 +6,7 @@ import time
 from logging.handlers import RotatingFileHandler
 
 from flask import Flask, send_from_directory
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import core
 
@@ -13,6 +14,8 @@ from . import core
 def create_app(config=None):
     app = Flask(__name__, static_folder=os.path.join(os.path.dirname(__file__), 'static'), static_url_path='')
     app.config.update(config or {})
+    if os.environ.get('IVAR_TRUST_PROXY') == '1':   # behind the host's HTTPS proxy: trust one hop for scheme/host/IP
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     core.init_app(app)
 
     from . import auth, hr, inventory, ops, reports, system
