@@ -271,14 +271,44 @@ def platform_only(f):
     return w
 
 
+# Device limits per plan (0 = unlimited). The owner of a lounge cannot raise their own limit: only the platform admin can.
+PLANS = {'trial': 20, 'mini': 10, 'start': 20, 'business': 35, 'pro': 60, 'custom': 0}
+
+
+def _plan_limit(d, plan):
+    if plan not in PLANS:
+        raise ApiError('الباقة غير معروفة: ' + ', '.join(PLANS))
+    if plan == 'custom' or 'max_devices' in d:
+        v = d.get('max_devices', 0)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0 or v > 100000:
+            raise ApiError('حد الأجهزة يجب أن يكون رقماً صحيحاً (0 = بلا حد)')
+        return v
+    return PLANS[plan]
+
+
 @bp.get('/platform/tenants')
 @platform_only
 def tenants_list():
     # Deliberately no business data: only tenant metadata and counts.
-    rows = qall('SELECT id,name,slug,status,plan,trial_ends,created_at FROM tenants ORDER BY id')
+    rows = qall('SELECT id,name,slug,status,plan,max_devices,trial_ends,created_at FROM tenants ORDER BY id')
     for r in rows:
         r['users'] = qone('SELECT COUNT(*) c FROM users WHERE tenant_id=?', (r['id'],))['c']
-    return jsonify({'tenants': rows})
+        r['devices'] = qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (r['id'],))['c']
+    return jsonify({'tenants': rows, 'plans': PLANS})
+
+
+@bp.patch('/platform/tenants/<int:tid>')
+@platform_only
+def tenants_update(tid):
+    t = qone('SELECT * FROM tenants WHERE id=?', (tid,))
+    if not t:
+        raise ApiError('غير موجود', 404)
+    d = body()
+    plan = d.get('plan', t['plan'])
+    mx = _plan_limit(d, plan) if ('plan' in d or 'max_devices' in d) else t['max_devices']
+    run('UPDATE tenants SET plan=?,max_devices=? WHERE id=?', (plan, mx, tid))
+    audit('tenant_plan', 'tenant', tid, old={'plan': t['plan'], 'max_devices': t['max_devices']}, new={'plan': plan, 'max_devices': mx}, tenant_id=None)
+    return jsonify({'ok': True, 'plan': plan, 'max_devices': mx})
 
 
 @bp.post('/platform/tenants')
@@ -295,8 +325,10 @@ def tenants_create():
     if qone('SELECT 1 FROM tenants WHERE slug=?', (slug,)) or qone('SELECT 1 FROM users WHERE lower(email)=?', (email,)):
         raise ApiError('الرمز أو البريد مستخدم')
     plan = d.get('plan', 'trial')
+    mx = _plan_limit(d, plan)
     trial = iso(now_dt() + timedelta(days=14)) if plan == 'trial' else None
-    tid = run('INSERT INTO tenants(name,slug,status,plan,trial_ends,created_at) VALUES(?,?,?,?,?,?)', (name, slug, 'active', plan, trial, now())).lastrowid
+    tid = run('INSERT INTO tenants(name,slug,status,plan,max_devices,trial_ends,created_at) VALUES(?,?,?,?,?,?,?)',
+              (name, slug, 'active', plan, mx, trial, now())).lastrowid
     run('INSERT INTO branches(tenant_id,name) VALUES(?,?)', (tid, 'الفرع الرئيسي'))
     run('INSERT INTO warehouses(tenant_id,name) VALUES(?,?)', (tid, 'المخزن الرئيسي'))
     uid = run('INSERT INTO users(tenant_id,role,email,full_name,name_norm,password_hash,must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?)',

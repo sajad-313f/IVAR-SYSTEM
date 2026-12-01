@@ -357,7 +357,7 @@ def settings_put():
             except Exception:  # noqa: BLE001
                 raise ApiError('أوزان الأداء غير صالحة')
         if k in ('shift_hours', 'late_grace_minutes', 'billing_rounding', 'max_employee_discount_pct', 'overtime_multiplier',
-                 'cash_diff_alert', 'loyalty_iqd_per_point'):
+                 'cash_diff_alert', 'loyalty_iqd_per_point', 'loyalty_point_value'):
             to_num(v, k, 0)
         old[k] = setting(k)
         run('INSERT INTO settings(tenant_id,key,value) VALUES(?,?,?) ON CONFLICT(tenant_id,key) DO UPDATE SET value=excluded.value', (T(), k, v))

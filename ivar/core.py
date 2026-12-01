@@ -189,10 +189,13 @@ MODULES = {
     'expenses': 'المصاريف', 'assets': 'الأصول والصيانة', 'reports': 'التقارير', 'offers': 'العروض',
     'printers': 'الطابعات', 'settings': 'الإعدادات', 'users': 'المستخدمون والصلاحيات',
     'audit': 'سجل التدقيق', 'assistant': 'المساعد الذكي', 'maintenance': 'صيانة النظام', 'branches': 'الفروع',
+    'kitchen': 'شاشة المطبخ والبار', 'bookings': 'الحجوزات', 'tournaments': 'البطولات', 'marketing': 'التسويق والعملاء',
+    'cashboxes': 'الخزائن النقدية', 'imports': 'استيراد البيانات',
 }
 ROLE_DEFAULTS = {
     'dashboard': {'view'}, 'sessions': {'view', 'create', 'edit'}, 'devices': {'view'},
     'pos': {'view', 'create'}, 'products': {'view'}, 'customers': {'view', 'create'},
+    'kitchen': {'view', 'edit'}, 'bookings': {'view', 'create', 'edit'}, 'tournaments': {'view'},
 }
 ROLES = {'owner': 'المالك', 'developer_super_admin': 'مطوّر النظام (Super Admin)', 'manager': 'مدير',
          'employee': 'موظف', 'platform_super_admin': 'مشرف المنصة'}
@@ -305,7 +308,11 @@ SETTING_DEFAULTS = {
     'business_name': 'IVAR GAMING', 'currency': 'IQD', 'business_hours': '', 'shift_start': '16:00',
     'shift_hours': '8', 'late_grace_minutes': '10', 'billing_rounding': '250',
     'max_employee_discount_pct': '10', 'overtime_multiplier': '1.5', 'default_warehouse_id': '',
-    'cash_diff_alert': '5000', 'loyalty_iqd_per_point': '1000',
+    'cash_diff_alert': '5000', 'loyalty_iqd_per_point': '1000', 'loyalty_point_value': '50',
+    'wa_tpl_birthday': 'كل عام وأنت بخير {name} 🎉 فريق {lounge} يتمنى لك يوماً سعيداً، ننتظرك عندنا.',
+    'wa_tpl_winback': 'اشتقنالك {name}! 🎮 صارت فترة من آخر زيارة لك في {lounge}. ننتظرك قريباً.',
+    'wa_tpl_offer': 'عرض خاص لك {name} من {lounge}: ',
+    'wa_tpl_tournament': '{name}، عندنا بطولة جديدة في {lounge}. سجّل اسمك واشترك بالمنافسة!',
     'perf_weights': json.dumps({'sales': 30, 'attraction': 25, 'additional': 15, 'satisfaction': 10,
                                 'attendance': 10, 'quality': 10}),
 }

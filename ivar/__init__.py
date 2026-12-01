@@ -18,8 +18,8 @@ def create_app(config=None):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     core.init_app(app)
 
-    from . import auth, hr, inventory, ops, reports, system
-    for m in (auth, ops, inventory, hr, reports, system):
+    from . import auth, hr, inventory, ops, reports, system, venue
+    for m in (auth, ops, inventory, hr, reports, system, venue):
         app.register_blueprint(m.bp)
 
     log_path = os.path.join(os.path.dirname(app.config['DB_PATH']), 'app.log')

@@ -1,0 +1,434 @@
+"""Venue features (bookings, kitchen, tournaments, CRM, loyalty redemption, cash boxes, reports, CSV import).
+Ordered tests sharing one database; they log in on their own so the file also runs alone."""
+import os
+import sqlite3
+import tempfile
+from datetime import timedelta
+
+from conftest import DEV_PW, OWNER_PW, SETUP_TOKEN, Client
+
+V = {}
+
+
+def ok(r, code=200):
+    assert r.status_code == code, (r.status_code, r.get_data(as_text=True)[:300])
+    return r.get_json()
+
+
+def tomorrow(hh='18:00'):
+    from ivar.core import local_now
+    return (local_now() + timedelta(days=1)).strftime('%Y-%m-%d'), hh
+
+
+def db(env):
+    c = sqlite3.connect(env.config['DB_PATH'])
+    c.row_factory = sqlite3.Row
+    return c
+
+
+# ---------------------------------------------------------------- boot
+def test_boot_clients(env):
+    """Reuse the sessions of test_api when it ran first (its passwords were changed on purpose); otherwise set everything up."""
+    try:
+        from test_api import S as api
+    except Exception:  # pragma: no cover
+        api = {}
+    if api.get('owner') and api.get('emp'):
+        V['o'], V['e'], V['ename'] = api['owner'], api['emp'], 'Ahmed Ali Kareem'
+    else:
+        pub = Client(env)
+        if ok(pub.get('/api/status'))['needs_setup']:
+            ok(pub.post('/api/setup', {'owner_email': 'owner@example.com', 'owner_name': 'Ali Hassan Jasim', 'owner_password': OWNER_PW,
+                                       'developer_email': 'dev@example.com', 'developer_name': 'Dev Admin', 'setup_token': SETUP_TOKEN}))
+        o = Client(env)
+        ok(o.login('owner@example.com', OWNER_PW))
+        ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Venue Test Staff', 'password': 'Venue-Temp-1234'}))
+        e = Client(env)
+        assert ok(e.login('venue test staff', 'Venue-Temp-1234'))['user']['must_change_password'] is True
+        ok(e.post('/api/account/password', {'current_password': 'Venue-Temp-1234', 'new_password': 'Venue-Final-5678x'}))
+        e2 = Client(env)
+        ok(e2.login('Venue Test Staff', 'Venue-Final-5678x'))
+        V['o'], V['e'], V['ename'] = o, e2, 'Venue Test Staff'
+    o = V['o']
+    V['pub'] = Client(env)
+    cat = ok(o.post('/api/categories', {'name': 'مشروبات فينيو', 'department': 'mini_bar'}))['id']
+    V['shake'] = ok(o.post('/api/products', {'name': 'شيك فينيو', 'price': 4000, 'cost': 1000, 'category_id': cat}))['id']
+    V['gum'] = ok(o.post('/api/products', {'name': 'علكة فينيو', 'price': 500, 'cost': 100, 'category_id': cat}))['id']
+
+
+def test_new_endpoints_require_login_and_permission(env):
+    anon = Client(env)
+    for url in ('/api/kitchen', '/api/bookings', '/api/tournaments', '/api/crm/summary', '/api/cashboxes', '/api/reports/devices'):
+        assert anon.get(url).status_code == 401, url
+    e = V['e']
+    for url in ('/api/crm/summary', '/api/cashboxes', '/api/reports/devices', '/api/reports/staff', '/api/reports/departments'):
+        assert e.get(url).status_code == 403, url
+    assert e.post('/api/import/customers', {'csv': 'name\nx'}).status_code == 403
+    assert e.post('/api/tournaments', {'name': 'x'}).status_code == 403          # employees may only view tournaments
+    for url in ('/api/kitchen', '/api/bookings', '/api/tournaments'):
+        assert e.get(url).status_code == 200, url
+
+
+# ---------------------------------------------------------------- migration of an existing database
+def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
+    from ivar.core import HERE, migrate
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, 'old.db')
+    c = sqlite3.connect(p)
+    c.execute('CREATE TABLE schema_migrations(version TEXT PRIMARY KEY, applied_at TEXT)')
+    c.executescript(open(os.path.join(HERE, 'schema.sql'), encoding='utf-8').read())
+    c.execute("INSERT INTO schema_migrations VALUES('001_schema','x')")
+    c.execute("INSERT INTO tenants(name,slug,status,plan,created_at) VALUES('old','main','active','start','x')")
+    c.execute("INSERT INTO devices(tenant_id,name,kind,hourly_rate) VALUES(1,'OLD-PS',?,5000)", ('ps5',))
+    c.execute("INSERT INTO customers(tenant_id,name,created_at) VALUES(1,'قديم','x')")
+    c.commit()
+    c.close()
+    migrate(p)
+    migrate(p)                                                     # idempotent
+    c = sqlite3.connect(p)
+    assert c.execute("SELECT name,kind,hourly_rate FROM devices").fetchall() == [('OLD-PS', 'ps5', 5000)]
+    c.execute("INSERT INTO devices(tenant_id,name,kind) VALUES(1,'Table',?)", ('billiard',))     # new kind now allowed
+    assert c.execute("SELECT birthday,marketing_opt_out FROM customers").fetchall() == [(None, 0)]
+    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features'}
+    assert c.execute('PRAGMA foreign_key_check').fetchall() == []
+    c.close()
+
+
+# ---------------------------------------------------------------- devices: kinds + plan limit
+def test_device_kinds_and_plan_device_limit(env):
+    o = V['o']
+    V['bil'] = ok(o.post('/api/devices', {'name': 'بلياردو 1', 'kind': 'billiard', 'hourly_rate': 6000}))['id']
+    V['pc'] = ok(o.post('/api/devices', {'name': 'VPC-1', 'kind': 'pc', 'hourly_rate': 3000}))['id']
+    assert o.post('/api/devices', {'name': 'X', 'kind': 'spaceship', 'hourly_rate': 1}).status_code == 400
+    conn = db(env)
+    n = conn.execute('SELECT COUNT(*) c FROM devices WHERE tenant_id=1 AND active=1').fetchone()['c']
+    conn.execute('UPDATE tenants SET max_devices=? WHERE id=1', (n,))
+    conn.commit()
+    r = o.post('/api/devices', {'name': 'over', 'kind': 'pc', 'hourly_rate': 1})
+    assert r.status_code == 403 and 'الباقة' in r.get_json()['error'] or r.status_code == 403
+    conn.execute('UPDATE tenants SET max_devices=0 WHERE id=1')           # 0 = unlimited
+    conn.commit()
+    conn.close()
+    ok(o.post('/api/devices', {'name': 'allowed-again', 'kind': 'other', 'hourly_rate': 1}))
+
+
+# ---------------------------------------------------------------- bookings
+def test_staff_bookings_conflicts_and_lifecycle(env):
+    e, o = V['e'], V['o']
+    date, tm = tomorrow('18:00')
+    b1 = ok(e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': tm, 'minutes': 60, 'guest_name': 'محمد', 'guest_phone': '07701234567'}))['id']
+    # overlapping slot on the same device is refused, other device is fine, adjacent slot is fine
+    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '18:30', 'minutes': 60, 'guest_name': 'x'}).status_code == 400
+    ok(e.post('/api/bookings', {'device_id': V['bil'], 'date': date, 'time': '18:30', 'minutes': 60, 'guest_name': 'y'}))
+    b3 = ok(e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '19:00', 'minutes': 60, 'guest_name': 'z'}))['id']
+    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '21:00', 'minutes': 60}).status_code == 400          # no name/customer
+    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': '2020-01-01', 'time': '10:00', 'minutes': 60, 'guest_name': 'old'}).status_code == 400
+    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '25:99', 'minutes': 60, 'guest_name': 'bad'}).status_code == 400
+    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '22:00', 'minutes': 5000, 'guest_name': 'long'}).status_code == 400
+    assert e.post('/api/bookings', {'device_id': 99999, 'date': date, 'time': '22:00', 'minutes': 60, 'guest_name': 'n'}).status_code == 404
+    lst = ok(e.get(f'/api/bookings?from={date}&to={date}'))['bookings']
+    assert [b['who'] for b in lst if b['device_id'] == V['pc']] == ['محمد', 'z'] and lst[0]['minutes'] == 60
+    # move b3 onto b1's time -> conflict; to a free hour -> ok
+    assert e.patch(f'/api/bookings/{b3}', {'time': '18:30'}).status_code == 400
+    ok(e.patch(f'/api/bookings/{b3}', {'time': '20:00', 'minutes': 90}))
+    # the lounge floor shows the next booking
+    from ivar.core import local_now
+    soon = local_now() + timedelta(minutes=30)
+    sid = ok(e.post('/api/bookings', {'device_id': V['pc'], 'date': soon.strftime('%Y-%m-%d'), 'time': soon.strftime('%H:%M'), 'minutes': 30, 'guest_name': 'قريب'}))['id']
+    dev = [d for d in ok(e.get('/api/devices'))['devices'] if d['id'] == V['pc']][0]
+    assert dev['next_booking']['who'] == 'قريب' and dev['state'] == 'available'  # shown on the floor, but never blocks walk-in play
+    ok(e.post(f'/api/bookings/{sid}/cancel'))
+    dev = [d for d in ok(e.get('/api/devices'))['devices'] if d['id'] == V['pc']][0]
+    assert dev['next_booking'] is None                                           # tomorrow's bookings are outside the 90-minute window
+    # lifecycle rules
+    ok(e.post(f'/api/bookings/{b1}/cancel'))
+    assert e.post(f'/api/bookings/{b1}/cancel').status_code == 400
+    assert e.post(f'/api/bookings/{b1}/confirm').status_code == 400
+    assert e.patch(f'/api/bookings/{b1}', {'note': 'x'}).status_code == 400
+    assert e.post(f'/api/bookings/{b1}/explode').status_code == 404
+    ok(e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '18:00', 'minutes': 60, 'guest_name': 'reuse'}))   # freed slot is reusable
+    ok(e.post(f'/api/bookings/{b3}/noshow'))
+    # broken device cannot be booked
+    ok(o.patch(f"/api/devices/{V['bil']}", {'status': 'broken'}))
+    assert e.post('/api/bookings', {'device_id': V['bil'], 'date': date, 'time': '23:00', 'minutes': 30, 'guest_name': 'q'}).status_code == 400
+    ok(o.patch(f"/api/devices/{V['bil']}", {'status': 'available'}))
+
+
+def test_public_booking_is_pending_validated_and_rate_limited(env):
+    pub, e = V['pub'], V['e']
+    info = ok(pub.get('/api/public/booking-info?lounge=main'))
+    assert info['devices'] and set(info['devices'][0]) == {'id', 'name', 'kind', 'hourly_rate'}
+    assert pub.get('/api/public/booking-info?lounge=nope').status_code == 404
+    date, _ = tomorrow()
+    base = {'lounge': 'main', 'device_id': V['pc'], 'date': date, 'minutes': 60, 'name': 'زائر', 'phone': '0771 555 0101'}
+    assert pub.post('/api/public/booking', {**base, 'time': '12:00', 'phone': '123'}).status_code == 400
+    assert pub.post('/api/public/booking', {**base, 'time': '12:00', 'name': ''}).status_code == 400
+    assert pub.post('/api/public/booking', {**base, 'time': '18:00'}).status_code == 400            # already taken by staff booking
+    j = ok(pub.post('/api/public/booking', {**base, 'time': '12:00'}))
+    row = [b for b in ok(e.get(f'/api/bookings?from={date}&to={date}'))['bookings'] if b['id'] == j['id']][0]
+    assert row['status'] == 'pending' and row['source'] == 'online'
+    assert ok(e.get('/api/bookings'))['pending'] >= 1
+    ok(pub.post('/api/public/booking', {**base, 'time': '14:00'}))
+    assert pub.post('/api/public/booking', {**base, 'time': '16:00'}).status_code == 400            # max 2 pending per phone
+    ok(e.post(f"/api/bookings/{j['id']}/confirm"))
+    # public requests are not trusted blindly: nothing leaks from the staff list
+    assert 'phone' not in str(ok(pub.get('/api/public/booking-info?lounge=main')))
+
+
+# ---------------------------------------------------------------- kitchen
+def test_kitchen_queue_and_prep_status(env):
+    e = V['e']
+    oid = ok(e.post('/api/orders', {}))['id']
+    ok(e.post(f'/api/orders/{oid}/items', {'product_id': V['shake'], 'qty': 2, 'note': 'بدون سكر'}))
+    assert not [o for o in ok(e.get('/api/kitchen'))['orders'] if o['order_id'] == oid]            # not sent yet -> not on the screen
+    ok(e.post(f'/api/orders/{oid}/send'))
+    q = [o for o in ok(e.get('/api/kitchen'))['orders'] if o['order_id'] == oid][0]
+    it = q['items'][0]
+    assert it['name'] == 'شيك فينيو' and it['qty'] == 2 and it['prep_status'] == 'new' and it['note'] == 'بدون سكر'
+    assert ok(e.get('/api/kitchen?dept=hookah'))['orders'] == [] or all(o['order_id'] != oid for o in ok(e.get('/api/kitchen?dept=hookah'))['orders'])
+    assert e.get('/api/kitchen?dept=nonsense').status_code == 400
+    assert e.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'cooked'}).status_code == 400
+    ok(e.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'preparing'}))
+    ok(e.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'ready'}))
+    assert [o for o in ok(e.get('/api/kitchen'))['orders'] if o['order_id'] == oid][0]['items'][0]['prep_status'] == 'ready'
+    ok(e.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'served'}))
+    assert not [o for o in ok(e.get('/api/kitchen'))['orders'] if o['order_id'] == oid]            # served items leave the screen
+    assert e.post('/api/kitchen/items/99999/status', {'status': 'ready'}).status_code == 404
+    V['kitchen_order'] = oid
+
+
+# ---------------------------------------------------------------- CRM
+def test_crm_segments_whatsapp_numbers_and_opt_out(env):
+    o, e = V['o'], V['e']
+    from ivar.core import local_now
+    mmdd = local_now().strftime('%m-%d')
+    a = ok(o.post('/api/customers', {'name': 'سجاد عيد ميلاد', 'phone': '0770 123 4567', 'birthday': f'1999-{mmdd}'}))['id']
+    b = ok(o.post('/api/customers', {'name': 'رافض الرسائل', 'phone': '07709998888', 'birthday': f'{mmdd}', 'marketing_opt_out': True}))['id']
+    assert o.post('/api/customers', {'name': 'تاريخ سيئ', 'birthday': '13-45'}).status_code == 400
+    V['bday'] = a
+    s = ok(o.get('/api/crm/summary'))['segments']
+    assert s['birthday_today'] == 1 and s['all'] >= 1                                            # opted-out customer is never counted
+    seg = ok(o.get('/api/crm/segment?kind=birthday_today'))
+    assert [c['id'] for c in seg['customers']] == [a] and seg['customers'][0]['wa'] == '9647701234567'
+    assert 'سجاد' not in seg['templates']['birthday'] and '{name}' in seg['templates']['birthday']
+    assert o.get('/api/crm/segment?kind=bogus').status_code == 400
+    # marking contacted removes the customer from a "skip recently contacted" list and is audited
+    ok(o.post('/api/crm/contacted', {'customer_id': a, 'kind': 'birthday'}))
+    assert ok(o.get('/api/crm/segment?kind=birthday_today&skip_contacted_days=7'))['customers'] == []
+    assert [c['id'] for c in ok(o.get('/api/crm/segment?kind=birthday_today'))['customers']] == [a]
+    conn = db(env)
+    assert conn.execute("SELECT COUNT(*) c FROM audit_log WHERE action='customer_contact' AND entity_id=?", (str(a),)).fetchone()['c'] == 1
+    conn.close()
+    assert o.post('/api/crm/contacted', {'customer_id': 99999}).status_code == 404
+    from ivar.venue import wa_number
+    assert wa_number('+964 770 123 4567') == wa_number('00964-7701234567') == wa_number('7701234567') == '9647701234567'
+    assert wa_number('12') is None and wa_number('') is None and wa_number(None) is None
+    d = ok(o.get(f'/api/customers/{a}'))['customer']
+    assert d['birthday'].endswith(mmdd) and d['marketing_opt_out'] == 0
+
+
+# ---------------------------------------------------------------- loyalty redemption
+def test_redeem_points_discount_ledger_and_full_cover(env):
+    o, e = V['o'], V['e']
+    conn = db(env)
+    cid = ok(o.post('/api/customers', {'name': 'زبون نقاط', 'phone': '07705550000'}))['id']
+    conn.execute('UPDATE customers SET points=100 WHERE id=?', (cid,))
+    conn.commit()
+    ok(o.put('/api/settings', {'loyalty_point_value': 50}))
+    try:
+        ok(e.post('/api/register/open', {'opening_amount': 0}))
+    except AssertionError:
+        pass                                                                                     # already open from another test file
+    oid = ok(e.post('/api/orders', {'customer_id': cid}))['id']
+    ok(e.post(f'/api/orders/{oid}/items', {'product_id': V['shake'], 'qty': 1}))                 # 4000
+    assert e.post(f'/api/orders/{oid}/redeem', {'points': 101}).status_code == 400              # more than balance
+    assert e.post(f'/api/orders/{oid}/redeem', {'points': 81}).status_code == 400               # more than the bill (80 pts = 4000)
+    ok(e.post(f'/api/orders/{oid}/redeem', {'points': 20}))                                       # 20 * 50 = 1000
+    order = ok(e.get(f'/api/orders/{oid}'))['order']
+    assert order['points_discount'] == 1000 and order['total'] == 3000
+    assert e.post(f'/api/orders/{oid}/pay', {'payments': [{'method': 'cash', 'amount': 3001}]}).status_code == 400
+    r = ok(e.post(f'/api/orders/{oid}/pay', {'payments': [{'method': 'cash', 'amount': 3000}]}))
+    assert r['completed'] is True
+    cust = ok(o.get(f'/api/customers/{cid}'))['customer']
+    # 100 - 20 redeemed + earned points on the amount actually paid
+    ledger = cust['ledger']
+    assert any(x['delta'] == -20 for x in ledger) and any(x['delta'] > 0 for x in ledger)
+    assert cust['points'] == 100 - 20 + sum(x['delta'] for x in ledger if x['delta'] > 0)
+    assert cust['point_value'] == 50
+    # redeeming twice is impossible once completed
+    assert e.post(f'/api/orders/{oid}/redeem', {'points': 1}).status_code == 400
+    # order with no customer cannot redeem
+    o2 = ok(e.post('/api/orders', {}))['id']
+    ok(e.post(f'/api/orders/{o2}/items', {'product_id': V['shake'], 'qty': 1}))
+    assert e.post(f'/api/orders/{o2}/redeem', {'points': 1}).status_code == 400
+    # an order fully covered by points completes without any cash
+    conn.execute('UPDATE customers SET points=50 WHERE id=?', (cid,))
+    conn.commit()
+    o3 = ok(e.post('/api/orders', {'customer_id': cid}))['id']
+    ok(e.post(f'/api/orders/{o3}/items', {'product_id': V['gum'], 'qty': 1}))                    # 500 = 10 points
+    ok(e.post(f'/api/orders/{o3}/redeem', {'points': 10}))
+    assert ok(e.get(f'/api/orders/{o3}'))['order']['total'] == 0
+    r = ok(e.post(f'/api/orders/{o3}/pay', {'payments': []}))
+    assert r['completed'] is True
+    assert ok(e.get(f'/api/orders/{o3}'))['order']['status'] == 'completed'
+    assert ok(o.get(f'/api/customers/{cid}'))['customer']['points'] == 40
+    conn.close()
+
+
+# ---------------------------------------------------------------- cash boxes
+def test_cashboxes_deposit_withdraw_transfer_statement(env):
+    o = V['o']
+    a = ok(o.post('/api/cashboxes', {'name': 'الخزنة الرئيسية', 'kind': 'cash', 'opening': 100000}))['id']
+    b = ok(o.post('/api/cashboxes', {'name': 'زين كاش', 'kind': 'wallet'}))['id']
+    assert o.post('/api/cashboxes', {'name': 'x', 'kind': 'crypto'}).status_code == 400
+    ok(o.post(f'/api/cashboxes/{a}/move', {'kind': 'deposit', 'amount': 50000, 'note': 'إيداع المالك'}))
+    assert o.post(f'/api/cashboxes/{a}/move', {'kind': 'withdraw', 'amount': 999999, 'note': 'كثير'}).status_code == 400    # no overdraft
+    assert o.post(f'/api/cashboxes/{a}/move', {'kind': 'withdraw', 'amount': 10, 'note': ''}).status_code == 400           # reason required
+    assert o.post(f'/api/cashboxes/{a}/move', {'kind': 'withdraw', 'amount': -5, 'note': 'x'}).status_code == 400
+    ok(o.post(f'/api/cashboxes/{a}/move', {'kind': 'withdraw', 'amount': 20000, 'note': 'شراء مستلزمات'}))
+    ok(o.post('/api/cashboxes/transfer', {'from_id': a, 'to_id': b, 'amount': 30000}))
+    assert o.post('/api/cashboxes/transfer', {'from_id': a, 'to_id': a, 'amount': 1}).status_code == 400
+    assert o.post('/api/cashboxes/transfer', {'from_id': b, 'to_id': a, 'amount': 30001}).status_code == 400
+    boxes = {x['id']: x for x in ok(o.get('/api/cashboxes'))['cashboxes']}
+    assert boxes[a]['balance'] == 100000 + 50000 - 20000 - 30000 and boxes[b]['balance'] == 30000
+    assert ok(o.get('/api/cashboxes'))['total'] == 130000                                      # money moved, not created
+    st = ok(o.get(f'/api/cashboxes/{a}/statement'))
+    assert st['cashbox']['balance'] == 100000 and [m['balance'] for m in st['moves']] == [150000, 130000, 100000]
+    assert o.get('/api/cashboxes/99999/statement').status_code == 404
+
+
+# ---------------------------------------------------------------- tournaments
+def _play_out(o, tid):
+    for _ in range(40):
+        v = ok(o.get(f'/api/tournaments/{tid}'))
+        if v['tournament']['status'] == 'finished':
+            return v
+        ready = [m for r in v['rounds'] for m in r['matches'] if m['status'] == 'ready']
+        assert ready, 'bracket stalled'
+        m = ready[0]
+        ok(o.post(f'/api/tournaments/{tid}/matches/{m["id"]}/result', {'score1': 3, 'score2': 1}))
+    raise AssertionError('tournament never finished')
+
+
+def test_tournament_bracket_with_byes_results_and_champion(env):
+    o, e = V['o'], V['e']
+    tid = ok(o.post('/api/tournaments', {'name': 'بطولة فيفا', 'game': 'FIFA', 'entry_fee': 5000, 'prize': 'مليون دينار', 'max_players': 8}))['id']
+    assert o.post('/api/tournaments', {'name': ''}).status_code == 400
+    assert ok(o.get(f'/api/tournaments/{tid}'))['tournament']['status'] == 'open'
+    assert o.post(f'/api/tournaments/{tid}/start').status_code == 400                           # needs 2 players
+    pids = [ok(o.post(f'/api/tournaments/{tid}/players', {'name': f'لاعب {i}', 'phone': f'0770000000{i}', 'paid': i % 2 == 0}))['id'] for i in range(5)]
+    ok(o.post(f'/api/tournaments/{tid}/players', {'customer_id': V['bday']}))
+    assert o.post(f'/api/tournaments/{tid}/players', {'customer_id': V['bday']}).status_code == 400        # same customer twice
+    ok(o.delete(f'/api/tournaments/{tid}/players/{pids[0]}'))
+    ok(o.patch(f'/api/tournaments/{tid}/players/{pids[1]}', {'paid': True}))
+    for i in range(3):
+        ok(o.post(f'/api/tournaments/{tid}/players', {'name': f'إضافي {i}'}))
+    assert o.post(f'/api/tournaments/{tid}/players', {'name': 'تاسع'}).status_code == 400          # full (8)
+    # 8 registered -> remove 3 so we have 5 and the bracket needs byes
+    for p in ok(o.get(f'/api/tournaments/{tid}'))['players'][-3:]:
+        ok(o.delete(f'/api/tournaments/{tid}/players/{p["id"]}'))
+    assert ok(o.get(f'/api/tournaments/{tid}'))['tournament']['players_count'] == 5
+    ok(o.post(f'/api/tournaments/{tid}/start'))
+    v = ok(o.get(f'/api/tournaments/{tid}'))
+    assert [r['name'] for r in v['rounds']] == ['ربع النهائي', 'نصف النهائي', 'النهائي'] and [len(r['matches']) for r in v['rounds']] == [4, 2, 1]
+    assert sorted(m['status'] for m in v['rounds'][0]['matches']) == ['bye', 'bye', 'bye', 'ready']
+    assert o.post(f'/api/tournaments/{tid}/start').status_code == 400                           # cannot restart
+    assert o.post(f'/api/tournaments/{tid}/players', {'name': 'متأخر'}).status_code == 400
+    assert o.delete(f'/api/tournaments/{tid}/players/{pids[2]}').status_code == 400
+    m = [m for m in v['rounds'][0]['matches'] if m['status'] == 'ready'][0]
+    assert o.post(f'/api/tournaments/{tid}/matches/{m["id"]}/result', {'score1': 2, 'score2': 2}).status_code == 400    # ties refused
+    final = v['rounds'][2]['matches'][0]
+    assert o.post(f'/api/tournaments/{tid}/matches/{final["id"]}/result', {'score1': 1, 'score2': 0}).status_code == 400  # not ready yet
+    done = _play_out(o, tid)
+    assert done['tournament']['champion_name'] and done['tournament']['status'] == 'finished'
+    names = {p['id']: p['name'] for p in done['players']}
+    assert names[done['rounds'][2]['matches'][0]['winner']] == done['tournament']['champion_name']
+    assert o.patch(f'/api/tournaments/{tid}', {'name': 'تغيير'}).status_code == 400            # finished tournaments are read-only
+    V['t1'] = tid
+
+
+def test_tournament_cancel_and_public_pages(env):
+    o, pub = V['o'], V['pub']
+    tid = ok(o.post('/api/tournaments', {'name': 'بطولة عامة', 'game': 'PES', 'max_players': 2}))['id']
+    hidden = ok(o.post('/api/tournaments', {'name': 'بطولة خاصة', 'is_public': False}))['id']
+    lst = ok(pub.get('/api/public/tournaments?lounge=main'))['tournaments']
+    assert any(t['id'] == tid for t in lst) and not any(t['id'] == hidden for t in lst)
+    assert pub.get(f'/api/public/tournaments/{hidden}?lounge=main').status_code == 404
+    assert pub.post(f'/api/public/tournaments/{hidden}/register', {'lounge': 'main', 'name': 'علي', 'phone': '07701112222'}).status_code == 404
+    reg = {'lounge': 'main', 'name': 'علي العراقي', 'phone': '0770 111 2222'}
+    ok(pub.post(f'/api/public/tournaments/{tid}/register', reg))
+    assert pub.post(f'/api/public/tournaments/{tid}/register', reg).status_code == 400                # same phone
+    assert pub.post(f'/api/public/tournaments/{tid}/register', {**reg, 'phone': 'abc'}).status_code == 400
+    ok(pub.post(f'/api/public/tournaments/{tid}/register', {**reg, 'name': 'ثاني', 'phone': '07703334444'}))
+    assert pub.post(f'/api/public/tournaments/{tid}/register', {**reg, 'name': 'ثالث', 'phone': '07705556666'}).status_code == 400   # full
+    pv = ok(pub.get(f'/api/public/tournaments/{tid}?lounge=main'))
+    assert len(pv['players']) == 2 and all(set(p) == {'id', 'name', 'seed'} for p in pv['players'])          # no phone numbers leak
+    staff = ok(o.get(f'/api/tournaments/{tid}'))['players']
+    assert {p['source'] for p in staff} == {'online'} and not any(p['paid'] for p in staff)                  # online sign-ups start unpaid
+    ok(o.patch(f'/api/tournaments/{tid}', {'status': 'cancelled'}))
+    assert pub.get(f'/api/public/tournaments/{tid}?lounge=main').status_code == 404
+    assert pub.post(f'/api/public/tournaments/{tid}/register', {**reg, 'phone': '07709990000'}).status_code in (400, 404)
+    assert o.patch(f'/api/tournaments/{tid}', {'status': 'cancelled'}).status_code == 400
+
+
+# ---------------------------------------------------------------- reports
+def test_extra_reports(env):
+    o = V['o']
+    from ivar.core import today_local
+    q = f'?from={today_local()}&to={today_local()}'
+    dv = ok(o.get('/api/reports/devices' + q))['devices']
+    assert {d['id'] for d in dv} >= {V['pc'], V['bil']} and all(k in dv[0] for k in ('sessions', 'hours', 'revenue', 'avg_per_hour'))
+    st = ok(o.get('/api/reports/staff' + q))['staff']
+    assert any(s['full_name'] == V['ename'] and s['orders'] >= 2 for s in st)
+    dp = ok(o.get('/api/reports/departments' + q))['departments']
+    assert any(d['department'] == 'mini_bar' and d['label'] and d['profit'] == d['sales'] - d['cost'] for d in dp)
+
+
+# ---------------------------------------------------------------- CSV import
+def test_csv_import_customers_products_with_dry_run_duplicates_and_limits(env):
+    o = V['o']
+    csv_text = '﻿الاسم;رقم الهاتف;تاريخ الميلاد\nكريم المستورد;07701230000;1990-03-04\nنور المستوردة;07701230001;\n;07701230002;\nكريم المستورد;0770;\nتاريخ سيئ;0770;99-99\n'
+    dry = ok(o.post('/api/import/customers', {'csv': csv_text, 'dry_run': True}))
+    assert dry['created'] == 2 and dry['skipped'] == 1 and len(dry['errors']) == 2 and dry['dry_run'] is True
+    assert ok(o.get('/api/customers?q=المستورد'))['customers'] == []                              # dry run wrote nothing
+    real = ok(o.post('/api/import/customers', {'csv': csv_text}))
+    assert real['created'] == 2
+    again = ok(o.post('/api/import/customers', {'csv': csv_text}))
+    assert again['created'] == 0 and again['skipped'] >= 2                                       # re-import never duplicates
+    assert len(ok(o.get('/api/customers?q=المستورد'))['customers']) >= 1
+    prods = 'name,price,cost,category,department\nكعكة مستوردة,3500,1200,حلويات مستوردة,الأركيلة\nعصير مستورد,2500,900,حلويات مستوردة,\n'
+    ok(o.post('/api/import/products', {'csv': prods}))
+    got = {p['name']: p for p in ok(o.get('/api/products'))['products']}
+    assert got['كعكة مستوردة']['price'] == 3500 and got['كعكة مستوردة']['department'] == 'hookah' and got['عصير مستورد']['department'] == 'mini_bar'
+    assert len([c for c in ok(o.get('/api/categories'))['categories'] if c['name'] == 'حلويات مستوردة']) == 1   # category created once
+    ok(o.post('/api/import/items', {'csv': 'الاسم,الوحدة,الحد الأدنى\nسكر مستورد,كغم,5\n'}))
+    assert o.post('/api/import/customers', {'csv': 'phone\n0770'}).status_code == 400            # no name column
+    assert o.post('/api/import/customers', {'csv': ''}).status_code == 400
+    assert o.post('/api/import/customers', {'csv': 'name\n' + 'x\n' * 1001}).status_code == 400
+    assert o.post('/api/import/nothing', {'csv': 'name\nx'}).status_code == 404
+    bad = ok(o.post('/api/import/products', {'csv': 'name,price\nسلعة سيئة,abc\n'}))
+    assert bad['created'] == 0 and len(bad['errors']) == 1
+
+
+# ---------------------------------------------------------------- platform plans
+def test_platform_plans_set_device_limits_and_only_platform_admin_can_change_them(env):
+    from ivar.core import hash_pw, now
+    conn = db(env)
+    if not conn.execute("SELECT 1 FROM users WHERE email='plat@example.com'").fetchone():
+        conn.execute("INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,password_hash,created_at) "
+                     "VALUES(NULL,'platform_super_admin','plat@example.com',1,'Platform Admin','platform admin',?,?)", (hash_pw('Plat-Pass-12345'), now()))
+        conn.commit()
+    conn.close()
+    pa = Client(env)
+    ok(pa.login('plat@example.com', 'Plat-Pass-12345'))
+    mk = lambda slug, **kw: ok(pa.post('/api/platform/tenants', {'name': 'صالة ' + slug, 'slug': slug, 'owner_email': f'{slug}@example.com', 'owner_name': 'Owner Plan Test', **kw}))['id']
+    t1, t2 = mk('planmini', plan='mini'), mk('plancustom', plan='custom', max_devices=7)
+    assert pa.post('/api/platform/tenants', {'name': 'x', 'slug': 'planbad', 'owner_email': 'bad@example.com', 'owner_name': 'Owner Bad', 'plan': 'gold'}).status_code == 400
+    rows = {t['id']: t for t in ok(pa.get('/api/platform/tenants'))['tenants']}
+    assert rows[t1]['max_devices'] == 10 and rows[t2]['max_devices'] == 7 and rows[t1]['devices'] == 0
+    ok(pa.patch(f'/api/platform/tenants/{t1}', {'plan': 'pro'}))
+    assert {t['id']: t for t in ok(pa.get('/api/platform/tenants'))['tenants']}[t1]['max_devices'] == 60
+    assert pa.patch(f'/api/platform/tenants/{t1}', {'max_devices': -3}).status_code == 400
+    assert pa.patch(f'/api/platform/tenants/{t1}', {'plan': 'gold'}).status_code == 400
+    assert pa.patch('/api/platform/tenants/99999', {'plan': 'pro'}).status_code == 404
+    assert V['o'].patch(f'/api/platform/tenants/{t1}', {'plan': 'custom', 'max_devices': 0}).status_code == 403     # a lounge owner cannot lift their own limit

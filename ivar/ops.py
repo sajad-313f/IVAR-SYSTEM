@@ -5,11 +5,14 @@ import re
 
 from flask import Blueprint, g, jsonify, request
 
-from .core import (ApiError, T, audit, body, client_ip, commit, get_db, has, local_now, need, now, now_dt, own,
+from datetime import datetime, timedelta
+
+from .core import (ApiError, T, audit, body, client_ip, commit, get_db, has, iso, local_now, need, now, now_dt, own,
                    parse, qall, qone, rate_limit, run, setting, to_int, to_num, today_local)
 
 bp = Blueprint('ops', __name__, url_prefix='/api')
 
+DEVICE_KINDS = {'pc': 'كمبيوتر', 'ps5': 'PlayStation 5', 'console': 'منصة ألعاب أخرى', 'billiard': 'طاولة بلياردو', 'vip': 'غرفة VIP', 'other': 'أخرى'}
 DEPTS = {'gaming': 'الألعاب', 'mini_bar': 'المشروبات والحلويات', 'hookah': 'الأركيلة', 'cashier': 'الكاشير'}
 METHODS = {'cash': 'نقداً', 'card': 'بطاقة', 'zaincash': 'زين كاش', 'transfer': 'حوالة', 'other': 'أخرى'}
 
@@ -28,9 +31,16 @@ def devices_list():
         "LEFT JOIN games g ON g.id=s.game_id WHERE s.tenant_id=? AND s.status IN ('active','paused')", (T(),))}
     res = {r['device_id']: r for r in qall(
         "SELECT r.*,c.name customer_name FROM reservations r LEFT JOIN customers c ON c.id=r.customer_id "
-        "WHERE r.tenant_id=? AND r.status='active'", (T(),))}
+        "WHERE r.tenant_id=? AND r.status='active' AND r.starts_at IS NULL", (T(),))}
+    soon = {}
+    lim = iso(now_dt() + timedelta(minutes=90))
+    for b in qall("SELECT r.device_id,r.starts_at,COALESCE(c.name,r.guest_name) who FROM reservations r LEFT JOIN customers c ON c.id=r.customer_id "
+                  "WHERE r.tenant_id=? AND r.status IN ('confirmed','pending') AND r.starts_at IS NOT NULL AND r.ends_at>? AND r.starts_at<? "
+                  "ORDER BY r.starts_at", (T(), now(), lim)):
+        soon.setdefault(b['device_id'], b)
     for d in rows:
         s = act.get(d['id'])
+        d['next_booking'] = soon.get(d['id'])
         d['state'] = ('occupied' if s and s['status'] == 'active' else 'paused' if s else
                       'broken' if d['status'] in ('broken', 'maintenance') else
                       'reserved' if d['id'] in res or d['status'] == 'reserved' else 'available')
@@ -43,11 +53,14 @@ def devices_list():
 @need('devices', 'create')
 def devices_create():
     d = body()
-    if d.get('kind') not in ('pc', 'ps5'):
-        raise ApiError('نوع الجهاز: pc أو ps5')
+    if d.get('kind') not in DEVICE_KINDS:
+        raise ApiError('نوع الجهاز غير صالح')
     name = clean(d.get('name'))
     if not name:
         raise ApiError('اسم الجهاز مطلوب')
+    cap = qone('SELECT max_devices FROM tenants WHERE id=?', (T(),))['max_devices']
+    if cap and qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (T(),))['c'] >= cap:
+        raise ApiError(f'وصلت الحد الأقصى لباقتك ({cap} جهاز). تواصل مع مزود النظام لترقية الباقة.', 403)
     rate = to_int(d.get('hourly_rate', 0), 'سعر الساعة', 0)
     did = run('INSERT INTO devices(tenant_id,branch_id,name,kind,hourly_rate,notes) VALUES(?,?,?,?,?,?)',
               (T(), d.get('branch_id'), name, d['kind'], rate, d.get('notes'))).lastrowid
@@ -292,7 +305,7 @@ def reserve():
     if dev['status'] in ('broken', 'maintenance'):
         raise ApiError('الجهاز معطّل')
     if qone("SELECT 1 FROM game_sessions WHERE device_id=? AND status!='ended'", (dev['id'],)) or \
-       qone("SELECT 1 FROM reservations WHERE device_id=? AND status='active'", (dev['id'],)):
+       qone("SELECT 1 FROM reservations WHERE device_id=? AND status='active' AND starts_at IS NULL", (dev['id'],)):
         raise ApiError('الجهاز غير متاح للحجز')
     cust = own('customers', d['customer_id'], 'العميل') if d.get('customer_id') else None
     rid = run('INSERT INTO reservations(tenant_id,device_id,customer_id,note,user_id,created_at) VALUES(?,?,?,?,?,?)',
@@ -455,8 +468,9 @@ def customers_create():
     name = clean(d.get('name'))
     if not name:
         raise ApiError('اسم العميل مطلوب')
-    cid = run('INSERT INTO customers(tenant_id,name,phone,notes,created_by,created_at) VALUES(?,?,?,?,?,?)',
-              (T(), name, clean(d.get('phone'), 30), clean(d.get('notes'), 300), g.user['id'], now())).lastrowid
+    cid = run('INSERT INTO customers(tenant_id,name,phone,notes,birthday,marketing_opt_out,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
+              (T(), name, clean(d.get('phone'), 30), clean(d.get('notes'), 300), norm_birthday(d.get('birthday')),
+               1 if d.get('marketing_opt_out') else 0, g.user['id'], now())).lastrowid
     audit('customer_create', 'customer', cid, new={'name': name})
     return jsonify({'id': cid})
 
@@ -469,6 +483,10 @@ def customers_update(cid):
     for k in ('name', 'phone', 'notes'):
         if k in d:
             run(f'UPDATE customers SET {k}=? WHERE id=?', (clean(d[k], 300), cid))
+    if 'birthday' in d:
+        run('UPDATE customers SET birthday=? WHERE id=?', (norm_birthday(d['birthday']), cid))
+    if 'marketing_opt_out' in d:
+        run('UPDATE customers SET marketing_opt_out=? WHERE id=?', (1 if d['marketing_opt_out'] else 0, cid))
     audit('customer_update', 'customer', cid, new=d)
     return jsonify({'ok': True})
 
@@ -482,8 +500,25 @@ def customers_detail(cid):
     spent = qone("SELECT COALESCE(SUM(total),0) s FROM orders WHERE customer_id=? AND status='completed'", (cid,))['s']
     fav = qall("SELECT oi.name,SUM(oi.qty) q FROM order_items oi JOIN orders o ON o.id=oi.order_id "
                "WHERE o.customer_id=? AND o.status='completed' AND oi.kind='product' GROUP BY oi.name ORDER BY q DESC LIMIT 5", (cid,))
-    c.update({'gaming_hours': round(hours / 3600, 1), 'total_spent': spent, 'favorites': fav})
+    ledger = qall('SELECT delta,reason,order_id,created_at FROM loyalty_ledger WHERE customer_id=? ORDER BY id DESC LIMIT 20', (cid,))
+    c.update({'gaming_hours': round(hours / 3600, 1), 'total_spent': spent, 'favorites': fav, 'ledger': ledger,
+              'point_value': to_int(setting('loyalty_point_value') or 50, 'قيمة النقطة', 0)})
     return jsonify({'customer': c})
+
+
+def norm_birthday(v):
+    """Accepts YYYY-MM-DD or MM-DD; stores the same shape (the year is optional)."""
+    v = clean(v, 12)
+    if not v:
+        return None
+    for fmt, n in (('%Y-%m-%d', 10), ('%m-%d', 5)):
+        try:
+            datetime.strptime(v if n == 10 else '2000-' + v, '%Y-%m-%d')
+            if len(v) == n:
+                return v
+        except ValueError:
+            pass
+    raise ApiError('تاريخ الميلاد غير صالح (مثال: 1998-05-21 أو 05-21)')
 
 
 def vip_tier(points):
@@ -493,10 +528,15 @@ def vip_tier(points):
 # ================================================================ POS / orders
 def recalc(oid):
     r = qone('SELECT COALESCE(SUM(qty*price),0) s FROM order_items WHERE order_id=?', (oid,))
-    o = qone('SELECT discount FROM orders WHERE id=?', (oid,))
+    o = qone('SELECT discount,points_discount,points_used FROM orders WHERE id=?', (oid,))
     sub = int(round(r['s']))
     disc = min(o['discount'], sub)
-    run('UPDATE orders SET subtotal=?,discount=?,total=? WHERE id=?', (sub, disc, sub - disc, oid))
+    pd = min(o['points_discount'], sub - disc)
+    used = o['points_used']
+    if pd != o['points_discount']:   # subtotal shrank: keep the redeemed points consistent with the discount actually applied
+        pv = max(1, to_int(setting('loyalty_point_value') or 50, 'قيمة النقطة', 1))
+        used = -(-pd // pv)
+    run('UPDATE orders SET subtotal=?,discount=?,points_discount=?,points_used=?,total=? WHERE id=?', (sub, disc, pd, used, sub - disc - pd, oid))
 
 
 def order_view(o):
@@ -643,7 +683,7 @@ def order_send(oid):
         cur = run('INSERT OR IGNORE INTO print_jobs(tenant_id,order_id,department,kind,printer_id,batch,payload,created_at) '
                   'VALUES(?,?,?,?,?,?,?,?)', (T(), oid, dept, 'ticket', pr, batch, json.dumps(payload, ensure_ascii=False), now()))
         n += cur.rowcount
-    run('UPDATE order_items SET sent_batch=? WHERE order_id=? AND sent_batch IS NULL AND kind=?', (batch, oid, 'product'))
+    run('UPDATE order_items SET sent_batch=?,sent_at=? WHERE order_id=? AND sent_batch IS NULL AND kind=?', (batch, now(), oid, 'product'))
     return jsonify({'jobs': n, 'batch': batch})
 
 
@@ -664,8 +704,14 @@ def order_pay(oid):
         raise ApiError('أنهِ جلسة اللعب المرتبطة بالطلب قبل الدفع')
     recalc(oid)
     o = _order(oid)
-    if o['total'] <= 0 or not qone('SELECT 1 FROM order_items WHERE order_id=?', (oid,)):
+    if not qone('SELECT 1 FROM order_items WHERE order_id=?', (oid,)) or (o['total'] <= 0 and not o['points_discount']):
         raise ApiError('الطلب فارغ')
+    if o['total'] <= 0:   # fully covered by redeemed loyalty points: nothing to collect
+        cur = run("UPDATE orders SET status='completed',completed_at=?,paid=0 WHERE id=? AND status='open'", (now(), oid))
+        if cur.rowcount == 1:
+            _complete_side_effects(o)
+        audit('order_pay', 'order', oid, new={'payments': [], 'completed': True, 'points_used': o['points_used']})
+        return jsonify({'completed': True, 'remaining': 0})
     reg = qone("SELECT id FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
     if not reg:
         raise ApiError('افتح الصندوق أولاً قبل استلام الدفع')
@@ -723,11 +769,19 @@ def _complete_side_effects(o):
                 deduct(wh, item_id, per * it['qty'], 'sale', 'order', o['id'])
     if o['customer_id']:
         per = max(1, to_int(setting('loyalty_iqd_per_point') or 1000, 'نقاط', 1))
-        tot = qone('SELECT total FROM orders WHERE id=?', (o['id'],))['total']
+        cur_o = qone('SELECT total,points_used FROM orders WHERE id=?', (o['id'],))
         c = qone('SELECT points FROM customers WHERE id=?', (o['customer_id'],))
-        pts = c['points'] + tot // per
+        used = min(cur_o['points_used'], c['points'])
+        earned = cur_o['total'] // per
+        pts = c['points'] - used + earned
         run('UPDATE customers SET points=?,vip_tier=?,visits=visits+1,last_visit=? WHERE id=?',
             (pts, vip_tier(pts), now(), o['customer_id']))
+        if used:
+            run('INSERT INTO loyalty_ledger(tenant_id,customer_id,delta,reason,order_id,created_at) VALUES(?,?,?,?,?,?)',
+                (T(), o['customer_id'], -used, 'استبدال نقاط', o['id'], now()))
+        if earned:
+            run('INSERT INTO loyalty_ledger(tenant_id,customer_id,delta,reason,order_id,created_at) VALUES(?,?,?,?,?,?)',
+                (T(), o['customer_id'], earned, 'نقاط من فاتورة', o['id'], now()))
     run('INSERT OR IGNORE INTO print_jobs(tenant_id,order_id,department,kind,printer_id,batch,payload,created_at) VALUES(?,?,?,?,?,?,?,?)',
         (T(), o['id'], 'cashier', 'invoice', _printer_for('cashier'), 0, None, now()))
 
