@@ -135,16 +135,69 @@ function download(url) { location.href = url; }
 const PAGES = {};
 function page(id, def) { PAGES[id] = def; }
 
+/* ---------- svg / chart helpers (DOM-built, no innerHTML) ---------- */
+const SVGNS = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs, ...kids) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) e.setAttribute(k, v);
+  for (const c of kids.flat(9)) if (c != null && c !== false) e.append(c);
+  return e;
+}
+let _gid = 0;
+const smooth = pts => pts.reduce((d, [x, y], i) => i === 0 ? `M${x.toFixed(1)},${y.toFixed(1)}` : d + ` C${((pts[i - 1][0] + x) / 2).toFixed(1)},${pts[i - 1][1].toFixed(1)} ${((pts[i - 1][0] + x) / 2).toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`, '');
+function plot(vals, w, hh, top, bottom) {
+  const max = Math.max(1, ...vals), n = vals.length;
+  return vals.map((v, i) => [n === 1 ? w / 2 : i * w / (n - 1), hh - bottom - (v / max) * (hh - top - bottom)]);
+}
+function sparkline(vals, color = '#22d3ee') {
+  const id = 'sp' + (++_gid), pts = plot(vals, 100, 34, 4, 3), line = smooth(pts);
+  return svg('svg', {class: 'spark', viewBox: '0 0 100 34', preserveAspectRatio: 'none', 'aria-hidden': 'true'},
+    svg('defs', {}, svg('linearGradient', {id, x1: 0, y1: 0, x2: 0, y2: 1}, svg('stop', {offset: 0, 'stop-color': color, 'stop-opacity': .38}), svg('stop', {offset: 1, 'stop-color': color, 'stop-opacity': 0}))),
+    svg('path', {d: `${line} L100,34 L0,34 Z`, fill: `url(#${id})`}),
+    svg('path', {d: line, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke'}));
+}
+function areaChart(vals, labels) {
+  const id = 'ac' + (++_gid), W = 300, H = 130, pts = plot(vals, W, H, 14, 8), line = smooth(pts), last = pts[pts.length - 1];
+  const s = svg('svg', {viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': 'مخطط الإيراد'},
+    svg('defs', {}, svg('linearGradient', {id: id + 'f', x1: 0, y1: 0, x2: 0, y2: 1}, svg('stop', {offset: 0, 'stop-color': '#8b5cf6', 'stop-opacity': .5}), svg('stop', {offset: 1, 'stop-color': '#8b5cf6', 'stop-opacity': 0})),
+      svg('linearGradient', {id: id + 's', x1: 0, y1: 0, x2: 1, y2: 0}, svg('stop', {offset: 0, 'stop-color': '#22d3ee'}), svg('stop', {offset: .6, 'stop-color': '#8b5cf6'}), svg('stop', {offset: 1, 'stop-color': '#ec4899'}))),
+    [0.25, 0.5, 0.75].map(f => svg('line', {x1: 0, x2: W, y1: 14 + f * (H - 22), y2: 14 + f * (H - 22), stroke: 'rgba(255,255,255,.07)', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke'})),
+    svg('path', {d: `${line} L${W},${H} L0,${H} Z`, fill: `url(#${id}f)`}),
+    svg('path', {d: line, fill: 'none', stroke: `url(#${id}s)`, 'stroke-width': 3, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke'}));
+  const dot = h('span', {class: 'dot', style: `left:${(last[0] / W * 100).toFixed(1)}%;top:${(last[1] / H * 100).toFixed(1)}%`});
+  return h('div', {class: 'chart'}, s, dot, h('div', {class: 'xl'}, labels.map(l => h('span', {}, l))));
+}
+function ring(segs, centerNum, centerLabel) {
+  const R = 46, C = 2 * Math.PI * R, total = Math.max(1, segs.reduce((a, x) => a + x.v, 0));
+  let acc = 0;
+  const arcs = segs.filter(x => x.v > 0).map(x => { const len = x.v / total * C, el = svg('circle', {cx: 58, cy: 58, r: R, fill: 'none', stroke: x.c, 'stroke-width': 11, 'stroke-dasharray': `${Math.max(0, len - 3)} ${C - Math.max(0, len - 3)}`, 'stroke-dashoffset': -acc, 'stroke-linecap': 'round', style: `filter:drop-shadow(0 0 5px ${x.c})`}); acc += len; return el; });
+  return h('div', {class: 'ring'}, svg('svg', {viewBox: '0 0 116 116', 'aria-hidden': 'true'}, svg('circle', {cx: 58, cy: 58, r: R, fill: 'none', stroke: 'rgba(255,255,255,.1)', 'stroke-width': 11}), arcs),
+    h('div', {class: 'c'}, h('div', {}, h('b', {}, centerNum), h('br'), h('small', {}, centerLabel))));
+}
+const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slice(0, 1);
+const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
+
 /* ---------- auth screens ---------- */
+const brandEl = () => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, 'IVAR GAMING'));
+const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
 function authShell(title, ...body) {
-  return h('div', {class: 'center'}, h('div', {class: 'logo'}, 'IVAR GAMING'), h('p', {class: 'muted', style: 'text-align:center'}, title), ...body);
+  return h('div', {class: 'auth'},
+    h('div', {class: 'auth-hero'}, brandEl(), h('img', {class: 'art', src: '/art/hero.svg', alt: 'IVAR GAMING'}),
+      h('h2', {}, 'أدِر صالتك من شاشة واحدة'),
+      h('p', {}, 'الجلسات والكاشير والمخزون والموظفون والتقارير بمكان واحد، بأرقام حقيقية وصلاحيات دقيقة.'),
+      h('div', {class: 'chips'}, FEATURES.map(f => h('span', {class: 'chip'}, f)))),
+    h('div', {class: 'auth-panel'}, h('div', {class: 'auth-card'}, h('h1', {}, title), body)));
+}
+function pwField(input) {
+  const b = h('button', {type: 'button', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; b.textContent = input.type === 'password' ? 'إظهار' : 'إخفاء'; }}, 'إظهار');
+  return h('div', {class: 'pw'}, input, b);
 }
 function screenLogin(root) {
   const id = h('input', {name: 'i', autocomplete: 'username', placeholder: 'البريد الإلكتروني أو الاسم الثلاثي', dir: 'auto'});
   const pw = h('input', {name: 'p', type: 'password', autocomplete: 'current-password', placeholder: 'كلمة المرور', dir: 'ltr'});
-  const form = h('form', {class: 'card'}, h('label', {}, 'الدخول'), id, h('label', {}, 'كلمة المرور'), pw,
-    h('button', {class: 'btn pri block', style: 'margin-top:14px', type: 'submit'}, 'دخول'),
-    h('p', {class: 'small'}, h('a', {href: '#/forgot', style: 'color:var(--acc2)'}, 'نسيت كلمة المرور؟')),
+  const form = h('form', {}, h('label', {}, 'البريد أو الاسم'), id, h('label', {}, 'كلمة المرور'), pwField(pw),
+    h('button', {class: 'btn pri block', style: 'margin-top:16px', type: 'submit'}, 'دخول'),
+    h('p', {class: 'small'}, h('a', {href: '#/forgot'}, 'نسيت كلمة المرور؟')),
     h('p', {class: 'small muted'}, 'الموظفون يدخلون بالاسم الثلاثي وكلمة المرور. المالك والمدير يدخلون بالبريد.'));
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -157,13 +210,15 @@ function screenLogin(root) {
 }
 async function screenSetup(root) {
   const fields = [
-    {name: 'setup_token', label: 'رمز الإعداد (من إعدادات الخادم IVAR_SETUP_TOKEN)', required: true, type: 'password'},
+    {name: 'setup_token', label: 'رمز الإعداد', required: true, type: 'password', hint: 'المتغير IVAR_SETUP_TOKEN في إعدادات الخادم (أو الملف instance/SETUP_TOKEN.txt داخل Codespace). لا ترسله لأحد.'},
     {name: 'lounge_name', label: 'اسم الصالة', value: 'IVAR GAMING'},
     {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك', type: 'email', required: true},
     {name: 'owner_phone', label: 'هاتف المالك'}, {name: 'owner_password', label: 'كلمة مرور المالك (10 أحرف على الأقل، أحرف وأرقام)', type: 'password', required: true},
-    {name: 'developer_email', label: 'بريد مطوّر النظام (حساب Super Admin الدائم) — اختياري الآن', type: 'email'}, {name: 'developer_name', label: 'اسم المطوّر', value: 'مطوّر النظام'}];
-  const form = h('form', {class: 'card'});
-  fields.forEach(f => form.append(field(f)));
+    {name: 'developer_email', label: 'بريد مطوّر النظام (حساب Super Admin الدائم)', type: 'email'}, {name: 'developer_name', label: 'اسم المطوّر', value: 'مطوّر النظام'}];
+  const by = Object.fromEntries(fields.map(f => [f.name, f]));
+  const groups = [['رمز الإعداد', ['setup_token']], ['الصالة والمالك', ['lounge_name', 'owner_name', 'owner_email', 'owner_phone', 'owner_password']], ['حساب المطوّر (اختياري، يمكن إضافته لاحقاً)', ['developer_email', 'developer_name']]];
+  const form = h('form', {});
+  groups.forEach(([t, names]) => { form.append(h('div', {class: 'sec'}, t)); names.forEach(n => { const el = field(by[n]); const inp = el.querySelector('input[type=password]'); if (inp) inp.replaceWith(pwField(inp)); form.append(el); }); });
   form.append(h('div', {class: 'note'}, 'لا تُرسل كلمات المرور في المحادثات. المطوّر يضع كلمة مروره بنفسه من رابط التفعيل.'), h('button', {class: 'btn pri block', type: 'submit'}, 'إنشاء النظام'));
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -173,21 +228,21 @@ async function screenSetup(root) {
       if (j.note) items.push(h('div', {class: 'note'}, j.note));
       if (j.developer_link) items.push(h('div', {class: 'note'}, 'رابط تفعيل حساب المطوّر (سلّمه للمطوّر مباشرة، صالح 72 ساعة):', h('div', {class: 'small num', style: 'word-break:break-all'}, j.developer_link)));
       items.push(btn('الذهاب لتسجيل الدخول', () => { location.hash = '#/login'; route(); }, 'pri block'));
-      clear(root).append(authShell('تم الإعداد', h('div', {class: 'card'}, items)));
+      clear(root).append(authShell('تم الإعداد', items));
     } catch (er) { fail(er); }
   });
   clear(root).append(authShell('الإعداد الأول', form));
 }
 function screenForgot(root) {
   const em = h('input', {type: 'email', dir: 'ltr', placeholder: 'بريدك الإلكتروني'});
-  const f = h('form', {class: 'card'}, h('label', {}, 'البريد الإلكتروني'), em, h('button', {class: 'btn pri block', style: 'margin-top:14px'}, 'إرسال رابط الاستعادة'),
-    h('p', {}, h('a', {href: '#/login', style: 'color:var(--acc2)'}, 'رجوع')));
+  const f = h('form', {}, h('label', {}, 'البريد الإلكتروني'), em, h('button', {class: 'btn pri block', style: 'margin-top:16px'}, 'إرسال رابط الاستعادة'),
+    h('p', {}, h('a', {href: '#/login'}, 'رجوع')));
   f.addEventListener('submit', async e => { e.preventDefault(); const r = await act(() => POST('/api/password/forgot', {email: em.value})); if (r) toast(r.message, 'ok'); });
   clear(root).append(authShell('استعادة كلمة المرور', f));
 }
 function screenReset(root, token) {
   const pw = h('input', {type: 'password', dir: 'ltr', autocomplete: 'new-password'});
-  const f = h('form', {class: 'card'}, h('label', {}, 'كلمة المرور الجديدة (10 أحرف على الأقل، أحرف وأرقام)'), pw, h('button', {class: 'btn pri block', style: 'margin-top:14px'}, 'حفظ'));
+  const f = h('form', {}, h('label', {}, 'كلمة المرور الجديدة (10 أحرف على الأقل، أحرف وأرقام)'), pwField(pw), h('button', {class: 'btn pri block', style: 'margin-top:16px'}, 'حفظ'));
   f.addEventListener('submit', async e => { e.preventDefault(); if (await act(() => POST('/api/password/reset', {token, new_password: pw.value}), 'تم تعيين كلمة المرور')) location.hash = '#/login'; });
   clear(root).append(authShell('تعيين كلمة المرور', f));
 }

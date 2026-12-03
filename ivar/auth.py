@@ -157,8 +157,8 @@ def logout():
 @bp.get('/me')
 @login_required
 def me():
-    return jsonify({'user': public_user(g.user), 'csrf': g.sess['csrf'],
-                    'business_name': (qone('SELECT name FROM tenants WHERE id=?', (g.user['tenant_id'],)) or {}).get('name')})
+    t = (qone('SELECT name,slug FROM tenants WHERE id=?', (g.user['tenant_id'],)) or {}) if g.user.get('tenant_id') else {}
+    return jsonify({'user': public_user(g.user), 'csrf': g.sess['csrf'], 'business_name': t.get('name'), 'slug': t.get('slug')})
 
 
 # ---------------------------------------------------------------- account self-service

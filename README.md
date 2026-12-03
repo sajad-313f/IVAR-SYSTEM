@@ -136,3 +136,18 @@ ivar/
   static/       الواجهة (PWA)
 tests/          اختبارات الخلفية
 ```
+
+## Venue features (v2)
+
+Added in this version, all covered by `tests/test_venue.py` and verified with real browser clicks:
+
+- **Kitchen / bar screen**: live queue per department, item status new → preparing → ready → served.
+- **Bookings**: timed reservations with conflict detection, staff screen, and a public booking page (`/#/book/<slug>`). Online requests stay *pending* until staff confirm.
+- **Tournaments**: single-elimination bracket with automatic byes, results, champion, public page (`/#/t/<slug>/<id>`) with sign-up.
+- **Marketing / CRM**: birthday, inactive, VIP and new-customer segments; messages are sent by opening WhatsApp (`wa.me`) with the text filled in, one tap per customer. **Nothing is sent automatically.** Customers can opt out.
+- **Loyalty**: redeem points on an order (value per point is a setting), points ledger per customer.
+- **Cash boxes**: cash / bank / wallet boxes, deposits, withdrawals, transfers, statements.
+- **Reports**: by device, by staff, by department. **CSV import** for customers, products and stock items (dry-run first).
+- **Plans**: device limits per plan (Mini 10, Start 20, Business 35, Pro 60, Custom) set only by the platform admin.
+
+Not implemented (needs external services or hardware): automatic WhatsApp/SMS sending, online payment gateways, remote PC lock/unlock agents, VPN/remote access, true offline POS. See the issue list before promising these to customers.

@@ -89,6 +89,16 @@ def dashboard():
         out['today'] = s
         out['week'] = [summary(d, d) for d in [(local_now() - timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6, -1, -1)]]
         out['top_products'] = top_products(*day_range(today, today), limit=5)
+        hrs = [0] * 24       # completed orders per Baghdad hour over the last 14 days (UTC+3, no DST)
+        for r in qall("SELECT CAST(substr(completed_at,12,2) AS INTEGER) hh,COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('completed','refunded') "
+                      "AND completed_at>=? GROUP BY hh", (t, iso(now_dt() - timedelta(days=14)))):
+            hrs[(r['hh'] + 3) % 24] += r['c']
+        out['hours'] = hrs
+    if has('bookings', 'view'):
+        out['pending_bookings'] = qone("SELECT COUNT(*) c FROM reservations WHERE tenant_id=? AND status='pending' AND starts_at IS NOT NULL", (t,))['c']
+    if has('marketing', 'view'):
+        out['birthdays_today'] = qone("SELECT COUNT(*) c FROM customers WHERE tenant_id=? AND active=1 AND marketing_opt_out=0 AND birthday IS NOT NULL AND substr(birthday,-5)=?",
+                                      (t, local_now().strftime('%m-%d')))['c']
     if has('inventory', 'view'):
         out['low_stock'] = qone('SELECT COUNT(*) c FROM (SELECT i.id FROM inventory_items i LEFT JOIN stock s ON s.item_id=i.id '
                                 'WHERE i.tenant_id=? AND i.active=1 AND i.min_stock>0 GROUP BY i.id HAVING COALESCE(SUM(s.qty),0)<=i.min_stock)', (t,))['c']

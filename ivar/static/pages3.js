@@ -21,6 +21,15 @@ page('reports', {title: 'التقارير', icon: '📊', perm: ['reports', 'vie
   } else if (st.tab === 'hours') {
     const hs = (await GET('/api/reports/hours?' + q)).hours, mx = Math.max(1, ...hs.map(x => x.count));
     body.append(h('div', {class: 'card'}, h('h3', {}, 'الازدحام حسب الساعة (فواتير + جلسات)'), h('div', {class: 'bars'}, hs.map(x => h('i', {style: `height:${Math.max(2, x.count / mx * 100)}%`, title: x.hour + ':00 → ' + x.count}))), h('div', {class: 'row sb small muted'}, h('span', {}, '0'), h('span', {}, '12'), h('span', {}, '23'))));
+  } else if (st.tab === 'devices') {
+    const dv = (await GET('/api/reports/devices?' + q)).devices;
+    body.append(h('div', {class: 'card'}, h('h3', {}, 'أداء الأجهزة'), table([{t: 'الجهاز', f: r => `${kindIcon(r.kind)} ${r.name}`}, {t: 'الجلسات', k: 'sessions'}, {t: 'الساعات', k: 'hours'}, {t: 'الإيراد', f: r => money(r.revenue)}, {t: 'الإيراد / ساعة', f: r => money(r.avg_per_hour)}], dv, 'لا توجد أجهزة')));
+  } else if (st.tab === 'staff') {
+    const sf = (await GET('/api/reports/staff?' + q)).staff;
+    body.append(h('div', {class: 'card'}, h('h3', {}, 'مبيعات الموظفين'), table([{t: 'الموظف', k: 'full_name'}, {t: 'الفواتير', k: 'orders'}, {t: 'المبيعات', f: r => money(r.sales)}, {t: 'متوسط الفاتورة', f: r => money(r.avg_invoice)}, {t: 'الخصومات', f: r => money(r.discounts)}, {t: 'ملغاة', k: 'cancelled'}], sf, 'لا مبيعات في هذه المدة')));
+  } else if (st.tab === 'depts') {
+    const dp = await GET('/api/reports/departments?' + q);
+    body.append(h('div', {class: 'card'}, h('h3', {}, 'ربح الأقسام'), table([{t: 'القسم', k: 'label'}, {t: 'المبيعات', f: r => money(r.sales)}, {t: 'الكلفة', f: r => money(r.cost)}, {t: 'الربح', f: r => money(r.profit)}], dp.departments, 'لا مبيعات في هذه المدة'), h('div', {class: 'small muted'}, dp.note)));
   } else if (st.tab === 'games') {
     const g = (await GET('/api/reports/games?' + q)).games;
     body.append(h('div', {class: 'card'}, table([{t: 'اللعبة', k: 'game'}, {t: 'المنصة', k: 'platform'}, {t: 'الجلسات', k: 'sessions'}, {t: 'الساعات', k: 'hours'}, {t: 'متوسط الجلسة (د)', k: 'avg_minutes'}, {t: 'الإيراد', f: r => money(r.revenue)}], g, 'لا جلسات بألعاب محددة')));
@@ -29,7 +38,7 @@ page('reports', {title: 'التقارير', icon: '📊', perm: ['reports', 'vie
   if (can('reports', 'export')) ex.push(btn('Excel', () => download(`/api/export/${st.tab === 'products' ? 'products' : 'summary'}?format=xlsx&${q}`), 'sm'), btn('CSV', () => download(`/api/export/${st.tab === 'products' ? 'products' : 'sales'}?format=csv&${q}`), 'sm'));
   ex.push(btn('طباعة / PDF', () => window.print(), 'sm'));
   clear(root).append(h('h1', {}, 'التقارير'), rangePicker(st.from, st.to, (a, b) => re({from: a, to: b})), h('div', {style: 'height:8px'}),
-    tabs([['summary', 'الملخص المالي'], ['products', 'المنتجات'], ['hours', 'أوقات الزخم'], ['games', 'الألعاب']], st.tab, k => re({tab: k})), body, h('div', {class: 'row noprint', style: 'margin-top:10px'}, ex));
+    tabs([['summary', 'الملخص المالي'], ['products', 'المنتجات'], ['hours', 'أوقات الزخم'], ['games', 'الألعاب'], ['devices', 'الأجهزة'], ['staff', 'الموظفون'], ['depts', 'الأقسام']], st.tab, k => re({tab: k})), body, h('div', {class: 'row noprint', style: 'margin-top:10px'}, ex));
 }});
 
 /* ---------------- printers ---------------- */
@@ -103,7 +112,7 @@ page('audit', {title: 'سجل التدقيق', icon: '📜', perm: ['audit', 'vi
 page('settings', {title: 'الإعدادات', icon: '⚙️', perm: ['settings', 'view'], async render(root) {
   const s = (await GET('/api/settings')).settings;
   const f = [['business_name', 'اسم الصالة'], ['billing_rounding', 'تقريب سعر الجلسة (د.ع)'], ['shift_start', 'بداية الدوام (HH:MM)'], ['shift_hours', 'ساعات الدوام'], ['late_grace_minutes', 'سماح التأخير (دقائق)'], ['max_employee_discount_pct', 'أقصى خصم بدون اعتماد %'],
-    ['overtime_multiplier', 'مضاعف الإضافي'], ['cash_diff_alert', 'حد تنبيه فرق الصندوق'], ['loyalty_iqd_per_point', 'كم د.ع لكل نقطة ولاء'], ['perf_weights', 'أوزان الأداء (JSON)']];
+    ['overtime_multiplier', 'مضاعف الإضافي'], ['cash_diff_alert', 'حد تنبيه فرق الصندوق'], ['loyalty_iqd_per_point', 'كم د.ع لكل نقطة ولاء'], ['loyalty_point_value', 'قيمة النقطة عند الاستبدال (د.ع)'], ['perf_weights', 'أوزان الأداء (JSON)']];
   const form = h('form', {class: 'card'});
   f.forEach(([k, l]) => form.append(field({name: k, label: l, value: s[k], type: 'text'})));
   if (can('settings', 'configure')) form.append(h('button', {class: 'btn pri block', style: 'margin-top:12px'}, 'حفظ'));
@@ -138,13 +147,15 @@ page('maintenance', {title: 'صيانة النظام', icon: '🧰', perm: ['mai
 }});
 
 /* ---------------- platform (SaaS) ---------------- */
+const PLAN_L = {trial: 'تجريبية', mini: 'Mini (10)', start: 'Start (20)', business: 'Business (35)', pro: 'Pro (60)', custom: 'مخصصة'};
 page('platform', {title: 'المنصة', icon: '🏢', perm: null, platform: true, async render(root) {
   const t = (await GET('/api/platform/tenants')).tenants;
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الصالات (المستأجرون)'), btn('+ صالة', () => openForm('صالة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'slug', label: 'الرمز (لاتيني)', required: true}, {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك', type: 'email', required: true}, sel('plan', 'الخطة', [['trial', 'تجريبي 14 يوماً'], ['monthly', 'شهري'], ['annual', 'سنوي']])],
+  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الصالات (المستأجرون)'), btn('+ صالة', () => openForm('صالة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'slug', label: 'الرمز (لاتيني)', required: true}, {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك', type: 'email', required: true}, sel('plan', 'الباقة', Object.entries(PLAN_L)), {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة فقط، 0 = بلا حد)', type: 'number'}],
     async v => { const r = await POST('/api/platform/tenants', v); if (r.setup_link) modal('رابط تفعيل المالك', h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link)); PAGES.platform.render(root); }), 'sm pri')),
     h('div', {class: 'note small'}, 'مشرف المنصة يدير الاشتراكات فقط ولا يرى بيانات أعمال الصالات.'),
-    h('div', {class: 'card'}, table([{t: 'الصالة', k: 'name'}, {t: 'الرمز', k: 'slug'}, {t: 'الخطة', k: 'plan'}, {t: 'مستخدمون', k: 'users'}, {t: 'الحالة', f: r => badge(r.status === 'active' ? 'فعّالة' : 'موقوفة', r.status === 'active' ? 'ok' : 'bad')},
-      {t: '', f: r => btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm')}], t)));
+    h('div', {class: 'card'}, table([{t: 'الصالة', k: 'name'}, {t: 'الرمز', k: 'slug'}, {t: 'الباقة', f: r => `${PLAN_L[r.plan] || r.plan} • ${r.max_devices ? r.max_devices + ' جهاز' : 'بلا حد'}`}, {t: 'الأجهزة', f: r => `${r.devices}${r.max_devices ? ' / ' + r.max_devices : ''}`}, {t: 'مستخدمون', k: 'users'}, {t: 'الحالة', f: r => badge(r.status === 'active' ? 'فعّالة' : 'موقوفة', r.status === 'active' ? 'ok' : 'bad')},
+      {t: '', f: r => h('div', {class: 'row'}, btn('الباقة', () => openForm('باقة ' + r.name, [{name: 'plan', label: 'الباقة', type: 'select', options: Object.entries(PLAN_L), value: r.plan}, {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة، 0 = بلا حد)', type: 'number', value: r.max_devices}],
+        async v => { const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0; await PATCH('/api/platform/tenants/' + r.id, o); toast('تم تحديث الباقة', 'ok'); PAGES.platform.render(root); }), 'sm'), btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm'))}], t)));
 }});
 
 /* ---------------- public QR menu (no login) ---------------- */

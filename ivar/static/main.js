@@ -1,19 +1,19 @@
 'use strict';
 /* Router, application shell and boot */
-const ORDER = ['home', 'lounge', 'pos', 'customers', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'assets', 'reports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'maintenance', 'platform', 'account'];
+const ORDER = ['home', 'lounge', 'pos', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'maintenance', 'platform', 'account'];
 const allowed = id => { const p = PAGES[id]; if (!p || p.hidden || !state.user) return false; const plat = state.user.role === 'platform_super_admin'; if (p.platform) return plat; if (plat) return id === 'account'; return !p.perm || can(p.perm[0], p.perm[1]); };
 const BOTTOM = ['home', 'lounge', 'pos'];
 
 function drawShell() {
   const root = $('#app');
   clear(root);
-  const menu = ORDER.filter(allowed);
-  const link = id => h('a', {href: '#/' + id, class: location.hash.split('/')[1] === id ? 'on' : ''}, h('span', {}, PAGES[id].icon), h('span', {}, PAGES[id].title));
-  const side = h('nav', {class: 'side'}, h('div', {class: 'logo', style: 'font-size:20px;text-align:start'}, 'IVAR GAMING'), h('div', {class: 'muted small', style: 'margin-bottom:10px'}, state.business), menu.map(link));
-  const bottom = h('div', {class: 'bottom'}, BOTTOM.filter(allowed).map(id => h('a', {href: '#/' + id, class: location.hash.split('/')[1] === id ? 'on' : ''}, h('span', {class: 'ic'}, PAGES[id].icon), h('span', {}, PAGES[id].title))),
-    h('a', {onclick: () => { const m = modal('القائمة', h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit', onclick: () => m.close()}, h('span', {style: 'font-size:22px'}, PAGES[id].icon), PAGES[id].title)))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
+  const menu = ORDER.filter(allowed), cur = location.hash.split('/')[1];
+  const link = id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, iconTile(PAGES[id].icon), h('span', {}, PAGES[id].title));
+  const side = h('nav', {class: 'side'}, brandEl(), h('div', {class: 'muted small', style: 'margin:0 8px 12px'}, state.business), menu.map(link));
+  const bottom = h('div', {class: 'bottom'}, BOTTOM.filter(allowed).map(id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, h('span', {class: 'ic'}, PAGES[id].icon), h('span', {}, PAGES[id].title))),
+    h('a', {onclick: () => { const m = modal('القائمة', h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title)))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
   const main = h('main', {id: 'main'});
-  root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('a', {href: '#/account', class: 'btn sm'}, '👤 ' + state.user.full_name.split(' ')[0])), main)), bottom);
+  root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('a', {href: '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0])), main)), bottom);
   return main;
 }
 
@@ -30,6 +30,8 @@ async function route() {
   const root = $('#app');
   document.title = 'IVAR GAMING';
   if (name === 'menu') return screenMenu(root, arg);
+  if (name === 'book') return screenBook(root, arg);
+  if (name === 't') return screenTournaments(root, arg, parts[2]);
   if (name === 'reset' && arg) return screenReset(root, arg);
   if (name === 'verify' && arg) return screenToken(root, '/api/account/email/verify', arg, 'تم تأكيد بريدك الإلكتروني');
   if (name === 'confirm-email' && arg) return screenToken(root, '/api/account/email/confirm', arg, 'تم تغيير بريدك. سجّل الدخول بالبريد الجديد.');
@@ -53,9 +55,9 @@ async function route() {
 async function boot() {
   try {
     const st = await GET('/api/status');
-    if (st.needs_setup && !/^#\/(setup|menu)/.test(location.hash)) { location.hash = '#/setup'; }
+    if (st.needs_setup && !/^#\/(setup|menu|book|t)\b/.test(location.hash)) { location.hash = '#/setup'; }
     if (!state.user) {
-      try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || state.business; } catch (e) { /* not signed in */ }
+      try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || state.business; state.slug = me.slug || 'main'; } catch (e) { /* not signed in */ }
     }
   } catch (e) { toast(e.message, 'err'); }
   route();

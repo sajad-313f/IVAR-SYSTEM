@@ -4,22 +4,50 @@ const cleanups = [];
 function live(fn, ms) { const t = setInterval(fn, ms); cleanups.push(() => clearInterval(t)); }
 
 /* ---------------- home ---------------- */
+const greet = () => { const hh = Number(new Intl.DateTimeFormat('en-GB', {timeZone: TZ, hour: '2-digit', hourCycle: 'h23'}).format(new Date())); return hh < 5 ? 'مساء الخير' : hh < 12 ? 'صباح الخير' : hh < 18 ? 'نهارك سعيد' : 'مساء الخير'; };
+const hr12 = n => (n % 12 || 12) + (n >= 12 ? ' م' : ' ص');
+const pct = (a, b) => b > 0 ? Math.round((a - b) / b * 100) : null;
 page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view'], async render(root) {
   const d = await GET('/api/dashboard');
-  const g = h('div', {class: 'grid'}, stat('جلسات جارية', d.active_sessions, `من ${d.devices} جهاز`), stat('طلبات مفتوحة', d.open_orders),
-    stat('طلبات QR بانتظارك', d.pending_qr), stat('أجهزة معطّلة', d.broken_devices));
-  const out = [h('h1', {}, 'مرحباً ' + state.user.full_name), g];
+  let devs = []; try { devs = (await GET('/api/devices')).devices; } catch (e) { /* no device permission */ }
+  const first = state.user.full_name.split(' ')[0];
+  const out = [h('div', {class: 'hero-banner'}, h('h1', {}, `${greet()} ${first}`), h('p', {}, `${state.business} • ${p4DateLong(today())}`))];
+  const qa = ['lounge', 'pos', 'kitchen', 'bookings', 'customers', 'tournaments', 'marketing', 'reports'].filter(id => allowed(id)).slice(0, 8);
+  if (qa.length) out.push(h('div', {class: 'qa'}, qa.map(id => h('a', {href: '#/' + id}, iconTile(PAGES[id].icon), PAGES[id].title))));
+  const kpi = (label, value, series, color, delta, ic) => h('div', {class: 'kpi'}, h('div', {class: 'l'}, ic, label), h('div', {class: 'v num'}, value),
+    delta != null ? h('div', {class: 'd ' + (delta >= 0 ? 'up' : 'dn')}, (delta >= 0 ? '▲ ' : '▼ ') + Math.abs(delta) + '% عن أمس') : null, series ? sparkline(series, color) : null);
+  out.push(h('div', {class: 'kpis'}, kpi('جلسات جارية', `${d.active_sessions} / ${d.devices}`, null, null, null, '🎮'), kpi('طلبات مفتوحة', d.open_orders, null, null, null, '🧾'),
+    kpi('طلبات QR بانتظارك', d.pending_qr, null, null, null, '📱'), kpi('أجهزة معطّلة', d.broken_devices, null, null, null, '🛠')));
+  const insights = [];
   if (d.today) {
-    const t = d.today;
-    out.push(h('h2', {}, 'اليوم'), h('div', {class: 'grid'}, stat('الإيراد', money(t.revenue), 'بعد المرتجعات'), stat('الربح الإجمالي', money(t.gross_profit)),
-      stat('عدد الفواتير', t.orders), stat('متوسط الفاتورة', money(t.avg_invoice))));
-    const max = Math.max(1, ...d.week.map(x => x.revenue));
-    out.push(h('div', {class: 'card'}, h('h3', {}, 'إيراد آخر 7 أيام'), h('div', {class: 'bars'}, d.week.map(x => h('i', {style: `height:${Math.max(2, x.revenue / max * 100)}%`, title: x.from + ': ' + money(x.revenue)}))),
-      h('div', {class: 'row sb small muted'}, h('span', {}, d.week[0].from), h('span', {}, d.week[6].from))));
-    if (d.top_products.length) out.push(h('div', {class: 'card'}, h('h3', {}, 'الأكثر مبيعاً اليوم'), table([{t: 'المنتج', k: 'name'}, {t: 'الكمية', f: r => num(r.units, 0)}, {t: 'الإيراد', f: r => money(r.revenue)}], d.top_products)));
+    const t = d.today, w = d.week, rv = w.map(x => x.revenue), yest = w[5] ? w[5].revenue : 0, dl = pct(t.revenue, yest);
+    out.push(h('div', {class: 'kpis'}, kpi('إيراد اليوم', money(t.revenue), rv, '#22d3ee', dl, '💰'), kpi('الربح الإجمالي', money(t.gross_profit), w.map(x => x.gross_profit), '#34d399', null, '📈'),
+      kpi('عدد الفواتير', t.orders, w.map(x => x.orders), '#8b5cf6', null, '🧾'), kpi('متوسط الفاتورة', money(t.avg_invoice), null, null, null, '🧮')));
+    const occ = devs.filter(x => x.state === 'occupied').length, av = devs.filter(x => x.state === 'available').length, oth = devs.filter(x => x.state === 'paused' || x.state === 'reserved').length, br = devs.filter(x => x.state === 'broken').length;
+    const left = h('div', {class: 'card'}, h('h3', {}, 'إيراد آخر 7 أيام'), areaChart(rv, w.map(x => x.from.slice(5).replace('-', '/'))));
+    const right = h('div', {class: 'card'}, h('h3', {}, 'حالة الأجهزة الآن'), devs.length ? h('div', {class: 'ringwrap'}, ring([{v: occ, c: '#22d3ee'}, {v: oth, c: '#fbbf24'}, {v: av, c: '#34d399'}, {v: br, c: '#fb7185'}], occ, 'مشغول'),
+      h('div', {class: 'small', style: 'display:grid;gap:6px'}, [['#22d3ee', 'مشغول', occ], ['#34d399', 'متاح', av], ['#fbbf24', 'متوقف/محجوز', oth], ['#fb7185', 'معطّل', br]].map(([c, l, n]) => h('div', {}, h('span', {style: `display:inline-block;width:9px;height:9px;border-radius:50%;background:${c};margin-inline-end:7px`}), `${l}: ${n}`)))) : h('div', {class: 'muted'}, 'لا توجد أجهزة بعد.'));
+    out.push(h('div', {class: 'split'}, left, right));
+    if (d.hours && d.hours.some(Boolean)) {
+      const mx = Math.max(...d.hours), top = new Set([...d.hours.keys()].sort((a, b) => d.hours[b] - d.hours[a]).slice(0, 3));
+      out.push(h('div', {class: 'card'}, h('h3', {}, 'أوقات الذروة (آخر 14 يوماً)'), h('div', {class: 'hours'}, d.hours.map((v, i) => h('i', {class: top.has(i) && v ? 'pk' : '', style: `height:${Math.max(4, v / mx * 100)}%`, title: hr12(i) + ': ' + v + ' فاتورة'}))),
+        h('div', {class: 'hl'}, [0, 6, 12, 18, 23].map(i => h('span', {}, hr12(i))))));
+      const best = [...d.hours.keys()].sort((a, b) => d.hours[b] - d.hours[a])[0];
+      insights.push(['⏰', `ذروة الزبائن عندك عادةً حوالي الساعة ${hr12(best)}. خلّي الموظفين الكافيين بهالوقت.`]);
+    }
+    if (dl != null && Math.abs(dl) >= 10) insights.push([dl > 0 ? '🚀' : '📉', dl > 0 ? `إيراد اليوم أعلى من أمس بنسبة ${dl}%.` : `إيراد اليوم أقل من أمس بنسبة ${Math.abs(dl)}% (قد يكون اليوم لم ينتهِ بعد).`]);
+    if (d.top_products.length) {
+      const mxr = Math.max(1, ...d.top_products.map(x => x.revenue));
+      out.push(h('div', {class: 'card'}, h('h3', {}, 'الأكثر مبيعاً اليوم'), h('div', {class: 'rank'}, d.top_products.map(x => h('div', {class: 'r'}, h('span', {}, `${x.name} × ${num(x.units, 0)}`), h('b', {class: 'num'}, money(x.revenue)), h('div', {class: 'prog'}, h('i', {style: `width:${Math.max(4, x.revenue / mxr * 100)}%`}))))))); 
+    }
   }
-  if (d.low_stock) out.push(h('div', {class: 'note'}, `${d.low_stock} مادة تحت الحد الأدنى للمخزون. `, h('a', {href: '#/inventory', style: 'color:var(--acc2)'}, 'عرض')));
-  if (!d.devices) out.push(h('div', {class: 'note'}, 'ابدأ بإضافة الأجهزة من صفحة ', h('a', {href: '#/lounge', style: 'color:var(--acc2)'}, 'الصالة'), ' ثم المنتجات من صفحة ', h('a', {href: '#/products', style: 'color:var(--acc2)'}, 'المنتجات'), '.'));
+  if (d.low_stock) insights.push(['📦', `${d.low_stock} مادة تحت الحد الأدنى للمخزون. `, ['inventory', 'عرض المخزون']]);
+  if (d.pending_bookings) insights.push(['📅', `${d.pending_bookings} طلب حجز بانتظار تأكيدك. `, ['bookings', 'عرض الحجوزات']]);
+  if (d.pending_qr) insights.push(['📱', `${d.pending_qr} طلب من الزبائن (QR) بانتظار القبول. `, ['pos', 'فتح الكاشير']]);
+  if (d.birthdays_today) insights.push(['🎂', `${d.birthdays_today} من زبائنك عيد ميلادهم اليوم. أرسل لهم تهنئة. `, ['marketing', 'التسويق']]);
+  if (d.broken_devices) insights.push(['🛠', `${d.broken_devices} جهاز معطّل. `, ['lounge', 'الصالة']]);
+  if (!d.devices) insights.unshift(['🚀', 'ابدأ بإضافة الأجهزة من صفحة الصالة، ثم المنتجات من صفحة المنتجات. ', ['lounge', 'الصالة']]);
+  out.push(h('div', {class: 'card'}, h('h3', {}, '✨ ملاحظات ذكية'), insights.length ? insights.map(([ic, t, l]) => h('div', {class: 'insight'}, iconTile(ic), h('p', {}, t, l ? h('a', {href: '#/' + l[0]}, l[1]) : null))) : h('div', {class: 'muted'}, 'كل شيء على ما يرام. لا توجد تنبيهات الآن.')));
   clear(root).append(...out);
 }});
 
@@ -38,11 +66,12 @@ page('lounge', {title: 'الصالة', icon: '🎮', perm: ['sessions', 'view'],
     if (!devices.length) grid.append(h('div', {class: 'muted'}, 'لا توجد أجهزة بعد.'));
     devices.forEach(d => {
       const [lab, k] = STATE_L[d.state];
-      const s = d.session;
-      const card = h('div', {class: 'dev ' + d.state, onclick: () => openDevice(d)}, h('div', {class: 'row sb'}, h('b', {}, (d.kind === 'ps5' ? '🎮 ' : '🖥 ') + d.name), badge(lab, k)),
-        s ? h('div', {}, h('div', {class: 'num', 'data-t': d.id, style: 'font-size:20px'}, dur(s.seconds)), h('small', {}, (s.customer_name || 'بدون عميل') + (s.game_name ? ' • ' + s.game_name : '')),
+      const s = d.session, nb = d.next_booking;
+      const card = h('div', {class: 'dev ' + d.state, onclick: () => openDevice(d)}, h('div', {class: 'row sb'}, h('div', {class: 'dvn'}, h('span', {class: 'dk'}, kindIcon(d.kind)), h('b', {}, d.name)), badge(lab, k)),
+        s ? h('div', {}, h('div', {class: 'timer', 'data-t': d.id}, dur(s.seconds)), h('small', {}, (s.customer_name || 'بدون عميل') + (s.game_name ? ' • ' + s.game_name : '')),
           s.remaining_seconds != null ? h('small', {'data-r': d.id, style: 'display:block'}, 'المتبقي ' + dur(s.remaining_seconds)) : null)
-          : h('small', {}, money(d.hourly_rate) + ' / ساعة' + (d.reservation ? ' • حجز: ' + (d.reservation.customer_name || '') : '')));
+          : h('small', {}, kindLabel(d.kind) + ' • ' + money(d.hourly_rate) + ' / ساعة' + (d.reservation ? ' • حجز: ' + (d.reservation.customer_name || '') : '')),
+        nb ? h('small', {class: 'nb'}, `📅 حجز ${p4T12(nb.starts_at)}${nb.who ? ' — ' + nb.who : ''}`) : null);
       grid.append(card);
     });
   }
@@ -56,7 +85,7 @@ page('lounge', {title: 'الصالة', icon: '🎮', perm: ['sessions', 'view'],
     });
   }
   function addDevice() {
-    openForm('إضافة جهاز', [{name: 'name', label: 'الاسم', required: true}, {name: 'kind', label: 'النوع', type: 'select', options: [['pc', 'كمبيوتر'], ['ps5', 'PlayStation 5']]},
+    openForm('إضافة جهاز', [{name: 'name', label: 'الاسم', required: true}, {name: 'kind', label: 'النوع', type: 'select', options: DEVICE_KINDS},
       {name: 'hourly_rate', label: 'سعر الساعة (د.ع)', type: 'number', required: true}], async v => { await POST('/api/devices', v); toast('تمت الإضافة', 'ok'); load(); });
   }
   async function openDevice(d) {
@@ -141,6 +170,7 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
         {t: '', f: r => editable && r.kind !== 'session' ? btn('✕', () => act(async () => { await DEL(`/api/orders/${id}/items/${r.id}`); load(); }), 'sm') : ''}], o.items, 'لا توجد بنود'),
         h('div', {class: 'row sb'}, h('span', {}, 'المجموع'), h('b', {}, money(o.subtotal))),
         o.discount ? h('div', {class: 'row sb'}, h('span', {}, 'الخصم' + (o.discount_reason ? ` (${o.discount_reason})` : '')), h('b', {}, '- ' + money(o.discount))) : null,
+        o.points_discount ? h('div', {class: 'row sb'}, h('span', {}, `استبدال نقاط (${o.points_used} نقطة)`), h('b', {}, '- ' + money(o.points_discount))) : null,
         h('div', {class: 'row sb', style: 'font-size:20px'}, h('span', {}, 'الصافي'), h('b', {}, money(o.total))),
         o.paid ? h('div', {class: 'row sb'}, h('span', {}, 'المدفوع'), h('b', {}, money(o.paid))) : null,
         o.returned ? h('div', {class: 'row sb'}, h('span', {}, 'المرتجع'), h('b', {}, money(o.returned))) : null),
@@ -149,6 +179,11 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
     if (editable) {
       acts.append(btn('إرسال للتحضير', () => act(async () => { const r = await POST(`/api/orders/${id}/send`); toast(r.jobs ? `أُرسلت ${r.jobs} تذكرة` : r.message, 'ok'); load(); }), 'sp'),
         btn('خصم', () => openForm('خصم', [{name: 'amount', label: 'مبلغ الخصم', type: 'number', required: true, value: o.discount}, {name: 'reason', label: 'السبب', required: true}], async v => { await POST(`/api/orders/${id}/discount`, v); load(); }), 'sp'),
+        o.customer_id && can('pos', 'create') ? btn('⭐ نقاط', async () => {
+          const c = (await GET('/api/customers/' + o.customer_id)).customer, pv = c.point_value || 50, room = Math.max(0, Math.floor((o.subtotal - o.discount) / pv)), mx = Math.min(c.points, room);
+          openForm('استبدال نقاط الولاء', [{name: 'points', label: `عدد النقاط (رصيده ${c.points} نقطة، كل نقطة = ${money(pv)}، الحد الأقصى لهذا الطلب ${mx})`, type: 'number', value: o.points_used || 0, required: true}],
+            async v => { await POST(`/api/orders/${id}/redeem`, {points: v.points}); toast(v.points ? 'تم تطبيق الخصم' : 'أُلغي استبدال النقاط', 'ok'); load(); }, 'تطبيق');
+        }, 'sp') : null,
         btn('عميل', async () => { const c = (await GET('/api/customers')).customers; openForm('ربط عميل', [{name: 'customer_id', label: 'العميل', type: 'select', options: c.map(x => [x.id, x.name])}], async v => { await POST(`/api/orders/${id}/customer`, v); load(); }); }, 'sp'));
       if (o.remaining > 0) view.append(acts, btn('💵 دفع', () => payDialog(), 'ok block'), btn('إلغاء الطلب', () => openForm('إلغاء الطلب', [{name: 'reason', label: 'السبب', required: true}], async v => { const r = await POST(`/api/orders/${id}/cancel`, v); toast(r.status === 'cancelled' ? 'أُلغي الطلب' : 'أُرسل طلب الإلغاء للاعتماد', 'ok'); load(); }), 'bad block'));
       else view.append(acts);
@@ -242,10 +277,15 @@ page('customers', {title: 'العملاء', icon: '👥', perm: ['customers', 'v
   }
   async function detail(id) {
     const c = (await GET('/api/customers/' + id)).customer;
-    modal(c.name, h('div', {}, h('p', {}, 'الهاتف: ', h('span', {class: 'num'}, c.phone || '-')), h('div', {class: 'grid'}, stat('ساعات اللعب', c.gaming_hours), stat('إجمالي الإنفاق', money(c.total_spent)), stat('النقاط', c.points), stat('المستوى', c.vip_tier)),
-      c.favorites.length ? h('p', {}, 'المفضلات: ' + c.favorites.map(f => f.name).join('، ')) : null, h('p', {class: 'small muted'}, 'آخر زيارة: ' + (fdt(c.last_visit) || '-'))));
+    const m = modal(c.name, h('div', {}, h('p', {}, 'الهاتف: ', h('span', {class: 'num'}, c.phone || '-'), c.birthday ? '   🎂 ' + c.birthday : '', c.marketing_opt_out ? '   🔕 لا يستلم رسائل تسويقية' : ''),
+      h('div', {class: 'grid'}, stat('ساعات اللعب', c.gaming_hours), stat('إجمالي الإنفاق', money(c.total_spent)), stat('النقاط', c.points, `قيمة النقطة ${money(c.point_value)}`), stat('المستوى', c.vip_tier)),
+      c.favorites.length ? h('p', {}, 'المفضلات: ' + c.favorites.map(f => f.name).join('، ')) : null, h('p', {class: 'small muted'}, 'آخر زيارة: ' + (fdt(c.last_visit) || '-')),
+      c.ledger && c.ledger.length ? h('div', {}, h('h3', {}, 'سجل النقاط'), table([{t: 'التاريخ', f: r => fdt(r.created_at)}, {t: 'السبب', k: 'reason'}, {t: 'النقاط', f: r => h('b', {class: 'num', style: 'color:' + (r.delta > 0 ? 'var(--ok)' : 'var(--bad)')}, (r.delta > 0 ? '+' : '') + r.delta)}], c.ledger)) : null,
+      can('customers', 'edit') ? btn('تعديل البيانات', () => { m.close(); openForm('تعديل العميل', custFields(c), async v => { await PATCH('/api/customers/' + id, v); toast('تم الحفظ', 'ok'); load(); }); }, 'block') : null));
   }
+  const custFields = c => [{name: 'name', label: 'الاسم', required: true, value: c ? c.name : ''}, {name: 'phone', label: 'الهاتف', value: c ? c.phone || '' : ''}, {name: 'birthday', label: 'تاريخ الميلاد (اختياري)', value: c ? c.birthday || '' : '', placeholder: '1998-05-21 أو 05-21', hint: 'يُستخدم لتهنئة الزبون وإرسال عرض بمناسبة عيد ميلاده.'},
+    {name: 'notes', label: 'ملاحظات', type: 'textarea', value: c ? c.notes || '' : ''}, {name: 'marketing_opt_out', label: 'لا يريد استلام رسائل تسويقية', type: 'checkbox', value: c ? !!c.marketing_opt_out : false}];
   q.addEventListener('input', load);
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'العملاء'), can('customers', 'create') ? btn('+ عميل', () => openForm('عميل جديد', [{name: 'name', label: 'الاسم', required: true}, {name: 'phone', label: 'الهاتف'}, {name: 'notes', label: 'ملاحظات', type: 'textarea'}], async v => { await POST('/api/customers', v); load(); }), 'sm pri') : null), q, h('div', {style: 'height:10px'}), list);
+  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'العملاء'), can('customers', 'create') ? btn('+ عميل', () => openForm('عميل جديد', custFields(null), async v => { await POST('/api/customers', v); load(); }), 'sm pri') : null), q, h('div', {style: 'height:10px'}), list);
   await load();
 }});
