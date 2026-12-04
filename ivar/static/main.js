@@ -15,7 +15,7 @@ function drawShell() {
   const bottom = h('div', {class: 'bottom'}, BOTTOM.filter(allowed).map(id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, h('span', {class: 'ic'}, PAGES[id].icon), h('span', {}, PAGES[id].title))),
     h('a', {onclick: () => { const m = modal('القائمة', h('div', {}, h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title))), h('div', {class: 'small muted', style: 'text-align:center;margin-top:14px'}, versionText()))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
   const main = h('main', {id: 'main'});
-  root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('a', {href: '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0])), main)), bottom);
+  root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('span', {class: 'clk', id: 'clk', title: 'التوقيت الحالي في بغداد'}, clockText()), h('a', {href: '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0])), main)), bottom);
   return main;
 }
 
@@ -64,6 +64,8 @@ async function boot() {
   route();
 }
 
+const clockText = () => '🕒 ' + ftime(new Date()) + ' بغداد';    // always Baghdad time, whatever the device clock zone is
+setInterval(() => { const c = $('#clk'); if (c) c.textContent = clockText(); }, 15000);
 window.addEventListener('hashchange', route);
 const setOnline = () => { $('#offline').hidden = navigator.onLine; };
 window.addEventListener('online', setOnline); window.addEventListener('offline', setOnline); setOnline();

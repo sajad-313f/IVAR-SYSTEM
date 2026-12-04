@@ -132,7 +132,9 @@ page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'vie
         can('devices', 'create') ? btn('⚡ إنشاء طاولات', () => p5Wizard(load), 'sp pri') : null,
         can('devices', 'configure') ? h('a', {href: '#/plans', class: 'btn sp'}, '💲 الأسعار والباقات') : null,
         btn('🔄 تحديث', load, 'sp')),
-      can('devices', 'create') ? h('div', {class: 'row', style: 'margin-bottom:12px'}, btn('+ طاولة واحدة', addDevice, 'sm sp'), btn('+ لعبة', addGame, 'sm sp')) : null);
+      can('devices', 'create') ? h('div', {class: 'row', style: 'margin-bottom:12px'}, btn('+ طاولة واحدة', addDevice, 'sm sp'), btn('+ لعبة', addGame, 'sm sp')) : null,
+      devices.length < 10 && can('devices', 'create') ? h('div', {class: 'note'}, h('b', {}, `عندك ${devices.length} طاولة فقط. `), 'لإنشاء كل طاولات الصالة (مثلاً 5 VIP و25 PS5 و25 PC) مع أسعارها بخطوة وحدة: ',
+        btn('⚡ إنشاء الطاولات', () => p5Wizard(load), 'sm pri')) : null);
   }
   function counts() {
     const c = {all: devices.length, busy: 0, free: 0, amount: 0};
@@ -143,7 +145,7 @@ page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'vie
     const c = counts();
     const tile = (label, value, k, sub) => h('div', {class: 'tb-stat'}, h('div', {class: 'row sb'}, h('small', {}, label), k ? badge(k[0], k[1]) : null), h('b', {class: 'num'}, value), sub ? h('small', {class: 'muted'}, sub) : null);
     clear(stats).append(tile('إجمالي الطاولات', c.all, ['مباشر', 'ok']), tile('المشغولة', c.busy, ['Occupied', 'bad'], c.amount ? money(c.amount) + ' مفتوحة' : null),
-      tile('الفارغة', c.free, ['Empty', 'ok']), tile('آخر تحديث', new Intl.DateTimeFormat('en-GB', {timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false}).format(stamp)));
+      tile('الفارغة', c.free, ['Empty', 'ok']), tile('آخر تحديث', new Intl.DateTimeFormat('ar-IQ-u-nu-latn', {timeZone: TZ, hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true}).format(stamp)));
   }
   function drawQuick() {
     const inp = h('input', {type: 'search', inputmode: 'search', placeholder: 'اكتب رقم الطاولة أو اسمها...', 'aria-label': 'رقم الطاولة', autocomplete: 'off'});
@@ -230,6 +232,7 @@ function p5Wizard(done) {
   const m = modal('إنشاء الطاولات', h('div', {},
     h('p', {class: 'muted'}, 'اكتب أسعارك أنت: لا يوجد سعر جاهز. سعر الوقت المفتوح يُحسب بالدقيقة الفعلية، أما نصف ساعة وساعة فباقات بسعر ثابت. تقدر تعدّل أي شيء بعدين من صفحة الأسعار والباقات. ضع العدد 0 لتخطي نوع معيّن.'),
     groups.map(g => g.box), total,
+    btn('تعبئة أسعار تجريبية (تعدّلها بعدين)', () => groups.forEach(g => { const v = {vip: 10000, ps5: 5000, pc: 2000}[g.kind]; g.open.value = v; g.hour.value = v; g.half.value = p5Round(v / 2); g.half.dataset.u = g.hour.dataset.u = '1'; }), 'sm block'),
     p4Btn('إنشاء الطاولات', async () => {
       const payload = [];
       for (const g of groups) {
@@ -297,7 +300,7 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
   function drawHead() {
     const d = tb.device, o = tb.order, st = status(), [lab, k] = P5_ST[st];
     clear(head).append(
-      h('div', {class: 'row sb'}, h('a', {href: '#/lounge', class: 'btn sm'}, '→ الطاولات'), can('devices', 'edit') ? btn('⚙ تعديل الطاولة', editDevice, 'sm') : null),
+      h('div', {class: 'row sb'}, h('a', {href: '#/lounge', class: 'btn sm'}, '→ الطاولات'), h('div', {class: 'row'}, can('devices', 'delete') && !tb.session && !tb.order ? p4Btn('🗑 حذف', removeDevice, 'sm bad') : null, can('devices', 'edit') ? btn('⚙ تعديل الطاولة', editDevice, 'sm') : null)),
       h('div', {class: 'tp-top'}, h('div', {}, h('div', {class: 'tb-n'}, h('span', {class: 'dk'}, kindIcon(d.kind)), h('h1', {style: 'margin:0'}, d.name)), h('div', {class: 'small muted'}, kindLabel(d.kind))), badge(lab, k)),
       h('div', {class: 'tp-amount'}, h('small', {}, 'مبلغ الطاولة'), h('b', {class: 'num'}, money(o ? o.amount : 0)),
         h('small', {class: 'muted'}, o ? [o.number, o.cashier, o.customer_name].filter(Boolean).join(' • ') : 'لا توجد فاتورة مفتوحة')));
@@ -308,6 +311,11 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
       ...(can('devices', 'configure') ? [{name: 'hourly_rate', label: 'سعر الساعة الافتراضي (د.ع)', type: 'number', value: d.hourly_rate, hint: 'يُستخدم عند بدء جلسة بدون باقة.'}] : []),
       {name: 'status', label: 'الحالة', type: 'select', options: [['available', 'تعمل'], ['maintenance', 'صيانة'], ['broken', 'معطّلة']], value: d.status === 'reserved' ? 'available' : d.status}],
       async v => { await PATCH('/api/devices/' + id, v); toast('تم الحفظ', 'ok'); gameSig = ''; await load(); });
+  }
+  async function removeDevice() {
+    if (tb.session || tb.order) return toast('أنهِ الجلسة وسوّي حساب الطاولة أولاً', 'err');
+    if (!(await p5Confirm(`حذف الطاولة «${tb.device.name}»؟ تبقى فواتيرها القديمة بالتقارير.`, 'حذف', true))) return;
+    await DEL('/api/devices/' + id); toast('تم حذف الطاولة', 'ok'); location.hash = '#/lounge';
   }
 
   /* ---- game / session ---- */
