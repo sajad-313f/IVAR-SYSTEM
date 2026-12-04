@@ -162,3 +162,11 @@ Covered by `tests/test_venue.py` (46 tests in total) and checked with real brows
 - **Table screen** (`#/table/<id>`): start a game with a plan, add anything from the product categories (drinks, desserts, hookah...), +/- quantities, discount, customer, loyalty points, send to kitchen/bar, preview the bill, **settle** (ends the game, opens the register if needed, takes payment, shows the receipt) or cancel. One open invoice per table: a game started on a table with open orders joins the same invoice.
 - **Register (الصندوق)**: a payment needs an open cashier shift. If it is closed, the payment screen now offers to open it on the spot (opening cash amount), instead of an error.
 - **Receipt**: invoice number, date, table, cashier, customer, every line, discount, points, total and payment methods. **Printing uses the browser's print dialog** (`window.print`, 72 mm layout). The system does not talk to a thermal/LAN printer directly: the device must have a printer available to its browser/OS (AirPrint on iOS, or a print service for the receipt printer). Not verified on real hardware.
+
+### Updating a Codespace (one command)
+
+```
+git fetch origin main && git reset --hard origin/main && bash .devcontainer/update.sh
+```
+
+It replaces the code only (the database in `instance/` is untouched), restarts the server (gunicorn or the python fallback) and prints the running build. The same build number (`app version.git commit`) is shown under the login screen and in the menu, next to the interface version, so a stale server or a stale browser tab is visible at a glance.
