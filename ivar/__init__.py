@@ -56,7 +56,7 @@ def create_app(config=None):
     return app
 
 
-APP_VERSION = '3'
+APP_VERSION = '4'
 
 
 def _build_id():

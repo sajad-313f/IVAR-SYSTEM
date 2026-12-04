@@ -1,6 +1,6 @@
 'use strict';
 /* IVAR GAMING UI toolkit. All dynamic text is inserted with textContent (no innerHTML) to avoid XSS. */
-const state = {user: null, csrf: null, business: 'IVAR GAMING'};
+const state = {user: null, csrf: null, business: 'IVAR GAMING', pwMin: 10};
 /* native append() prints "null"/"false"; make it skip empty values and accept nested arrays */
 (() => { const orig = Element.prototype.append; Element.prototype.append = function (...a) { return orig.apply(this, a.flat(9).filter(c => c != null && c !== false)); }; })();
 const TZ = 'Asia/Baghdad';
@@ -178,7 +178,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '3';   // bump with sw.js VER when the interface changes
+const UI_VER = '4';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
@@ -194,21 +194,48 @@ function pwField(input) {
   const b = h('button', {type: 'button', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; b.textContent = input.type === 'password' ? 'إظهار' : 'إخفاء'; }}, 'إظهار');
   return h('div', {class: 'pw'}, input, b);
 }
-function screenLogin(root) {
-  const id = h('input', {name: 'i', autocomplete: 'username', placeholder: 'البريد الإلكتروني أو الاسم الثلاثي', dir: 'auto'});
-  const pw = h('input', {name: 'p', type: 'password', autocomplete: 'current-password', placeholder: 'كلمة المرور', dir: 'ltr'});
-  const form = h('form', {}, h('label', {}, 'البريد أو الاسم'), id, h('label', {}, 'كلمة المرور'), pwField(pw),
-    h('button', {class: 'btn pri block', style: 'margin-top:16px', type: 'submit'}, 'دخول'),
-    h('p', {class: 'small'}, h('a', {href: '#/forgot'}, 'نسيت كلمة المرور؟')),
-    h('p', {class: 'small muted'}, 'الموظفون يدخلون بالاسم الثلاثي وكلمة المرور. المالك والمدير يدخلون بالبريد.'));
-  form.addEventListener('submit', async e => {
-    e.preventDefault();
+/* the password rule that applies to the signed-in account (the owner can relax it in Settings) */
+const pwRule = () => { const n = state.pwMin || 10, w = n === 1 ? 'حرف واحد' : n === 2 ? 'حرفان' : n <= 10 ? n + ' أحرف' : n + ' حرفاً'; return w + ' على الأقل' + (n >= 10 ? '، أحرف وأرقام' : ''); };
+
+async function screenLogin(root) {
+  let staff = null;
+  try { const j = await GET('/api/login/staff'); if (j.enabled && j.staff.length) staff = j.staff; } catch (e) { /* classic form */ }
+  const signIn = async (body, pwInput) => {
     try {
-      const j = await POST('/api/login', {identifier: id.value, password: pw.value});
+      const j = await POST('/api/login', body);
       state.user = j.user; state.csrf = j.csrf; history.replaceState(null, '', '#/home'); boot();   // one render: boot() reads the lounge name, then routes
-    } catch (er) { fail(er); }
-  });
-  clear(root).append(authShell('تسجيل الدخول', form));
+    } catch (er) { fail(er); if (pwInput) { pwInput.value = ''; pwInput.focus(); } }
+  };
+  function classic() {
+    const id = h('input', {name: 'i', autocomplete: 'username', placeholder: 'البريد الإلكتروني أو الاسم الثلاثي', dir: 'auto'});
+    const pw = h('input', {name: 'p', type: 'password', autocomplete: 'current-password', placeholder: 'كلمة المرور', dir: 'ltr'});
+    const form = h('form', {}, h('label', {}, 'البريد أو الاسم'), id, h('label', {}, 'كلمة المرور'), pwField(pw),
+      h('button', {class: 'btn pri block', style: 'margin-top:16px', type: 'submit'}, 'دخول'),
+      staff ? h('button', {class: 'btn block', type: 'button', style: 'margin-top:10px', onclick: picker}, '← اختيار اسمي من القائمة') : null,
+      h('p', {class: 'small'}, h('a', {href: '#/forgot'}, 'نسيت كلمة المرور؟')),
+      h('p', {class: 'small muted'}, 'الموظفون يدخلون بالاسم الثلاثي وكلمة المرور. المالك والمدير يدخلون بالبريد.'));
+    form.addEventListener('submit', e => { e.preventDefault(); signIn({identifier: id.value, password: pw.value}); });
+    clear(root).append(authShell('تسجيل الدخول', form));
+  }
+  function picker() {
+    const grid = h('div', {class: 'who-grid'});
+    const draw = q => { clear(grid).append(staff.filter(u => !q || u.name.includes(q)).map(u => h('button', {type: 'button', class: 'who', onclick: () => choose(u)},
+      h('span', {class: 'av'}, initials(u.name)), h('span', {class: 'wn'}, h('b', {}, u.name), h('small', {}, u.role_label))))); };
+    draw('');
+    const search = staff.length > 8 ? h('input', {type: 'search', placeholder: 'ابحث عن اسمك...', autocomplete: 'off', oninput: e => draw(e.target.value.trim())}) : null;
+    clear(root).append(authShell('اختر اسمك', search, grid, h('p', {class: 'small', style: 'margin-top:14px'}, h('a', {href: '#/forgot'}, 'نسيت كلمة المرور؟')),
+      h('button', {class: 'btn block sm', type: 'button', onclick: classic}, 'الدخول بالبريد الإلكتروني')));
+  }
+  function choose(u) {
+    const pw = h('input', {name: 'p', type: 'password', autocomplete: 'current-password', placeholder: 'كلمة المرور', dir: 'ltr', enterkeyhint: 'go'});
+    const form = h('form', {}, h('div', {class: 'who who-on'}, h('span', {class: 'av'}, initials(u.name)), h('span', {class: 'wn'}, h('b', {}, u.name), h('small', {}, u.role_label))),
+      pwField(pw), h('button', {class: 'btn pri block', style: 'margin-top:14px', type: 'submit'}, 'دخول'),
+      h('button', {class: 'btn block sm', type: 'button', style: 'margin-top:10px', onclick: picker}, '← ماكو أنا، غيّر الاسم'));
+    form.addEventListener('submit', e => { e.preventDefault(); if (pw.value) signIn({user_id: u.id, password: pw.value}, pw); });
+    clear(root).append(authShell('أهلاً ' + u.name.split(' ')[0], form));
+    pw.focus();   // straight to the password field (still inside the tap, so the iPhone keyboard opens)
+  }
+  if (staff) picker(); else classic();
 }
 async function screenSetup(root) {
   const fields = [
@@ -244,7 +271,7 @@ function screenForgot(root) {
 }
 function screenReset(root, token) {
   const pw = h('input', {type: 'password', dir: 'ltr', autocomplete: 'new-password'});
-  const f = h('form', {}, h('label', {}, 'كلمة المرور الجديدة (10 أحرف على الأقل، أحرف وأرقام)'), pwField(pw), h('button', {class: 'btn pri block', style: 'margin-top:16px'}, 'حفظ'));
+  const f = h('form', {}, h('label', {}, 'كلمة المرور الجديدة'), pwField(pw), h('div', {class: 'small muted'}, 'تُطبَّق قاعدة كلمة المرور التي حدّدها مالك الصالة.'), h('button', {class: 'btn pri block', style: 'margin-top:16px'}, 'حفظ'));
   f.addEventListener('submit', async e => { e.preventDefault(); if (await act(() => POST('/api/password/reset', {token, new_password: pw.value}), 'تم تعيين كلمة المرور')) location.hash = '#/login'; });
   clear(root).append(authShell('تعيين كلمة المرور', f));
 }

@@ -278,15 +278,50 @@ def devices_update(did):
     return jsonify({'ok': True})
 
 
+def _delete_blocker(dev):
+    """Why this table cannot be removed right now (None = free to remove). Old sessions and paid invoices stay in the reports."""
+    did = dev['id']
+    if qone("SELECT 1 FROM game_sessions WHERE device_id=? AND status!='ended'", (did,)):
+        return 'عليها جلسة لعب شغّالة'
+    if qone("SELECT 1 FROM orders WHERE tenant_id=? AND device_id=? AND status IN ('open','cancel_requested')", (T(), did)):
+        return 'عليها فاتورة غير مسوّاة'
+    if qone("SELECT 1 FROM reservations WHERE tenant_id=? AND device_id=? AND status IN ('active','confirmed','pending') "
+            "AND (starts_at IS NULL OR ends_at>?)", (T(), did, now())):
+        return 'عليها حجز'
+    return None
+
+
 @bp.delete('/devices/<int:did>')
 @need('devices', 'delete')
 def devices_delete(did):
-    own('devices', did, 'الجهاز')
-    if qone("SELECT 1 FROM game_sessions WHERE device_id=? AND status!='ended'", (did,)):
-        raise ApiError('أنهِ الجلسة الجارية أولاً')
+    dev = own('devices', did, 'الطاولة', 'AND active=1')
+    why = _delete_blocker(dev)
+    if why:
+        raise ApiError(f'ما أكدر أحذف «{dev["name"]}»: {why}. سوِّ الحساب أو ألغِه أولاً.')
     run('UPDATE devices SET active=0 WHERE id=?', (did,))
-    audit('device_archive', 'device', did)
+    audit('device_archive', 'device', did, old={'name': dev['name']})
     return jsonify({'ok': True})
+
+
+@bp.post('/devices/bulk-delete')
+@need('devices', 'delete')
+def devices_bulk_delete():
+    """Remove several tables at once. All or nothing: if one of them is busy nothing is removed and the error names it."""
+    ids = body().get('ids')
+    if not isinstance(ids, list) or not ids:
+        raise ApiError('اختر طاولة واحدة على الأقل')
+    if len(ids) > BULK_MAX:
+        raise ApiError(f'الحد الأقصى {BULK_MAX} طاولة بالمرة الواحدة')
+    ids = list(dict.fromkeys(to_int(i, 'الطاولة', 1) for i in ids))
+    devs = [own('devices', i, 'الطاولة', 'AND active=1') for i in ids]
+    blocked = [(dv['name'], _delete_blocker(dv)) for dv in devs]
+    blocked = [b for b in blocked if b[1]]
+    if blocked:
+        raise ApiError('ما أكدر أحذف: ' + '، '.join(f'{n} ({w})' for n, w in blocked[:5]) + ('…' if len(blocked) > 5 else ''))
+    for dv in devs:
+        run('UPDATE devices SET active=0 WHERE id=?', (dv['id'],))
+        audit('device_archive', 'device', dv['id'], old={'name': dv['name']})
+    return jsonify({'deleted': len(devs)})
 
 
 @bp.get('/games')

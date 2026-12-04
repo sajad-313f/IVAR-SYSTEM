@@ -515,12 +515,13 @@ def test_price_plans_fixed_block_overtime_open_time_and_permissions(env):
     ok(o.post(f"/api/orders/{r['order_id']}/cancel", {'reason': 'اختبار'}))
     s2 = ok(e.post('/api/sessions', {'device_id': V['ps5_1'], 'plan_id': names['نص ساعة']['id']}))
     _age(env, s2['id'], 40)
-    assert ok(e.post(f"/api/sessions/{s2['id']}/stop"))['price'] == 4000
+    r2 = ok(e.post(f"/api/sessions/{s2['id']}/stop"))
+    assert r2['price'] == 4000
     # editing the price later never changes a session that was already sold
     ok(o.patch(f"/api/price-plans/{names['نص ساعة']['id']}", {'price': 3500}))
-    assert ok(o.get(f"/api/orders/{ok(e.get('/api/sessions'))['sessions'][0]['order_id']}"))['order']['items'][-1]['price'] == 4000
+    assert ok(o.get(f"/api/orders/{r2['order_id']}"))['order']['items'][-1]['price'] == 4000   # (not via the "today" list: aged sessions can start before midnight)
     # open time ("وقت مفتوح تصاعدي"): billed by the clock at the plan's hourly price, 70 min * 5000/h = 5833 -> 6000 (250 step)
-    ok(o.post(f"/api/orders/{ok(e.get('/api/sessions'))['sessions'][0]['order_id']}/cancel", {'reason': 'اختبار'}))
+    ok(o.post(f"/api/orders/{r2['order_id']}/cancel", {'reason': 'اختبار'}))
     s3 = ok(e.post('/api/sessions', {'device_id': V['ps5_2'], 'plan_id': names['وقت مفتوح']['id']}))
     assert [d for d in ok(e.get('/api/devices'))['devices'] if d['id'] == V['ps5_2']][0]['session']['planned_minutes'] is None
     _age(env, s3['id'], 70)
@@ -601,3 +602,105 @@ def test_same_product_merges_into_one_line_and_quantity_can_be_changed(env):
     assert e.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}).status_code == 403
     ok(o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}))
     ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار'}))
+
+
+def test_tables_can_be_deleted_one_by_one_or_in_bulk_but_never_while_busy(env):
+    o, e = V['o'], V['e']
+    ids = [ok(o.post('/api/devices', {'name': f'DEL {i}', 'kind': 'pc', 'hourly_rate': 1000}))['id'] for i in range(1, 6)]
+    names = lambda: {d['name'] for d in ok(o.get('/api/devices'))['devices']}
+    assert e.post('/api/devices/bulk-delete', {'ids': ids[:1]}).status_code == 403                     # employees cannot delete tables
+    assert o.post('/api/devices/bulk-delete', {'ids': []}).status_code == 400 and o.post('/api/devices/bulk-delete', {'ids': 'x'}).status_code == 400
+    assert o.post('/api/devices/bulk-delete', {'ids': [999999]}).status_code == 404
+    # an unpaid invoice (just a drink, no game) blocks the whole batch: nothing is removed and the error names the table
+    oid = ok(e.post(f'/api/devices/{ids[0]}/order', {}))['id']
+    ok(e.post(f'/api/orders/{oid}/items', {'product_id': V['gum'], 'qty': 1}))
+    r = o.post('/api/devices/bulk-delete', {'ids': ids})
+    assert r.status_code == 400 and 'DEL 1' in r.get_json()['error']
+    assert o.delete(f'/api/devices/{ids[0]}').status_code == 400
+    assert {f'DEL {i}' for i in range(1, 6)} <= names()
+    # a running game blocks it too
+    s = ok(e.post('/api/sessions', {'device_id': ids[2]}))
+    assert o.delete(f'/api/devices/{ids[2]}').status_code == 400
+    stopped = ok(e.post(f"/api/sessions/{s['id']}/stop"))
+    ok(o.post(f"/api/orders/{stopped['order_id']}/cancel", {'reason': 'اختبار'}))
+    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار'}))
+    # now all five go in one tap; old invoices stay readable and the names can be used again
+    assert ok(o.post('/api/devices/bulk-delete', {'ids': ids + ids}))['deleted'] == 5            # duplicate ids are counted once
+    assert not ({f'DEL {i}' for i in range(1, 6)} & names())
+    assert ok(o.get(f'/api/orders/{oid}'))['order']['status'] == 'cancelled'
+    assert o.delete(f'/api/devices/{ids[0]}').status_code == 404                                  # already gone
+    again = ok(o.post('/api/devices', {'name': 'DEL 1', 'kind': 'pc', 'hourly_rate': 1000}))['id']
+    ok(o.delete(f'/api/devices/{again}'))
+
+
+def test_owner_can_relax_the_password_rule_but_developer_accounts_stay_strong(env):
+    from ivar.core import password_min
+    o, e = V['o'], V['e']
+    me = ok(o.get('/api/me'))
+    tid, slug = me['user']['tenant_id'], me['slug']
+    assert ok(o.get('/api/me'))['password_min'] == 10
+    assert o.post('/api/users', {'role': 'employee', 'full_name': 'Pin One Test', 'password': '1234'}).status_code == 400     # default stays strong
+    assert e.put('/api/settings', {'password_min_length': 1}).status_code == 403                  # only the owner changes it
+    for bad in (0, 33, 'abc', -4):
+        assert o.put('/api/settings', {'password_min_length': bad}).status_code == 400
+    ok(o.put('/api/settings', {'password_min_length': 1}))
+    assert ok(o.get('/api/me'))['password_min'] == 1
+    assert o.post('/api/users', {'role': 'employee', 'full_name': 'Pin Two Test', 'password': '   '}).status_code == 400     # blank is never allowed
+    uid = ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Pin One Test', 'password': '7'}))['id']
+    c = Client(env)
+    assert ok(c.login('pin one test', '7', lounge=slug))['user']['must_change_password'] is True               # a one-character password really signs in
+    ok(c.post('/api/account/password', {'current_password': '7', 'new_password': '8'}))
+    assert Client(env).login('pin one test', '8', lounge=slug).status_code == 200 and Client(env).login('pin one test', '7', lounge=slug).status_code == 401
+    ok(o.put('/api/settings', {'password_min_length': 4}))
+    r = o.post(f'/api/users/{uid}/reset-password', {'password': '123'})
+    assert r.status_code == 400 and '4' in r.get_json()['error']
+    ok(o.post(f'/api/users/{uid}/reset-password', {'password': '1234'}))
+    with env.test_request_context():
+        assert password_min(tid, 'employee') == 4 and password_min(tid, 'owner') == 4
+        assert password_min(tid, 'developer_super_admin') == 10 and password_min(None, 'owner') == 10      # developer/platform and first setup stay strong
+    ok(o.put('/api/settings', {'password_min_length': 12}))
+    assert o.post(f'/api/users/{uid}/reset-password', {'password': '123456789012'}).status_code == 400      # 12 chars but digits only: strong rule again
+    ok(o.post(f'/api/users/{uid}/reset-password', {'password': 'Pin-Strong-1234'}))
+    ok(o.put('/api/settings', {'password_min_length': 10}))
+    ok(o.patch(f'/api/users/{uid}', {'status': 'archived'}))
+
+
+def test_login_screen_staff_list_is_off_by_default_hides_contact_details_and_signs_in_by_name(env):
+    import json
+    from ivar import core
+    from ivar.core import hash_pw
+    core._hits.clear()                      # earlier tests used up this machine's sign-in allowance (30 per 5 minutes)
+    o, e, pub = V['o'], V['e'], Client(env)
+    slug = ok(o.get('/api/me'))['slug']
+    q = f'/api/login/staff?lounge={slug}'          # several lounges can share one server, so the screen names its lounge
+    assert ok(pub.get(q)) == {'enabled': False, 'staff': []}
+    uid = ok(o.post('/api/users', {'role': 'employee', 'full_name': 'List Pick Test', 'password': 'List-Pick-1234x'}))['id']
+    assert pub.post('/api/login', {'user_id': uid, 'password': 'List-Pick-1234x'}).status_code == 401      # list off: no sign-in by id either
+    assert e.put('/api/settings', {'login_show_staff': '1'}).status_code == 403
+    ok(o.put('/api/settings', {'login_show_staff': '1'}))
+    j = ok(pub.get(q))
+    assert j['enabled'] and j['lounge'] and j['staff'][0]['role'] == 'owner'                              # the manager/owner appears by name, first
+    assert 'List Pick Test' in [s['name'] for s in j['staff']]
+    assert all(set(s) == {'id', 'name', 'role', 'role_label'} and s['role'] in ('owner', 'manager', 'employee') for s in j['staff'])
+    assert '@' not in json.dumps(j, ensure_ascii=False)                                                  # no emails leak
+    assert ok(pub.get('/api/login/staff'))['enabled'] is False                                          # no lounge named + several lounges = no list
+    c = Client(env)
+    assert c.post('/api/login', {'user_id': uid, 'password': 'wrong'}).status_code == 401
+    r = c.post('/api/login', {'user_id': uid, 'password': 'List-Pick-1234x'})
+    assert r.status_code == 200 and r.get_json()['user']['full_name'] == 'List Pick Test'
+    for junk in (True, 'abc', 999999, -1, 0):
+        assert pub.post('/api/login', {'user_id': junk, 'password': 'x'}).status_code == 401
+    # the developer account never appears and can never sign in by id, even with the right password
+    conn = db(env)
+    dev = conn.execute("SELECT id FROM users WHERE role='developer_super_admin'").fetchone()
+    if dev:
+        conn.execute('UPDATE users SET password_hash=?,must_change_password=0,failed_logins=0,locked_until=NULL WHERE id=?', (hash_pw(DEV_PW), dev[0]))
+        conn.commit()
+        assert dev[0] not in [s['id'] for s in ok(pub.get(q))['staff']]
+        assert pub.post('/api/login', {'user_id': dev[0], 'password': DEV_PW}).status_code == 401
+        assert Client(env).login('dev@example.com', DEV_PW).status_code == 200
+    conn.close()
+    ok(o.put('/api/settings', {'login_show_staff': '0'}))                                                # switching it off closes both doors again
+    assert ok(pub.get(q))['enabled'] is False
+    assert pub.post('/api/login', {'user_id': uid, 'password': 'List-Pick-1234x'}).status_code == 401
+    ok(o.patch(f'/api/users/{uid}', {'status': 'archived'}))

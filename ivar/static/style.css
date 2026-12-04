@@ -230,8 +230,8 @@ a.t-card{display:grid;gap:6px;text-decoration:none;color:inherit}a.t-card:hover{
 .dev small.nb{color:var(--warn);font-size:12.5px;margin-top:auto}
 
 /* ===== pages5: tables board, table screen, price plans, wizard, receipt ===== */
-.tb-brand{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r);border:1px solid var(--line2);background:linear-gradient(120deg,rgba(34,211,238,.12),rgba(139,92,246,.18) 60%,rgba(236,72,153,.1))}
-.tb-bn{flex:1;min-width:0;display:grid}.tb-bn b{font-size:26px;line-height:1.2;overflow-wrap:anywhere;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}.tb-bn small{color:var(--mut)}
+.tb-brand{display:flex;align-items:center;justify-content:center;gap:clamp(6px,3vw,16px);padding:12px 14px;border-radius:var(--r);border:1px solid var(--line2);background:linear-gradient(120deg,rgba(34,211,238,.12),rgba(139,92,246,.18) 60%,rgba(236,72,153,.1))}
+.tb-bn{flex:0 1 auto;min-width:0;display:grid;justify-items:center;text-align:center;gap:2px}.tb-bn b{font-size:26px;line-height:1.2;overflow-wrap:anywhere;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}.tb-bn small{color:var(--mut)}
 .tb-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .tb-stat{display:grid;gap:2px;padding:12px 14px;border-radius:var(--rc);border:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.03))}
 .tb-stat small{color:var(--mut)}.tb-stat b{font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums}
@@ -289,3 +289,20 @@ a.btn{text-decoration:none;color:var(--text)}
 .wz-r3{align-items:end}
 .clk{font-size:12.5px;color:var(--mut);white-space:nowrap;padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:var(--panel)}
 .topbar .clk{margin-inline:auto 10px}
+
+/* v4: joystick emblem beside the lounge name, delete mode on the board */
+.tb-pad{width:clamp(46px,15vw,76px);height:auto;flex:none;filter:drop-shadow(0 8px 16px rgba(139,92,246,.55))}
+.tb-pad.l{transform:rotate(-11deg)}.tb-pad.r{transform:rotate(11deg)}
+.tb-edit{border:1px solid var(--line2);background:rgba(255,255,255,.06);color:var(--mut);border-radius:99px;padding:3px 12px;font:inherit;font-size:12.5px;cursor:pointer;margin-top:2px}
+.tb-delbar{position:sticky;bottom:calc(var(--nav) + 24px + env(safe-area-inset-bottom));z-index:4;margin:10px 0}.tb-delbar:empty{display:none}
+.tb-delbox{display:grid;gap:10px;padding:12px;border-radius:var(--r);border:1px solid rgba(251,113,133,.65);background:rgba(24,10,28,.94);backdrop-filter:blur(10px);box-shadow:0 18px 40px -14px rgba(251,113,133,.55)}
+.tb.pickable{--st:rgba(251,113,133,.45)}.tb.locked{opacity:.42;cursor:not-allowed}
+.tb.sel{--st:rgba(251,113,133,1);box-shadow:0 0 0 3px rgba(251,113,133,.45),0 12px 28px -12px rgba(251,113,133,.7);background:linear-gradient(160deg,rgba(251,113,133,.2),rgba(255,255,255,.03))}
+.tb-pick{position:absolute;inset-inline-end:10px;bottom:10px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:700;border:2px solid rgba(255,255,255,.35);background:rgba(0,0,0,.25)}
+.tb.sel .tb-pick{background:rgb(251,113,133);border-color:#fff;color:#fff}
+
+/* v4: pick your name on the login screen */
+.who-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-height:52vh;overflow:auto;margin-top:10px;padding:2px}
+.who{display:flex;align-items:center;gap:10px;min-height:58px;padding:10px 12px;border-radius:14px;border:1px solid var(--line2);background:var(--panel);color:inherit;font:inherit;text-align:start;cursor:pointer;width:100%}
+.who:active{transform:scale(.985)}.who .av{width:40px;height:40px;flex:none;font-size:16px}.who .wn{display:grid;min-width:0}.who .wn b{overflow-wrap:anywhere}.who .wn small{color:var(--mut)}
+.who-on{margin-bottom:14px;border-color:rgba(139,92,246,.6);cursor:default}

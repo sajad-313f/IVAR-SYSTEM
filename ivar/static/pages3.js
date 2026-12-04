@@ -117,7 +117,21 @@ page('settings', {title: 'الإعدادات', icon: '⚙️', perm: ['settings'
   f.forEach(([k, l]) => form.append(field({name: k, label: l, value: s[k], type: 'text'})));
   if (can('settings', 'configure')) form.append(h('button', {class: 'btn pri block', style: 'margin-top:12px'}, 'حفظ'));
   form.addEventListener('submit', async e => { e.preventDefault(); const v = {}; f.forEach(([k]) => v[k] = form.elements[k].value); if (await act(() => PUT('/api/settings', v), 'تم الحفظ')) { state.business = v.business_name; } });
-  clear(root).append(h('h1', {}, 'الإعدادات'), form, can('branches', 'view') ? h('div', {class: 'card'}, h('h3', {}, 'الفروع'), h('div', {id: 'br'}), can('branches', 'create') ? btn('+ فرع', () => openForm('فرع جديد', [{name: 'name', label: 'الاسم', required: true}, {name: 'address', label: 'العنوان'}], async v => { await POST('/api/branches', v); PAGES.settings.render(root); }), 'sm') : '') : '');
+  const owner = ['owner', 'developer_super_admin'].includes(state.user.role);
+  const sec = !owner ? null : (() => {
+    const len = h('input', {type: 'number', min: 1, max: 32, inputmode: 'numeric', dir: 'ltr', value: s.password_min_length || '10', 'aria-label': 'أقل عدد أحرف'});
+    const show = h('input', {type: 'checkbox', checked: s.login_show_staff === '1', style: 'width:22px;height:22px;flex:none'});
+    const f2 = h('form', {class: 'card'}, h('h3', {}, '🔐 الدخول وكلمات المرور'),
+      h('label', {}, 'أقل عدد أحرف لكلمة المرور'), len,
+      h('div', {class: 'row', style: 'margin:8px 0'}, [['1', 1], ['4', 4], ['6', 6], ['قوية (10 + أرقام وحروف)', 10]].map(([l, n]) => btn(l, () => { len.value = n; }, 'sm'))),
+      h('div', {class: 'small muted'}, 'من 1 إلى 32. إذا أقل من 10 ما يُطلب خلط أحرف وأرقام. كلمات المرور الحالية ما تتغير، والقاعدة تنطبق على أي كلمة جديدة. حسابات المطوّر ومشرف المنصة تبقى قوية دائماً.'),
+      h('label', {class: 'row', style: 'margin:14px 0 6px;gap:10px;align-items:center'}, show, h('span', {}, 'إظهار أسماء الموظفين بشاشة الدخول (يضغط اسمه ويكتب كلمة المرور)')),
+      h('div', {class: 'note'}, '⚠️ كلمة مرور قصيرة مع أسماء ظاهرة بشاشة الدخول يسهّل تخمينها. استعملها فقط والنظام على شبكة المحل أو Codespace خاص، وليس على إنترنت عام.'),
+      h('button', {class: 'btn pri block', style: 'margin-top:12px'}, 'حفظ'));
+    f2.addEventListener('submit', async e => { e.preventDefault(); if (await act(() => PUT('/api/settings', {password_min_length: len.value, login_show_staff: show.checked ? '1' : '0'}), 'تم الحفظ')) state.pwMin = Number(len.value); });
+    return f2;
+  })();
+  clear(root).append(h('h1', {}, 'الإعدادات'), form, sec, can('branches', 'view') ? h('div', {class: 'card'}, h('h3', {}, 'الفروع'), h('div', {id: 'br'}), can('branches', 'create') ? btn('+ فرع', () => openForm('فرع جديد', [{name: 'name', label: 'الاسم', required: true}, {name: 'address', label: 'العنوان'}], async v => { await POST('/api/branches', v); PAGES.settings.render(root); }), 'sm') : '') : '');
   if (can('branches', 'view')) { const b = (await GET('/api/branches')).branches; $('#br', root).append(table([{t: 'الفرع', k: 'name'}, {t: 'العنوان', k: 'address'}], b)); }
 }});
 
@@ -128,7 +142,7 @@ page('account', {title: 'حسابي', icon: '👤', perm: null, async render(roo
     h('div', {class: 'card'}, h('b', {}, u.full_name), h('div', {class: 'muted'}, u.role_label), u.email ? h('div', {}, h('span', {class: 'num'}, u.email), ' ', u.email_verified ? badge('مؤكد', 'ok') : badge('غير مؤكد', 'warn')) : null,
       u.email && !u.email_verified ? btn('إرسال رابط تأكيد البريد', () => act(() => POST('/api/account/email/resend'), 'أُرسل الرابط'), 'sm') : '',
       h('div', {class: 'row', style: 'margin-top:8px'}, u.role !== 'employee' ? btn('تعديل الاسم/الهاتف', () => openForm('بياناتي', [{name: 'full_name', label: 'الاسم', value: u.full_name}, {name: 'phone', label: 'الهاتف', value: u.phone}], async v => { await PATCH('/api/account/profile', v); const me = await GET('/api/me'); state.user = me.user; PAGES.account.render(root); }), 'sm') : '',
-        btn('تغيير كلمة المرور', () => openForm('تغيير كلمة المرور', [{name: 'current_password', label: 'الحالية', type: 'password', required: true}, {name: 'new_password', label: 'الجديدة (10 أحرف على الأقل، أحرف وأرقام)', type: 'password', required: true}], async v => { await POST('/api/account/password', v); toast('تم. أُنهيت الجلسات الأخرى.', 'ok'); }), 'sm'),
+        btn('تغيير كلمة المرور', () => openForm('تغيير كلمة المرور', [{name: 'current_password', label: 'الحالية', type: 'password', required: true}, {name: 'new_password', label: 'الجديدة (' + pwRule() + ')', type: 'password', required: true}], async v => { await POST('/api/account/password', v); toast('تم. أُنهيت الجلسات الأخرى.', 'ok'); }), 'sm'),
         u.email ? btn('تغيير البريد', () => openForm('تغيير البريد', [{name: 'current_password', label: 'كلمة المرور', type: 'password', required: true}, {name: 'new_email', label: 'البريد الجديد', type: 'email', required: true}], async v => { const r = await POST('/api/account/email/request', v); toast(r.message, 'ok'); }), 'sm') : '')),
     h('div', {class: 'card'}, h('h3', {}, 'الأجهزة والجلسات النشطة'), table([{t: 'آخر نشاط', f: r => fdt(r.last_seen)}, {t: 'IP', f: r => h('span', {class: 'num'}, r.ip || '')}, {t: 'الجهاز', f: r => h('span', {class: 'small'}, (r.user_agent || '').slice(0, 40))}, {t: '', f: r => r.current ? badge('هذا الجهاز', 'ok') : btn('إنهاء', async () => { await act(() => DEL('/api/account/sessions/' + r.id)); PAGES.account.render(root); }, 'sm')}], ses),
       btn('تسجيل الخروج من الأجهزة الأخرى', async () => { await act(() => POST('/api/account/sessions/revoke-others'), 'تم'); PAGES.account.render(root); }, 'block')),

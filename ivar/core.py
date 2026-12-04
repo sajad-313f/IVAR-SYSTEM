@@ -131,10 +131,35 @@ def check_pw(pw, stored):
         return False
 
 
-def validate_password(pw):
-    if not isinstance(pw, str) or len(pw) < 10:
-        raise ApiError('كلمة المرور يجب أن تكون 10 أحرف على الأقل')
-    if pw.isdigit() or pw.isalpha():
+STRICT_PW_ROLES = ('platform_super_admin', 'developer_super_admin')   # these accounts always keep the strong rule
+STRONG_PW_LEN = 10
+
+
+def password_min(tenant_id=None, role=None):
+    """Shortest password allowed for this account. The owner can lower it (down to 1) in Settings; platform/developer admins never get the relaxed rule."""
+    if not tenant_id or role in STRICT_PW_ROLES:
+        return STRONG_PW_LEN
+    r = qone("SELECT value FROM settings WHERE tenant_id=? AND key='password_min_length'", (tenant_id,))
+    try:
+        n = int(r['value']) if r and r['value'] not in (None, '') else STRONG_PW_LEN
+    except (TypeError, ValueError):
+        n = STRONG_PW_LEN
+    return min(max(n, 1), 32)
+
+
+def _chars_ar(n):
+    return 'حرف واحد' if n == 1 else 'حرفان' if n == 2 else f'{n} أحرف' if n <= 10 else f'{n} حرفاً'
+
+
+def validate_password(pw, tenant_id=None, role=None):
+    """Default = the strong rule (10+ characters, letters and digits). With a tenant, the owner's chosen minimum length applies instead;
+    below 10 characters there is no letters-and-digits requirement."""
+    if not isinstance(pw, str) or not pw.strip():
+        raise ApiError('أدخل كلمة المرور')
+    n = password_min(tenant_id, role)
+    if len(pw) < n:
+        raise ApiError(f'كلمة المرور يجب أن تكون {_chars_ar(n)} على الأقل')
+    if n >= STRONG_PW_LEN and (pw.isdigit() or pw.isalpha()):
         raise ApiError('كلمة المرور يجب أن تجمع بين أحرف وأرقام (أو رموز)')
     if len(pw) > 200:
         raise ApiError('كلمة المرور طويلة جداً')
@@ -309,6 +334,7 @@ SETTING_DEFAULTS = {
     'shift_hours': '8', 'late_grace_minutes': '10', 'billing_rounding': '250',
     'max_employee_discount_pct': '10', 'overtime_multiplier': '1.5', 'default_warehouse_id': '',
     'cash_diff_alert': '5000', 'loyalty_iqd_per_point': '1000', 'loyalty_point_value': '50',
+    'password_min_length': '10', 'login_show_staff': '0',     # owner-only: shortest allowed password; staff names on the login screen
     'wa_tpl_birthday': 'كل عام وأنت بخير {name} 🎉 فريق {lounge} يتمنى لك يوماً سعيداً، ننتظرك عندنا.',
     'wa_tpl_winback': 'اشتقنالك {name}! 🎮 صارت فترة من آخر زيارة لك في {lounge}. ننتظرك قريباً.',
     'wa_tpl_offer': 'عرض خاص لك {name} من {lounge}: ',
@@ -429,7 +455,7 @@ def init_app(app):
 
     PUBLIC_POST = {'/api/login', '/api/setup', '/api/password/forgot', '/api/password/reset',
                    '/api/account/email/confirm', '/api/public/order'}
-    ALLOWED_WHEN_MUST_CHANGE = {'/api/me', '/api/account/password', '/api/logout'}
+    ALLOWED_WHEN_MUST_CHANGE = {'/api/me', '/api/account/password', '/api/logout', '/api/status'}   # status is public info the page needs to start
 
     @app.before_request
     def _load():

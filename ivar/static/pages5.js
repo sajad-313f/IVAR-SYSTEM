@@ -103,8 +103,10 @@ function printReceipt(o) { p5ShowReceipt(o); }
 
 /* ====================================================================== board of tables */
 page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'view'], async render(root) {
-  let devices = [], plans = [], filter = 'all', fetchedAt = Date.now(), stamp = new Date();
-  const head = h('div'), stats = h('div', {class: 'tb-stats'}), quick = h('form', {class: 'tb-quick'}), tabsBox = h('div'), grid = h('div', {class: 'tb-grid'});
+  let devices = [], plans = [], filter = 'all', fetchedAt = Date.now(), stamp = new Date(), delMode = false;
+  const picked = new Set();
+  const head = h('div'), stats = h('div', {class: 'tb-stats'}), quick = h('form', {class: 'tb-quick'}), tabsBox = h('div'), grid = h('div', {class: 'tb-grid'}), delbar = h('div', {class: 'tb-delbar'});
+  const deletable = d => !d.session && !d.order && d.state !== 'reserved';     // the server re-checks; this only decides what can be ticked
 
   async function load() {
     try {
@@ -125,16 +127,39 @@ page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'vie
   }
   function drawShellName() { document.querySelectorAll('.side .brand b').forEach(b => b.textContent = state.business); }
   function drawHead() {
-    clear(head).append(h('div', {class: 'tb-brand'}, h('img', {src: '/art/logo.svg', width: 46, height: 46, alt: ''}),
-      h('div', {class: 'tb-bn'}, h('b', {}, state.business), h('small', {}, 'إدارة الطاولات')),
-      can('settings', 'configure') ? h('button', {class: 'btn sm', type: 'button', 'aria-label': 'تغيير اسم الصالة', onclick: renameLounge}, '✏️ الاسم') : null),
+    const pad = side => h('img', {class: 'tb-pad ' + side, src: '/art/gamepad.svg', alt: '', width: 72, height: 52});
+    clear(head).append(h('div', {class: 'tb-brand'}, pad('l'),
+      h('div', {class: 'tb-bn'}, h('b', {}, state.business), h('small', {}, 'إدارة الطاولات'),
+        can('settings', 'configure') ? h('button', {class: 'tb-edit', type: 'button', 'aria-label': 'تغيير اسم الصالة', onclick: renameLounge}, '✏️ الاسم') : null),
+      pad('r')),
       h('div', {class: 'row', style: 'margin:12px 0'},
         can('devices', 'create') ? btn('⚡ إنشاء طاولات', () => p5Wizard(load), 'sp pri') : null,
         can('devices', 'configure') ? h('a', {href: '#/plans', class: 'btn sp'}, '💲 الأسعار والباقات') : null,
         btn('🔄 تحديث', load, 'sp')),
-      can('devices', 'create') ? h('div', {class: 'row', style: 'margin-bottom:12px'}, btn('+ طاولة واحدة', addDevice, 'sm sp'), btn('+ لعبة', addGame, 'sm sp')) : null,
+      can('devices', 'create') || (can('devices', 'delete') && devices.length) ? h('div', {class: 'row', style: 'margin-bottom:12px'},
+        can('devices', 'create') ? [btn('+ طاولة واحدة', addDevice, 'sm sp'), btn('+ لعبة', addGame, 'sm sp')] : null,
+        can('devices', 'delete') && devices.length ? btn(delMode ? '✖ إنهاء الحذف' : '🗑 حذف طاولات', toggleDel, 'sm sp bad') : null) : null,
       devices.length < 10 && can('devices', 'create') ? h('div', {class: 'note'}, h('b', {}, `عندك ${devices.length} طاولة فقط. `), 'لإنشاء كل طاولات الصالة (مثلاً 5 VIP و25 PS5 و25 PC) مع أسعارها بخطوة وحدة: ',
         btn('⚡ إنشاء الطاولات', () => p5Wizard(load), 'sm pri')) : null);
+  }
+  function toggleDel() { delMode = !delMode; picked.clear(); draw(); }
+  function drawDelBar() {
+    clear(delbar);
+    if (!delMode) return;
+    const free = devices.filter(show).filter(deletable);
+    delbar.append(h('div', {class: 'tb-delbox'},
+      h('div', {}, h('b', {}, picked.size ? `محدد ${picked.size} طاولة` : 'وضع الحذف'), h('div', {class: 'small muted'}, picked.size ? 'اضغط الزر الأحمر للتأكيد. الفواتير والجلسات القديمة تبقى بالتقارير.' : 'اضغط على الطاولات الفارغة لتحديدها. المشغولة 🔒 ما تنحذف حتى تسوّي حسابها.')),
+      h('div', {class: 'row'},
+        btn(`تحديد كل الفارغة (${free.length})`, () => { free.forEach(d => picked.add(d.id)); draw(); }, 'sm sp'),
+        picked.size ? btn('إلغاء التحديد', () => { picked.clear(); draw(); }, 'sm sp') : null,
+        picked.size ? p4Btn(`🗑 حذف المحدد (${picked.size})`, deleteSelected, 'sm sp bad') : null)));
+  }
+  async function deleteSelected() {
+    const ids = [...picked]; if (!ids.length) return toast('حدد طاولة واحدة على الأقل', 'err');
+    const names = devices.filter(d => picked.has(d.id)).map(d => d.name);
+    if (!(await p5Confirm(`حذف ${ids.length} طاولة (${names.slice(0, 4).join('، ')}${names.length > 4 ? '…' : ''})؟ الفواتير والجلسات القديمة تبقى بالتقارير.`, 'حذف', true))) return;
+    const r = await POST('/api/devices/bulk-delete', {ids});
+    toast(`تم حذف ${r.deleted} طاولة`, 'ok'); picked.clear(); delMode = false; await load();
   }
   function counts() {
     const c = {all: devices.length, busy: 0, free: 0, amount: 0};
@@ -174,9 +199,11 @@ page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'vie
   }
   function card(d) {
     const st = p5Status(d), [lab, k] = P5_ST[st], s = d.session, o = d.order, nb = d.next_booking;
-    const go = () => { location.hash = '#/table/' + d.id; };
-    const el = h('div', {class: 'tb ' + P5_CLS[st], role: 'button', tabindex: 0, onclick: go, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }},
+    const can_ = deletable(d);
+    const go = () => { if (!delMode) { location.hash = '#/table/' + d.id; return; } if (!can_) return toast(`«${d.name}» مشغولة: سوِّ حسابها أولاً`, 'err'); if (picked.has(d.id)) picked.delete(d.id); else picked.add(d.id); draw(); };
+    const el = h('div', {class: 'tb ' + P5_CLS[st] + (delMode ? (can_ ? ' pickable' : ' locked') : '') + (picked.has(d.id) ? ' sel' : ''), role: 'button', tabindex: 0, onclick: go, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }},
       h('div', {class: 'tb-top'}, h('div', {class: 'tb-n'}, h('span', {class: 'dk'}, kindIcon(d.kind)), h('b', {}, d.name)), badge(lab, k)));
+    if (delMode) el.append(h('span', {class: 'tb-pick', 'aria-hidden': 'true'}, can_ ? (picked.has(d.id) ? '✓' : '') : '🔒'));
     if (s) el.append(h('div', {class: 'tb-game'}, h('span', {class: 'timer', 'data-t': d.id}, dur(s.seconds)),
       h('small', {}, [s.plan_name, s.customer_name, s.game_name].filter(Boolean).join(' • ') || 'جلسة لعب'),
       s.remaining_seconds != null ? h('small', {'data-r': d.id}, 'المتبقي ' + dur(s.remaining_seconds)) : null));
@@ -189,6 +216,7 @@ page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'vie
   function drawGrid() {
     clear(grid);
     const list = devices.filter(show);
+    for (const id of [...picked]) { const d = devices.find(x => x.id === id); if (!d || !deletable(d)) picked.delete(id); }   // a table that became busy drops out
     if (!devices.length) {
       grid.append(h('div', {class: 'card tb-empty'}, h('div', {class: 'big-ico'}, '🎮'), h('b', {}, 'لا توجد طاولات بعد'),
         h('div', {class: 'muted'}, 'أنشئ كل الطاولات دفعة واحدة مع أسعارها: مثلاً 5 غرف VIP و25 PS5 و25 PC.'), can('devices', 'create') ? btn('⚡ إنشاء الطاولات', () => p5Wizard(load), 'pri') : null));
@@ -197,7 +225,7 @@ page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'vie
     if (!list.length) { grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1;padding:18px;text-align:center'}, 'لا توجد طاولات بهذا الفلتر.')); return; }
     list.forEach(d => grid.append(card(d)));
   }
-  function draw() { drawHead(); drawStats(); drawQuick(); drawTabs(); drawGrid(); }
+  function draw() { drawHead(); drawStats(); drawQuick(); drawTabs(); drawGrid(); drawDelBar(); }
   function tick() {
     const el = (Date.now() - fetchedAt) / 1000;
     devices.forEach(d => {
@@ -207,7 +235,7 @@ page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'vie
       }
     });
   }
-  clear(root).append(head, stats, quick, tabsBox, grid);
+  clear(root).append(head, stats, quick, tabsBox, grid, delbar);
   try { plans = (await GET('/api/price-plans')).plans; } catch (e) { plans = []; }
   await load();
   live(tick, 1000); live(load, 15000);
@@ -300,7 +328,7 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
   function drawHead() {
     const d = tb.device, o = tb.order, st = status(), [lab, k] = P5_ST[st];
     clear(head).append(
-      h('div', {class: 'row sb'}, h('a', {href: '#/lounge', class: 'btn sm'}, '→ الطاولات'), h('div', {class: 'row'}, can('devices', 'delete') && !tb.session && !tb.order ? p4Btn('🗑 حذف', removeDevice, 'sm bad') : null, can('devices', 'edit') ? btn('⚙ تعديل الطاولة', editDevice, 'sm') : null)),
+      h('div', {class: 'row sb'}, h('a', {href: '#/lounge', class: 'btn sm'}, '→ الطاولات'), h('div', {class: 'row'}, can('devices', 'delete') ? p4Btn('🗑 حذف الطاولة', removeDevice, 'sm bad') : null, can('devices', 'edit') ? btn('⚙ تعديل الطاولة', editDevice, 'sm') : null)),
       h('div', {class: 'tp-top'}, h('div', {}, h('div', {class: 'tb-n'}, h('span', {class: 'dk'}, kindIcon(d.kind)), h('h1', {style: 'margin:0'}, d.name)), h('div', {class: 'small muted'}, kindLabel(d.kind))), badge(lab, k)),
       h('div', {class: 'tp-amount'}, h('small', {}, 'مبلغ الطاولة'), h('b', {class: 'num'}, money(o ? o.amount : 0)),
         h('small', {class: 'muted'}, o ? [o.number, o.cashier, o.customer_name].filter(Boolean).join(' • ') : 'لا توجد فاتورة مفتوحة')));

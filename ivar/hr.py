@@ -46,7 +46,7 @@ def emp_create():
     salary = to_int(d.get('base_salary', 0), 'الراتب', 0) if has('payroll', 'edit') else 0
     uid = None
     if d.get('password'):
-        validate_password(d['password'])
+        validate_password(d['password'], T(), 'employee')
         uid = run("INSERT INTO users(tenant_id,role,full_name,name_norm,phone,password_hash,must_change_password,created_at) "
                   "VALUES(?,?,?,?,?,?,?,?)",
                   (T(), 'employee', name, norm_name(name), clean(d.get('phone'), 30), hash_pw(d['password']), 1, now())).lastrowid

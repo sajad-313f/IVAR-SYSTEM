@@ -360,6 +360,16 @@ def settings_put():
         if k not in SETTING_DEFAULTS:
             raise ApiError(f'إعداد غير معروف: {k}')
         v = json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else str(v)
+        if k in ('password_min_length', 'login_show_staff'):
+            if g.user['role'] not in ('owner', 'developer_super_admin'):
+                raise ApiError('هذا الإعداد للمالك أو مطوّر النظام فقط', 403)
+            if k == 'password_min_length':
+                n = to_int(v, 'أقل طول لكلمة المرور', 1)
+                if n > 32:
+                    raise ApiError('أقل طول لكلمة المرور من 1 إلى 32')
+                v = str(n)
+            else:
+                v = '1' if v.strip().lower() in ('1', 'true', 'on', 'yes') else '0'
         if k == 'perf_weights':
             try:
                 w = json.loads(v)

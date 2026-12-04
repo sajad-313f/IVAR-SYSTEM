@@ -8,7 +8,7 @@ from flask import Blueprint, current_app, g, jsonify, make_response, request
 from .core import (ACTIONS, ACTION_LABELS, MODULES, ROLES, STATUSES, ApiError, T, audit, body, check_pw,
                    client_ip, commit, create_session, hash_pw, has, iso, login_required, make_token, norm_name,
                    now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
-                   send_email, set_cookie, use_token, valid_email, validate_password)
+                   password_min, send_email, set_cookie, setting, use_token, valid_email, validate_password)
 
 bp = Blueprint('auth', __name__, url_prefix='/api')
 LOCK_AFTER = 8
@@ -89,11 +89,22 @@ def setup():
 def login():
     d = body()
     ident = (d.get('identifier') or '').strip()
+    uid = d.get('user_id')
     pw = d.get('password') or ''
-    if not ident or not pw:
+    if not pw or not (ident or uid not in (None, '')):
         raise ApiError('أدخل الاسم أو البريد وكلمة المرور')
     rate_limit('login:' + client_ip(), 30, 300)
-    if '@' in ident:
+    if uid not in (None, ''):
+        # chosen from the staff list on the login screen: only while the owner keeps that list switched on,
+        # and never for platform / developer accounts (those sign in with their email)
+        try:
+            uid = int(uid) if not isinstance(uid, bool) else 0
+        except (TypeError, ValueError):
+            uid = 0
+        ident = '#%d' % uid
+        cands = [u for u in qall("SELECT * FROM users WHERE id=? AND role IN ('owner','manager','employee')", (uid,))
+                 if u['tenant_id'] and setting('login_show_staff', u['tenant_id']) == '1']
+    elif '@' in ident:
         cands = qall('SELECT * FROM users WHERE lower(email)=? ', (ident.lower(),))
     else:
         tenants = qall("SELECT id FROM tenants WHERE status='active'")
@@ -145,6 +156,23 @@ def login():
     return resp
 
 
+@bp.get('/login/staff')
+def login_staff():
+    """Names for the login-screen picker (never emails). Empty unless the owner switched the list on in Settings."""
+    rate_limit('ls:' + client_ip(), 60, 300)
+    tenants = qall("SELECT id,name,slug FROM tenants WHERE status='active' ORDER BY id")
+    slug = (request.args.get('lounge') or '').strip()
+    if slug:
+        tenants = [t for t in tenants if t['slug'] == slug]
+    if len(tenants) != 1 or setting('login_show_staff', tenants[0]['id']) != '1':
+        return jsonify({'enabled': False, 'staff': []})
+    t = tenants[0]
+    rows = qall("SELECT id,full_name,role FROM users WHERE tenant_id=? AND status='active' AND role IN ('owner','manager','employee') "
+                "ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, full_name COLLATE NOCASE, id", (t['id'],))
+    return jsonify({'enabled': True, 'lounge': t['name'],
+                    'staff': [{'id': r['id'], 'name': r['full_name'], 'role': r['role'], 'role_label': ROLES.get(r['role'])} for r in rows]})
+
+
 @bp.post('/logout')
 def logout():
     if g.get('sess'):
@@ -158,7 +186,8 @@ def logout():
 @login_required
 def me():
     t = (qone('SELECT name,slug FROM tenants WHERE id=?', (g.user['tenant_id'],)) or {}) if g.user.get('tenant_id') else {}
-    return jsonify({'user': public_user(g.user), 'csrf': g.sess['csrf'], 'business_name': t.get('name'), 'slug': t.get('slug')})
+    return jsonify({'user': public_user(g.user), 'csrf': g.sess['csrf'], 'business_name': t.get('name'), 'slug': t.get('slug'),
+                    'password_min': password_min(g.user.get('tenant_id'), g.user['role'])})
 
 
 # ---------------------------------------------------------------- account self-service
@@ -185,7 +214,7 @@ def change_password():
     rate_limit('pw:%s' % g.user['id'], 10, 600)
     if not check_pw(d.get('current_password') or '', g.user['password_hash']):
         raise ApiError('كلمة المرور الحالية غير صحيحة', 403)
-    validate_password(d.get('new_password'))
+    validate_password(d.get('new_password'), g.user['tenant_id'], g.user['role'])
     if d.get('new_password') == d.get('current_password'):
         raise ApiError('اختر كلمة مرور مختلفة عن الحالية')
     run('UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?', (hash_pw(d['new_password']), g.user['id']))
@@ -297,9 +326,9 @@ def forgot():
 @bp.post('/password/reset')
 def reset():
     d = body()
-    validate_password(d.get('new_password'))
-    t = use_token(d.get('token'), 'password_reset')
+    t = use_token(d.get('token'), 'password_reset')   # a failed check below rolls this back, so the link stays usable
     u = qone('SELECT * FROM users WHERE id=?', (t['user_id'],))
+    validate_password(d.get('new_password'), u['tenant_id'], u['role'])
     run('UPDATE users SET password_hash=?,must_change_password=0,failed_logins=0,locked_until=NULL '
         'WHERE id=?', (hash_pw(d['new_password']), u['id']))
     revoke_user_sessions(u['id'])
@@ -350,7 +379,7 @@ def users_create():
     link = None
     if role == 'employee':
         pw = d.get('password')
-        validate_password(pw)
+        validate_password(pw, T(), 'employee')
         must = 1
     else:
         pw = secrets.token_urlsafe(24)
@@ -402,7 +431,7 @@ def users_reset_pw(uid):
     if u['role'] in ('owner', 'developer_super_admin'):
         raise ApiError('يستخدم هذا الحساب "نسيت كلمة المرور" عبر بريده', 403)
     pw = body().get('password')
-    validate_password(pw)
+    validate_password(pw, u['tenant_id'], u['role'])
     run('UPDATE users SET password_hash=?,must_change_password=1,failed_logins=0,locked_until=NULL WHERE id=?',
         (hash_pw(pw), uid))
     revoke_user_sessions(uid)

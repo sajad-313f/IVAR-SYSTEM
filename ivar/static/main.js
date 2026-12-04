@@ -21,7 +21,7 @@ function drawShell() {
 
 function forcePasswordChange() {
   const root = $('#app'), cur = h('input', {type: 'password', dir: 'ltr', autocomplete: 'current-password'}), nw = h('input', {type: 'password', dir: 'ltr', autocomplete: 'new-password'});
-  const f = h('form', {class: 'card'}, h('div', {class: 'note'}, 'هذه كلمة مرور مؤقتة. اختر كلمة مرور خاصة بك للمتابعة.'), h('label', {}, 'كلمة المرور الحالية (المؤقتة)'), cur, h('label', {}, 'كلمة المرور الجديدة (10 أحرف على الأقل، أحرف وأرقام)'), nw, h('button', {class: 'btn pri block', style: 'margin-top:12px'}, 'حفظ ومتابعة'));
+  const f = h('form', {class: 'card'}, h('div', {class: 'note'}, 'هذه كلمة مرور مؤقتة. اختر كلمة مرور خاصة بك للمتابعة.'), h('label', {}, 'كلمة المرور الحالية (المؤقتة)'), cur, h('label', {}, 'كلمة المرور الجديدة (' + pwRule() + ')'), nw, h('button', {class: 'btn pri block', style: 'margin-top:12px'}, 'حفظ ومتابعة'));
   f.addEventListener('submit', async e => { e.preventDefault(); if (await act(() => POST('/api/account/password', {current_password: cur.value, new_password: nw.value}), 'تم')) { state.user = (await GET('/api/me')).user; route(); } });
   clear(root).append(authShell('تغيير كلمة المرور', f));
 }
@@ -58,9 +58,9 @@ async function boot() {
   try {
     const st = await GET('/api/status'); state.build = st.build;
     if (st.needs_setup && !/^#\/(setup|menu|book|t)\b/.test(location.hash)) { location.hash = '#/setup'; }
-    // always refresh from the server: right after a login the lounge name / slug must replace the defaults
-    try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main'; } catch (e) { /* not signed in */ }
   } catch (e) { toast(e.message, 'err'); }
+  // always refresh from the server: right after a login the lounge name / slug / password rule must replace the defaults
+  try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main'; state.pwMin = me.password_min || 10; } catch (e) { /* not signed in */ }
   route();
 }
 
