@@ -151,3 +151,14 @@ Added in this version, all covered by `tests/test_venue.py` and verified with re
 - **Plans**: device limits per plan (Mini 10, Start 20, Business 35, Pro 60, Custom) set only by the platform admin.
 
 Not implemented (needs external services or hardware): automatic WhatsApp/SMS sending, online payment gateways, remote PC lock/unlock agents, VPN/remote access, true offline POS. See the issue list before promising these to customers.
+
+## Tables, price plans and invoices (v3)
+
+Covered by `tests/test_venue.py` (46 tests in total) and checked with real browser clicks in Chromium (iPhone-sized and desktop). **Not yet tested on a real iPhone or a real printer.**
+
+- **Tables board** (`#/lounge`): every table is a card — empty (green) or busy (red) with its **invoice number, cashier and running amount**; counters for total / busy / empty; filters by status and type; quick open by number; the lounge name at the top (editable: *✏️ الاسم*, stored as the tenant name, so it can be changed per customer when reselling).
+- **Bulk setup**: `POST /api/devices/bulk` (wizard: *⚡ إنشاء طاولات*) creates e.g. 5 VIP + 25 PS5 + 25 PC with their price plans in one step. Existing names are skipped (safe to run twice), the plan's device limit is enforced, and the operation is all-or-nothing. There are **no built-in prices**: the owner types them.
+- **Price plans** (`#/plans`, `/api/price-plans`): per device type, fixed blocks (e.g. *30 min = X*, *1 hour = Y*) and *open time* billed by the clock at an hourly price. A fixed block is paid in full even if the guest leaves early; time beyond it continues at the block's own per-minute rate. The terms are copied onto the session, so later price edits never change an old session. A fixed-block session cannot be transferred to another table.
+- **Table screen** (`#/table/<id>`): start a game with a plan, add anything from the product categories (drinks, desserts, hookah...), +/- quantities, discount, customer, loyalty points, send to kitchen/bar, preview the bill, **settle** (ends the game, opens the register if needed, takes payment, shows the receipt) or cancel. One open invoice per table: a game started on a table with open orders joins the same invoice.
+- **Register (الصندوق)**: a payment needs an open cashier shift. If it is closed, the payment screen now offers to open it on the spot (opening cash amount), instead of an error.
+- **Receipt**: invoice number, date, table, cashier, customer, every line, discount, points, total and payment methods. **Printing uses the browser's print dialog** (`window.print`, 72 mm layout). The system does not talk to a thermal/LAN printer directly: the device must have a printer available to its browser/OS (AirPrint on iOS, or a print service for the receipt printer). Not verified on real hardware.

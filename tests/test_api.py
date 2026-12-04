@@ -221,7 +221,10 @@ def test_session_lifecycle_pricing_pause_extend_transfer(env):
     ok(o.patch(f'/api/devices/{d2}', {'status': 'available'}))
     s2 = ok(o.post('/api/sessions', {'device_id': d2}))
     assert o.patch(f'/api/devices/{d2}', {'status': 'broken'}).status_code == 400
-    t = ok(o.post(f'/api/sessions/{s2["id"]}/transfer', {'device_id': d1}))
+    # d1 still carries the unpaid invoice of the first guest, so a player cannot be moved onto it
+    assert o.post(f'/api/sessions/{s2["id"]}/transfer', {'device_id': d1}).status_code == 400
+    d3 = ok(o.post('/api/devices', {'name': 'PC-2', 'kind': 'pc', 'hourly_rate': 3000}))['id']
+    t = ok(o.post(f'/api/sessions/{s2["id"]}/transfer', {'device_id': d3}))
     ok(o.post(f'/api/sessions/{t["id"]}/stop'))
 
 
@@ -259,13 +262,14 @@ def test_session_order_flow_and_cannot_pay_with_live_session(env):
     e = S['emp']
     s = ok(e.post('/api/sessions', {'device_id': S['d1']}))
     oid = s['order_id']
+    assert oid == S['sess_order']              # the table keeps ONE open invoice: the new game joins the unpaid one (3500)
     ok(e.post(f'/api/orders/{oid}/items', {'product_id': S['mojito']}))
     assert e.post(f'/api/orders/{oid}/pay', {'payments': [{'method': 'cash', 'amount': 4000}]}).status_code == 400
     ok(e.post(f'/api/sessions/{s["id"]}/stop'))
     ok(e.post(f'/api/orders/{oid}/pay', {'payments': [{'method': 'cash', 'amount': ok(e.get(f"/api/orders/{oid}"))["order"]["total"]}]}))
-    # the earlier session order (3500) was never paid; it remains open for the cashier
+    assert ok(e.get(f'/api/orders/{oid}'))['order']['status'] == 'completed'
     open_ids = [x['id'] for x in ok(e.get('/api/orders?status=open'))['orders']]
-    assert S['sess_order'] in open_ids
+    assert oid not in open_ids
 
 
 def test_discount_limits_cancellation_approval_and_returns(env):

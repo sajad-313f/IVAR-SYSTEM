@@ -81,6 +81,8 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     c.execute("INSERT INTO tenants(name,slug,status,plan,created_at) VALUES('old','main','active','start','x')")
     c.execute("INSERT INTO devices(tenant_id,name,kind,hourly_rate) VALUES(1,'OLD-PS',?,5000)", ('ps5',))
     c.execute("INSERT INTO customers(tenant_id,name,created_at) VALUES(1,'قديم','x')")
+    c.execute("INSERT INTO orders(tenant_id,number,status,source,created_at) VALUES(1,'S-OLD','open','session','x')")
+    c.execute("INSERT INTO game_sessions(tenant_id,device_id,order_id,started_at,rate,status) VALUES(1,1,1,'x',5000,'ended')")
     c.commit()
     c.close()
     migrate(p)
@@ -89,7 +91,8 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     assert c.execute("SELECT name,kind,hourly_rate FROM devices").fetchall() == [('OLD-PS', 'ps5', 5000)]
     c.execute("INSERT INTO devices(tenant_id,name,kind) VALUES(1,'Table',?)", ('billiard',))     # new kind now allowed
     assert c.execute("SELECT birthday,marketing_opt_out FROM customers").fetchall() == [(None, 0)]
-    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features'}
+    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables'}
+    assert c.execute("SELECT device_id FROM orders WHERE number='S-OLD'").fetchall() == [(1,)]   # old session invoices are tied to their table
     assert c.execute('PRAGMA foreign_key_check').fetchall() == []
     c.close()
 
@@ -432,3 +435,169 @@ def test_platform_plans_set_device_limits_and_only_platform_admin_can_change_the
     assert pa.patch(f'/api/platform/tenants/{t1}', {'plan': 'gold'}).status_code == 400
     assert pa.patch('/api/platform/tenants/99999', {'plan': 'pro'}).status_code == 404
     assert V['o'].patch(f'/api/platform/tenants/{t1}', {'plan': 'custom', 'max_devices': 0}).status_code == 403     # a lounge owner cannot lift their own limit
+
+
+# ---------------------------------------------------------------- tables: bulk creation, price plans, one invoice per table
+def _plan(o, kind, name, minutes, price):
+    return ok(o.post('/api/price-plans', {'kind': kind, 'name': name, 'minutes': minutes, 'price': price}))['id']
+
+
+def test_bulk_tables_55_with_plans_is_idempotent_validated_and_respects_the_plan_limit(env):
+    o, e = V['o'], V['e']
+    before = len(ok(o.get('/api/devices'))['devices'])
+    groups = [
+        {'kind': 'vip', 'prefix': 'غرفة VIP', 'count': 5, 'hourly_rate': 10000, 'plans': [{'name': 'ساعة', 'minutes': 60, 'price': 10000}, {'name': 'وقت مفتوح', 'price': 10000}]},
+        {'kind': 'ps5', 'prefix': 'PS5', 'count': 25, 'hourly_rate': 5000, 'plans': [{'name': 'نص ساعة', 'minutes': 30, 'price': 3000}, {'name': 'ساعة', 'minutes': 60, 'price': 5000}, {'name': 'وقت مفتوح', 'price': 5000}]},
+        {'kind': 'pc', 'prefix': 'PC', 'count': 25, 'hourly_rate': 2000, 'plans': [{'name': 'نص ساعة', 'minutes': 30, 'price': 1250}, {'name': 'ساعة', 'minutes': 60, 'price': 2000}, {'name': 'وقت مفتوح', 'price': 2000}]},
+    ]
+    assert e.post('/api/devices/bulk', {'groups': groups}).status_code == 403                  # employees cannot create tables
+    r = ok(o.post('/api/devices/bulk', {'groups': groups}))
+    assert r['created'] == 55 and r['skipped'] == [] and r['plans_created'] == 8
+    devs = ok(o.get('/api/devices'))['devices']
+    assert len(devs) == before + 55
+    kinds = [d['kind'] for d in devs if d['name'].startswith(('غرفة VIP ', 'PS5 ', 'PC '))]
+    assert kinds.count('vip') == 5 and kinds.count('ps5') == 25 and kinds.count('pc') == 25
+    again = ok(o.post('/api/devices/bulk', {'groups': groups}))                                 # running it twice never duplicates
+    assert again['created'] == 0 and len(again['skipped']) == 55 and again['plans_created'] == 0
+    assert len(ok(o.get('/api/devices'))['devices']) == before + 55
+    # validation
+    bad = lambda g: o.post('/api/devices/bulk', {'groups': g}).status_code
+    assert bad([]) == 400 and bad('x') == 400 and bad([{'kind': 'nope', 'prefix': 'a', 'count': 1}]) == 400
+    assert bad([{'kind': 'pc', 'prefix': '', 'count': 1}]) == 400 and bad([{'kind': 'pc', 'prefix': 'a', 'count': 0}]) == 400
+    assert bad([{'kind': 'pc', 'prefix': 'a', 'count': 101}]) == 400 and bad([{'kind': 'pc', 'prefix': 'a', 'count': 1, 'hourly_rate': -5}]) == 400
+    assert bad([{'kind': 'pc', 'prefix': 'a', 'count': 1, 'plans': [{'name': '', 'price': 1}]}]) == 400
+    # a plan limit (set by the platform, here directly in the database) stops the whole batch, nothing half-created
+    conn = db(env)
+    conn.execute('UPDATE tenants SET max_devices=? WHERE id=1', (before + 55 + 2,))
+    conn.commit()
+    n = len(ok(o.get('/api/devices'))['devices'])
+    assert o.post('/api/devices/bulk', {'groups': [{'kind': 'pc', 'prefix': 'LIMIT', 'count': 3}]}).status_code == 403
+    assert len(ok(o.get('/api/devices'))['devices']) == n
+    ok(o.post('/api/devices/bulk', {'groups': [{'kind': 'pc', 'prefix': 'LIMIT', 'count': 2}]}))
+    conn.execute('UPDATE tenants SET max_devices=0 WHERE id=1')
+    conn.commit()
+    conn.close()
+    V['ps5_1'] = [d['id'] for d in ok(o.get('/api/devices'))['devices'] if d['name'] == 'PS5 1'][0]
+    V['ps5_2'] = [d['id'] for d in ok(o.get('/api/devices'))['devices'] if d['name'] == 'PS5 2'][0]
+
+
+def _age(env, sid, minutes):
+    from ivar.core import iso, now_dt
+    conn = db(env)
+    conn.execute('UPDATE game_sessions SET started_at=? WHERE id=?', (iso(now_dt() - timedelta(minutes=minutes)), sid))
+    conn.commit()
+    conn.close()
+
+
+def test_price_plans_fixed_block_overtime_open_time_and_permissions(env):
+    o, e = V['o'], V['e']
+    plans = ok(e.get('/api/price-plans?kind=ps5'))['plans']                                      # staff can read plans to start sessions
+    names = {p['name']: p for p in plans}
+    assert set(names) == {'نص ساعة', 'ساعة', 'وقت مفتوح'} and names['وقت مفتوح']['minutes'] is None
+    assert [p['minutes'] for p in plans] == [30, 60, None]                                        # fixed blocks first, open time last
+    assert e.post('/api/price-plans', {'kind': 'ps5', 'name': 'x', 'minutes': 10, 'price': 1}).status_code == 403
+    assert o.post('/api/price-plans', {'kind': 'ps5', 'name': 'نص ساعة', 'minutes': 30, 'price': 1}).status_code == 400   # duplicate name for the type
+    assert o.post('/api/price-plans', {'kind': 'ps5', 'name': 'سالب', 'minutes': 30, 'price': -1}).status_code == 400
+    assert o.post('/api/price-plans', {'kind': 'ps5', 'name': 'طويل', 'minutes': 5000, 'price': 1}).status_code == 400
+    assert o.post('/api/price-plans', {'kind': 'xbox', 'name': 'x', 'price': 1}).status_code == 400
+    # fixed 30-minute block at 3000: leaving after 10 minutes still pays the block
+    s = ok(e.post('/api/sessions', {'device_id': V['ps5_1'], 'plan_id': names['نص ساعة']['id']}))
+    sv = [d for d in ok(e.get('/api/devices'))['devices'] if d['id'] == V['ps5_1']][0]
+    assert sv['session']['planned_minutes'] == 30 and sv['session']['plan_name'] == 'نص ساعة' and sv['session']['price_now'] == 3000
+    assert sv['order']['amount'] == 3000                                                         # the floor card shows the running amount
+    assert e.post(f"/api/sessions/{s['id']}/transfer", {'device_id': V['ps5_2']}).status_code == 400   # fixed blocks stay on their table
+    _age(env, s['id'], 10)
+    r = ok(e.post(f"/api/sessions/{s['id']}/stop"))
+    assert r['price'] == 3000
+    items = ok(e.get(f"/api/orders/{r['order_id']}"))['order']['items']
+    assert items[-1]['name'].startswith('نص ساعة — جلسة لعب') and items[-1]['price'] == 3000
+    # overtime: 40 minutes on a 30-minute block -> 3000 + 10 min at the block's own rate (6000/h) = 1000
+    ok(o.post(f"/api/orders/{r['order_id']}/cancel", {'reason': 'اختبار'}))
+    s2 = ok(e.post('/api/sessions', {'device_id': V['ps5_1'], 'plan_id': names['نص ساعة']['id']}))
+    _age(env, s2['id'], 40)
+    assert ok(e.post(f"/api/sessions/{s2['id']}/stop"))['price'] == 4000
+    # editing the price later never changes a session that was already sold
+    ok(o.patch(f"/api/price-plans/{names['نص ساعة']['id']}", {'price': 3500}))
+    assert ok(o.get(f"/api/orders/{ok(e.get('/api/sessions'))['sessions'][0]['order_id']}"))['order']['items'][-1]['price'] == 4000
+    # open time ("وقت مفتوح تصاعدي"): billed by the clock at the plan's hourly price, 70 min * 5000/h = 5833 -> 6000 (250 step)
+    ok(o.post(f"/api/orders/{ok(e.get('/api/sessions'))['sessions'][0]['order_id']}/cancel", {'reason': 'اختبار'}))
+    s3 = ok(e.post('/api/sessions', {'device_id': V['ps5_2'], 'plan_id': names['وقت مفتوح']['id']}))
+    assert [d for d in ok(e.get('/api/devices'))['devices'] if d['id'] == V['ps5_2']][0]['session']['planned_minutes'] is None
+    _age(env, s3['id'], 70)
+    r3 = ok(e.post(f"/api/sessions/{s3['id']}/stop"))
+    assert r3['price'] == 6000
+    ok(o.post(f"/api/orders/{r3['order_id']}/cancel", {'reason': 'اختبار'}))                    # free the table for the next test
+    # a plan of another type cannot be used, and plans can be edited/removed by those with configure permission
+    assert e.post('/api/sessions', {'device_id': V['pc'], 'plan_id': names['ساعة']['id']}).status_code == 400
+    assert e.patch(f"/api/price-plans/{names['ساعة']['id']}", {'price': 1}).status_code == 403
+    ok(o.patch(f"/api/price-plans/{names['ساعة']['id']}", {'name': 'ساعة كاملة', 'price': 5500}))
+    assert {p['name']: p['price'] for p in ok(o.get('/api/price-plans?kind=ps5'))['plans']}['ساعة كاملة'] == 5500
+    ok(o.delete(f"/api/price-plans/{names['ساعة']['id']}"))
+    assert 'ساعة كاملة' not in [p['name'] for p in ok(o.get('/api/price-plans?kind=ps5'))['plans']]
+    assert o.delete('/api/price-plans/99999').status_code == 404
+
+
+def test_table_invoice_one_open_order_per_table_from_first_drink_to_payment(env):
+    o, e = V['o'], V['e']
+    t = V['ps5_2']
+    try:
+        ok(e.post('/api/register/open', {'opening_amount': 0}))
+    except AssertionError:
+        pass
+    # nobody sits at the table yet: it is empty and has no invoice
+    row = lambda: [d for d in ok(e.get('/api/devices'))['devices'] if d['id'] == t][0]
+    assert row()['state'] == 'available' and row()['order'] is None
+    a = ok(e.post(f'/api/devices/{t}/order', {}))
+    assert a['created'] is True and ok(e.post(f'/api/devices/{t}/order', {})) == {'id': a['id'], 'created': False}
+    ok(e.post(f"/api/orders/{a['id']}/items", {'product_id': V['shake'], 'qty': 2}))             # 8000
+    assert row()['state'] == 'available'                                                          # drinks only: the table has no game yet
+    assert row()['order']['amount'] == 8000 and row()['order']['items_count'] == 1 and row()['order']['cashier']
+    ok(e.post(f"/api/orders/{a['id']}/send"))
+    assert [k for k in ok(o.get('/api/kitchen'))['orders'] if k['order_id'] == a['id']][0]['device_name'] == 'PS5 2'   # the kitchen sees the table name
+    # a game started now joins the same invoice and the running clock is part of the amount
+    s = ok(e.post('/api/sessions', {'device_id': t, 'plan_id': [p for p in ok(o.get('/api/price-plans?kind=ps5'))['plans'] if p['minutes'] is None][0]['id']}))
+    assert s['order_id'] == a['id'] and row()['state'] == 'occupied'
+    _age(env, s['id'], 30)
+    assert row()['order']['amount'] == 8000 + 2500
+    full = ok(e.get(f'/api/devices/{t}/table'))
+    assert full['device']['id'] == t and full['session']['id'] == s['id'] and full['order']['id'] == a['id'] and full['order']['live_amount'] == 2500
+    assert full['order']['amount'] == 10500 and any(p['kind'] == 'ps5' for p in full['plans'])
+    # cannot be paid while the game runs; stop it, then settle
+    assert e.post(f"/api/orders/{a['id']}/pay", {'payments': [{'method': 'cash', 'amount': 1}]}).status_code == 400
+    ok(e.post(f"/api/sessions/{s['id']}/stop"))
+    assert row()['order']['amount'] == 10500 and row()['state'] == 'available'                   # game over, invoice still open and still on the card
+    ok(e.post(f"/api/orders/{a['id']}/pay", {'payments': [{'method': 'cash', 'amount': 10500}]}))
+    assert row()['order'] is None                                                                 # settled: the table is free again
+    nxt = ok(e.post(f'/api/devices/{t}/order', {}))
+    assert nxt['created'] is True and nxt['id'] != a['id']
+    ok(o.post(f"/api/orders/{nxt['id']}/cancel", {'reason': 'اختبار'}))
+    assert row()['order'] is None
+    # broken tables cannot start an invoice; unknown tables 404
+    ok(o.patch(f'/api/devices/{t}', {'status': 'broken'}))
+    assert e.post(f'/api/devices/{t}/order', {}).status_code == 400
+    ok(o.patch(f'/api/devices/{t}', {'status': 'available'}))
+    assert e.post('/api/devices/99999/order', {}).status_code == 404 and e.get('/api/devices/99999/table').status_code == 404
+    assert Client(env).get(f'/api/devices/{t}/table').status_code == 401
+
+
+def test_same_product_merges_into_one_line_and_quantity_can_be_changed(env):
+    e, o = V['e'], V['o']
+    oid = ok(e.post('/api/orders', {}))['id']
+    for _ in range(3):
+        ok(e.post(f'/api/orders/{oid}/items', {'product_id': V['shake'], 'qty': 1}))
+    ok(e.post(f'/api/orders/{oid}/items', {'product_id': V['shake'], 'qty': 1, 'note': 'بدون سكر'}))   # a different note stays its own line
+    items = ok(e.get(f'/api/orders/{oid}'))['order']['items']
+    assert [(i['qty'], i['note'] or '') for i in items] == [(3, ''), (1, 'بدون سكر')] and ok(e.get(f'/api/orders/{oid}'))['order']['subtotal'] == 16000
+    iid = items[0]['id']
+    ok(e.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 5}))
+    assert ok(e.get(f'/api/orders/{oid}'))['order']['subtotal'] == 24000
+    assert e.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 0}).status_code == 400 and e.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 9999}).status_code == 400
+    assert e.patch(f'/api/orders/{oid}/items/99999', {'qty': 1}).status_code == 404
+    # once sent to the kitchen, a new tap makes a new line (the sent one must not change) and lowering the sent line needs approval
+    ok(e.post(f'/api/orders/{oid}/send'))
+    ok(e.post(f'/api/orders/{oid}/items', {'product_id': V['shake'], 'qty': 1}))
+    items = ok(e.get(f'/api/orders/{oid}'))['order']['items']
+    assert len(items) == 3 and items[0]['qty'] == 5
+    assert e.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}).status_code == 403
+    ok(o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}))
+    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار'}))

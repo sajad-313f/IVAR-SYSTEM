@@ -51,84 +51,6 @@ page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view
   clear(root).append(...out);
 }});
 
-/* ---------------- lounge ---------------- */
-const STATE_L = {available: ['متاح', 'ok'], occupied: ['مشغول', 'acc'], paused: ['متوقف مؤقتاً', 'warn'], reserved: ['محجوز', 'warn'], broken: ['معطّل', 'bad']};
-page('lounge', {title: 'الصالة', icon: '🎮', perm: ['sessions', 'view'], async render(root) {
-  let devices = [], fetchedAt = Date.now();
-  const grid = h('div', {class: 'grid'});
-  const sumEl = h('div', {class: 'row sb'});
-  async function load() {
-    try { devices = (await GET('/api/devices')).devices; fetchedAt = Date.now(); draw(); } catch (e) { fail(e); }
-  }
-  function draw() {
-    clear(grid);
-    clear(sumEl).append(h('h1', {}, 'خريطة الصالة'), can('devices', 'create') ? btn('+ جهاز', addDevice, 'sm pri') : null);
-    if (!devices.length) grid.append(h('div', {class: 'muted'}, 'لا توجد أجهزة بعد.'));
-    devices.forEach(d => {
-      const [lab, k] = STATE_L[d.state];
-      const s = d.session, nb = d.next_booking;
-      const card = h('div', {class: 'dev ' + d.state, onclick: () => openDevice(d)}, h('div', {class: 'row sb'}, h('div', {class: 'dvn'}, h('span', {class: 'dk'}, kindIcon(d.kind)), h('b', {}, d.name)), badge(lab, k)),
-        s ? h('div', {}, h('div', {class: 'timer', 'data-t': d.id}, dur(s.seconds)), h('small', {}, (s.customer_name || 'بدون عميل') + (s.game_name ? ' • ' + s.game_name : '')),
-          s.remaining_seconds != null ? h('small', {'data-r': d.id, style: 'display:block'}, 'المتبقي ' + dur(s.remaining_seconds)) : null)
-          : h('small', {}, kindLabel(d.kind) + ' • ' + money(d.hourly_rate) + ' / ساعة' + (d.reservation ? ' • حجز: ' + (d.reservation.customer_name || '') : '')),
-        nb ? h('small', {class: 'nb'}, `📅 حجز ${p4T12(nb.starts_at)}${nb.who ? ' — ' + nb.who : ''}`) : null);
-      grid.append(card);
-    });
-  }
-  function tick() {
-    const el = (Date.now() - fetchedAt) / 1000;
-    devices.forEach(d => {
-      if (d.session && d.state === 'occupied') {
-        const t = grid.querySelector(`[data-t="${d.id}"]`); if (t) t.textContent = dur(d.session.seconds + el);
-        const r = grid.querySelector(`[data-r="${d.id}"]`); if (r && d.session.remaining_seconds != null) { const left = d.session.remaining_seconds - el; r.textContent = left > 0 ? 'المتبقي ' + dur(left) : 'انتهى الوقت المحدد'; r.style.color = left > 0 ? '' : 'var(--bad)'; }
-      }
-    });
-  }
-  function addDevice() {
-    openForm('إضافة جهاز', [{name: 'name', label: 'الاسم', required: true}, {name: 'kind', label: 'النوع', type: 'select', options: DEVICE_KINDS},
-      {name: 'hourly_rate', label: 'سعر الساعة (د.ع)', type: 'number', required: true}], async v => { await POST('/api/devices', v); toast('تمت الإضافة', 'ok'); load(); });
-  }
-  async function openDevice(d) {
-    const body = h('div', {});
-    const m = modal(d.name, body, {onclose: load});
-    const s = d.session;
-    if (!s) {
-      if (d.state === 'broken') { body.append(h('p', {}, 'الجهاز معطّل أو في الصيانة.'), can('devices', 'edit') ? btn('إعادته للخدمة', () => act(async () => { await PATCH('/api/devices/' + d.id, {status: 'available'}); m.close(); load(); }), 'ok block') : null); return; }
-      const [custs, games] = await Promise.all([GET('/api/customers'), GET('/api/games')]);
-      const fields = [{name: 'customer_id', label: 'العميل', type: 'select', options: [['', 'بدون عميل'], ...custs.customers.map(c => [c.id, c.name + (c.phone ? ' - ' + c.phone : '')])]},
-        {name: 'game_id', label: 'اللعبة (اختيار يدوي)', type: 'select', options: [['', 'غير محددة'], ...games.games.filter(g => g.platform === d.kind).map(g => [g.id, g.name])]},
-        {name: 'planned_minutes', label: 'المدة المخططة بالدقائق (اختياري)', type: 'number'}, {name: 'controller', label: 'الذراع'}, {name: 'accessories', label: 'ملحقات'}];
-      const form = h('form', {}); fields.forEach(f => form.append(field(f)));
-      form.append(h('button', {class: 'btn ok block', style: 'margin-top:12px'}, 'بدء الجلسة'));
-      form.addEventListener('submit', async e => { e.preventDefault(); const v = readForm(form, fields); v.device_id = d.id; if (await act(() => POST('/api/sessions', v), 'بدأت الجلسة')) { m.close(); load(); } });
-      body.append(form);
-      if (can('sessions', 'create')) body.append(h('hr'), btn('حجز الجهاز', () => act(async () => { await POST('/api/reservations', {device_id: d.id}); m.close(); load(); }), 'block'),
-        d.reservation ? btn('إلغاء الحجز', () => act(async () => { await DEL('/api/reservations/' + d.reservation.id); m.close(); load(); }), 'block') : null);
-      if (can('devices', 'edit')) body.append(btn('تعطيل الجهاز (صيانة)', () => act(async () => { await PATCH('/api/devices/' + d.id, {status: 'maintenance'}); m.close(); load(); }), 'block'));
-      return;
-    }
-    const price = h('b', {}, money(s.price_now)), timer = h('b', {class: 'num', style: 'font-size:26px'}, dur(s.seconds));
-    body.append(h('div', {class: 'row sb'}, timer, price), h('p', {class: 'muted'}, (s.customer_name || 'بدون عميل') + ' • ' + (s.game_name || 'لعبة غير محددة') + ' • ' + money(s.rate) + '/ساعة'),
-      h('div', {class: 'row'},
-        s.status === 'active' ? btn('إيقاف مؤقت', () => act(async () => { await POST(`/api/sessions/${s.id}/pause`); m.close(); load(); }), 'sp') : btn('استئناف', () => act(async () => { await POST(`/api/sessions/${s.id}/resume`); m.close(); load(); }), 'sp ok'),
-        btn('تمديد', () => openForm('تمديد الجلسة', [{name: 'minutes', label: 'دقائق', type: 'number', required: true, value: 30}], async v => { await POST(`/api/sessions/${s.id}/extend`, v); load(); }), 'sp')),
-      h('div', {class: 'row', style: 'margin-top:8px'},
-        btn('نقل لجهاز آخر', () => {
-          const free = devices.filter(x => x.state === 'available');
-          openForm('نقل الجلسة', [{name: 'device_id', label: 'الجهاز', type: 'select', options: free.map(x => [x.id, x.name + ' - ' + money(x.hourly_rate)]), required: true}],
-            async v => { await POST(`/api/sessions/${s.id}/transfer`, v); m.close(); load(); });
-        }, 'sp'),
-        btn('طلب مأكولات/مشروبات', () => { m.close(); location.hash = '#/order/' + s.order_id; }, 'sp')),
-      btn('إنهاء الجلسة وحساب السعر', () => confirmBox('إنهاء الجلسة الآن؟', async () => { const r = await act(() => POST(`/api/sessions/${s.id}/stop`)); if (r) { toast(`المدة ${Math.floor(r.seconds / 60)} د — ${money(r.price)}`, 'ok'); m.close(); location.hash = '#/order/' + r.order_id; } }, 'إنهاء'), 'bad block'));
-    const t0 = Date.now();
-    const iv = setInterval(() => { if (!document.body.contains(body)) return clearInterval(iv); const e = (Date.now() - t0) / 1000; if (s.status === 'active') { timer.textContent = dur(s.seconds + e); } }, 1000);
-  }
-  clear(root).append(sumEl, grid);
-  await load();
-  if (can('devices', 'create')) root.append(h('div', {class: 'row', style: 'margin-top:12px'}, btn('+ لعبة', () => openForm('إضافة لعبة', [{name: 'name', label: 'الاسم', required: true}, {name: 'platform', label: 'المنصة', type: 'select', options: [['pc', 'كمبيوتر'], ['ps5', 'PS5']]}], async v => { await POST('/api/games', v); toast('تمت الإضافة', 'ok'); }), 'sm')));
-  live(tick, 1000); live(load, 20000);
-}});
-
 /* ---------------- POS ---------------- */
 page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async render(root) {
   let tab = 'open', reg = null;
@@ -185,7 +107,7 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
             async v => { await POST(`/api/orders/${id}/redeem`, {points: v.points}); toast(v.points ? 'تم تطبيق الخصم' : 'أُلغي استبدال النقاط', 'ok'); load(); }, 'تطبيق');
         }, 'sp') : null,
         btn('عميل', async () => { const c = (await GET('/api/customers')).customers; openForm('ربط عميل', [{name: 'customer_id', label: 'العميل', type: 'select', options: c.map(x => [x.id, x.name])}], async v => { await POST(`/api/orders/${id}/customer`, v); load(); }); }, 'sp'));
-      if (o.remaining > 0) view.append(acts, btn('💵 دفع', () => payDialog(), 'ok block'), btn('إلغاء الطلب', () => openForm('إلغاء الطلب', [{name: 'reason', label: 'السبب', required: true}], async v => { const r = await POST(`/api/orders/${id}/cancel`, v); toast(r.status === 'cancelled' ? 'أُلغي الطلب' : 'أُرسل طلب الإلغاء للاعتماد', 'ok'); load(); }), 'bad block'));
+      if (o.remaining > 0) view.append(acts, btn('💵 دفع', () => p5Pay(o, () => load()), 'ok block'), btn('إلغاء الطلب', () => openForm('إلغاء الطلب', [{name: 'reason', label: 'السبب', required: true}], async v => { const r = await POST(`/api/orders/${id}/cancel`, v); toast(r.status === 'cancelled' ? 'أُلغي الطلب' : 'أُرسل طلب الإلغاء للاعتماد', 'ok'); load(); }), 'bad block'));
       else view.append(acts);
     }
     if (o.status === 'pending_review') view.append(h('div', {class: 'row'}, btn('قبول الطلب', () => act(async () => { await POST(`/api/orders/${id}/accept`, {accept: true}); load(); }), 'ok sp'), btn('رفض', () => act(async () => { await POST(`/api/orders/${id}/accept`, {accept: false}); load(); }), 'bad sp')));
@@ -208,30 +130,12 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
     products.filter(p => (!cat || String(p.category_id) === cat) && (!q || p.name.includes(q))).forEach(p =>
       box.append(h('button', {class: 'btn', style: 'flex-direction:column;min-height:64px', onclick: () => act(async () => { await POST(`/api/orders/${id}/items`, {product_id: p.id, qty: 1}); load(); })}, h('b', {}, p.name), h('small', {class: 'muted'}, money(p.price)))));
   }
-  function payDialog() {
-    const rows = h('div', {}); const lines = [];
-    function addLine(amount) {
-      const sel = h('select', {}, Object.entries(METHODS).map(([k, v]) => h('option', {value: k}, v))), amt = h('input', {type: 'number', value: amount, dir: 'ltr', inputmode: 'numeric'});
-      const row = h('div', {class: 'row', style: 'margin-bottom:6px'}, h('div', {style: 'flex:1'}, sel), h('div', {style: 'flex:1'}, amt)); lines.push({sel, amt}); rows.append(row);
-    }
-    addLine(o.remaining);
-    const m = modal('الدفع — المتبقي ' + money(o.remaining), h('div', {}, rows, btn('+ تقسيم الدفع', () => addLine(0), 'sm'),
-      btn('تأكيد الدفع', async () => { const r = await act(() => POST(`/api/orders/${id}/pay`, {payments: lines.filter(l => Number(l.amt.value) > 0).map(l => ({method: l.sel.value, amount: Number(l.amt.value)}))})); if (r) { m.close(); toast(r.completed ? 'اكتمل الدفع' : 'متبقي ' + money(r.remaining), 'ok'); load(); } }, 'ok block')));
-  }
   clear(root).append(view, picker);
   try {
     if (can('products', 'view')) { const [p, c] = await Promise.all([GET('/api/products'), GET('/api/categories')]); products = p.products; cats = c.categories; }
     await load();
   } catch (e) { fail(e); }
 }});
-
-function printReceipt(o) {
-  const w = h('div', {class: 'receipt'}, h('div', {style: 'text-align:center;font-weight:bold'}, state.business), h('div', {style: 'text-align:center'}, o.number + ' — ' + fdt(o.completed_at)), h('hr'),
-    ...o.items.map(i => h('div', {style: 'display:flex;justify-content:space-between'}, h('span', {}, `${num(i.qty, 2)} × ${i.name}`), h('span', {}, num(i.qty * i.price, 0)))), h('hr'),
-    o.discount ? h('div', {style: 'display:flex;justify-content:space-between'}, h('span', {}, 'الخصم'), h('span', {}, '-' + num(o.discount, 0))) : null,
-    h('div', {style: 'display:flex;justify-content:space-between;font-weight:bold'}, h('span', {}, 'الإجمالي'), h('span', {}, money(o.total))), h('div', {style: 'text-align:center;margin-top:8px'}, 'شكراً لزيارتكم'));
-  const m = modal('الفاتورة', h('div', {}, w, btn('طباعة', () => { document.body.classList.add('printing'); const r = h('div', {id: 'printarea'}, w.cloneNode(true)); document.body.append(r); window.print(); setTimeout(() => r.remove(), 500); }, 'pri block')));
-}
 
 /* ---------------- products ---------------- */
 page('products', {title: 'المنتجات', icon: '🍹', perm: ['products', 'view'], async render(root) {
@@ -289,3 +193,4 @@ page('customers', {title: 'العملاء', icon: '👥', perm: ['customers', 'v
   clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'العملاء'), can('customers', 'create') ? btn('+ عميل', () => openForm('عميل جديد', custFields(null), async v => { await POST('/api/customers', v); load(); }), 'sm pri') : null), q, h('div', {style: 'height:10px'}), list);
   await load();
 }});
+

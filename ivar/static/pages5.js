@@ -1,0 +1,457 @@
+'use strict';
+/* Tables: the board, the table screen (orders + game + payment + receipt), price plans, bulk table setup.
+   Receipts are printed by the browser (window.print). The system does not talk to a thermal printer directly. */
+
+const P5_ST = {free: ['فارغة', 'ok'], busy: ['مشغولة', 'bad'], paused: ['متوقفة مؤقتاً', 'warn'], reserved: ['محجوزة', 'warn'], broken: ['معطّلة', 'bad']};
+const P5_CLS = {free: 'available', busy: 'occupied', paused: 'paused', reserved: 'reserved', broken: 'broken'};
+function p5Status(d) {
+  if (d.state === 'broken') return 'broken';
+  if (d.state === 'paused') return 'paused';
+  if (d.state === 'occupied' || d.order) return 'busy';
+  return d.state === 'reserved' ? 'reserved' : 'free';
+}
+const p5Round = n => Math.max(0, Math.ceil(n / 250) * 250);
+const p5PlanTime = p => p.minutes ? (p.minutes % 60 === 0 ? p.minutes / 60 + ' ساعة' : p.minutes + ' دقيقة') : 'وقت مفتوح';
+const p5PlanPrice = p => money(p.price) + (p.minutes ? '' : ' / ساعة');
+const p5Hint = (d, plans) => { const op = plans.find(p => p.kind === d.kind && !p.minutes); return money(op ? op.price : d.hourly_rate) + ' / ساعة'; };
+
+/* a yes/no question that resolves to true/false */
+const p5Confirm = (msg, label = 'تأكيد', bad = false) => new Promise(resolve => {
+  let done = false; const fin = v => { if (!done) { done = true; resolve(v); } };
+  const m = modal('تأكيد', h('div', {}, h('p', {}, msg), h('div', {class: 'row'},
+    h('button', {class: 'btn ' + (bad ? 'bad' : 'pri') + ' sp', type: 'button', onclick: () => { fin(true); m.close(); }}, label),
+    h('button', {class: 'btn sp', type: 'button', onclick: () => m.close()}, 'تراجع'))), {onclose: () => fin(false)});
+});
+
+/* ---------------- the cash register (shift) must be open before taking money ---------------- */
+async function p5Register() {
+  if ((await GET('/api/register')).register) return true;
+  return new Promise(resolve => {
+    let done = false; const fin = v => { if (!done) { done = true; resolve(v); } };
+    const amt = h('input', {type: 'number', value: 0, dir: 'ltr', inputmode: 'numeric', min: 0});
+    const m = modal('افتح الصندوق أولاً', h('div', {},
+      h('p', {}, 'الصندوق هو وردية الكاشير. كل مبلغ تستلمه يُسجَّل عليه، وآخر الدوام تقارن النقد الموجود بالدرج مع المتوقع.'),
+      h('label', {}, 'كم نقداً موجود بالدرج الآن؟ (اتركه 0 إذا كان فارغاً)'), amt,
+      p4Btn('فتح الصندوق والمتابعة', async () => { await POST('/api/register/open', {opening_amount: Number(amt.value || 0)}); toast('فُتح الصندوق', 'ok'); fin(true); m.close(); }, 'ok block')), {onclose: () => fin(false)});
+  });
+}
+
+/* ---------------- payment ---------------- */
+async function p5Pay(o, done) {
+  if (o.remaining > 0 && !(await p5Register())) return;
+  const rows = h('div', {}), lines = [];
+  const addLine = amount => {
+    const sel = h('select', {}, Object.entries(METHODS).map(([k, v]) => h('option', {value: k}, v)));
+    const amt = h('input', {type: 'number', value: amount, dir: 'ltr', inputmode: 'numeric', min: 0});
+    lines.push({sel, amt}); rows.append(h('div', {class: 'row', style: 'margin-bottom:6px'}, h('div', {style: 'flex:1'}, sel), h('div', {style: 'flex:1'}, amt)));
+  };
+  const free = o.remaining <= 0;
+  if (!free) addLine(o.remaining);
+  const m = modal(free ? 'إغلاق الفاتورة' : 'الدفع — المتبقي ' + money(o.remaining), h('div', {},
+    free ? h('p', {}, 'المبلغ مغطّى بالنقاط. لا يوجد شيء لاستلامه.') : [rows, btn('+ تقسيم الدفع (أكثر من طريقة)', () => addLine(0), 'sm')],
+    p4Btn(free ? 'إغلاق الفاتورة' : 'تأكيد الدفع', async () => {
+      const payments = lines.map(l => ({method: l.sel.value, amount: Number(l.amt.value)})).filter(p => p.amount > 0);
+      const r = await POST(`/api/orders/${o.id}/pay`, {payments});
+      m.close(); toast(r.completed ? 'اكتمل الدفع' : 'متبقي ' + money(r.remaining), 'ok'); await done(r);
+    }, 'ok block')));
+}
+
+/* ---------------- receipt (printed from the browser) ---------------- */
+function p5Receipt(o, preview) {
+  const row = (a, b, cls) => h('div', {class: 'rc-row' + (cls ? ' ' + cls : '')}, h('span', {}, a), h('b', {}, b));
+  const when = preview ? new Date().toISOString() : (o.completed_at || o.created_at);
+  return h('div', {class: 'receipt'},
+    h('div', {class: 'rc-h'}, state.business),
+    h('div', {class: 'rc-c'}, preview ? '— فاتورة مبدئية (غير مدفوعة) —' : 'فاتورة'),
+    h('hr'),
+    row('رقم الفاتورة', o.number), row('التاريخ', fdt(when)),
+    o.device_name ? row('الطاولة', o.device_name) : null, o.cashier ? row('الكاشير', o.cashier) : null, o.customer_name ? row('العميل', o.customer_name) : null,
+    h('hr'),
+    ...(o.items || []).map(i => h('div', {class: 'rc-item'}, h('div', {class: 'rc-nm'}, i.name), h('div', {class: 'rc-row'}, h('span', {}, `${num(i.qty, 2)} × ${num(i.price, 0)}`), h('span', {}, num(i.qty * i.price, 0))))),
+    h('hr'),
+    row('المجموع', num(o.subtotal, 0)),
+    o.discount ? row('الخصم' + (o.discount_reason ? ` (${o.discount_reason})` : ''), '- ' + num(o.discount, 0)) : null,
+    o.points_discount ? row(`نقاط الولاء (${o.points_used})`, '- ' + num(o.points_discount, 0)) : null,
+    row('الصافي', money(o.total), 'rc-t'),
+    ...(o.payments || []).map(p => row(METHODS[p.method] || p.method, num(p.amount, 0))),
+    !preview && o.status === 'completed' && o.paid ? row('المدفوع', money(o.paid)) : null,
+    h('hr'), h('div', {class: 'rc-c'}, 'شكراً لزيارتكم'));
+}
+function p5Print(el) {
+  const old = $('#printarea'); if (old) old.remove();
+  const r = h('div', {id: 'printarea'}, el.cloneNode(true));
+  document.body.append(r); document.body.classList.add('printing');
+  const end = () => { document.body.classList.remove('printing'); r.remove(); window.removeEventListener('afterprint', end); };
+  window.addEventListener('afterprint', end);
+  setTimeout(end, 180000);
+  window.print();
+}
+const p5AutoPrint = () => { try { return localStorage.getItem('ivar_autoprint') === '1'; } catch (e) { return false; } };
+function p5ShowReceipt(o, opt = {}) {
+  const rc = p5Receipt(o, !!opt.preview);
+  let auto = p5AutoPrint();
+  const chk = h('input', {type: 'checkbox', checked: auto, style: 'width:22px;min-height:22px', onchange: e => { try { localStorage.setItem('ivar_autoprint', e.target.checked ? '1' : '0'); } catch (x) { /* private mode */ } }});
+  const m = modal(opt.preview ? 'معاينة الفاتورة' : 'الفاتورة', h('div', {}, h('div', {class: 'rc-wrap'}, rc),
+    btn('🖨 طباعة الفاتورة', () => p5Print(rc), 'pri block'),
+    h('label', {class: 'row', style: 'margin:10px 0 0;gap:8px;align-items:center'}, chk, h('span', {class: 'small muted'}, 'طباعة تلقائية بعد كل دفع (على هذا الجهاز فقط)')),
+    h('div', {class: 'small muted', style: 'margin-top:8px'}, 'الطباعة تتم عبر نافذة الطباعة بالمتصفح: اختر الطابعة المتصلة بجهازك.')), {onclose: opt.onclose});
+  if (!opt.preview && auto) setTimeout(() => { try { p5Print(rc); } catch (e) { /* the button stays available */ } }, 350);
+  return m;
+}
+/* old call sites (order page) */
+function printReceipt(o) { p5ShowReceipt(o); }
+
+/* ====================================================================== board of tables */
+page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'view'], async render(root) {
+  let devices = [], plans = [], filter = 'all', fetchedAt = Date.now(), stamp = new Date();
+  const head = h('div'), stats = h('div', {class: 'tb-stats'}), quick = h('form', {class: 'tb-quick'}), tabsBox = h('div'), grid = h('div', {class: 'tb-grid'});
+
+  async function load() {
+    try {
+      devices = (await GET('/api/devices')).devices; fetchedAt = Date.now(); stamp = new Date();
+      draw();
+    } catch (e) { fail(e); }
+  }
+  function renameLounge() {
+    openForm('اسم الصالة', [{name: 'business_name', label: 'الاسم الذي يظهر في الأعلى وعلى الفاتورة', required: true, value: state.business}],
+      async v => { await PUT('/api/settings', {business_name: v.business_name}); state.business = v.business_name; toast('تم تغيير الاسم', 'ok'); PAGES.lounge.render(root); drawShellName(); });
+  }
+  function addDevice() {
+    openForm('إضافة طاولة', [{name: 'name', label: 'الاسم', required: true}, {name: 'kind', label: 'النوع', type: 'select', options: DEVICE_KINDS},
+      {name: 'hourly_rate', label: 'سعر الساعة الافتراضي (د.ع)', type: 'number', required: true, hint: 'أضف باقات هذا النوع من صفحة الأسعار والباقات.'}], async v => { await POST('/api/devices', v); toast('تمت الإضافة', 'ok'); load(); });
+  }
+  function addGame() {
+    openForm('إضافة لعبة', [{name: 'name', label: 'الاسم', required: true}, {name: 'platform', label: 'المنصة', type: 'select', options: [['pc', 'كمبيوتر'], ['ps5', 'PS5']]}], async v => { await POST('/api/games', v); toast('تمت الإضافة', 'ok'); });
+  }
+  function drawShellName() { document.querySelectorAll('.side .brand b').forEach(b => b.textContent = state.business); }
+  function drawHead() {
+    clear(head).append(h('div', {class: 'tb-brand'}, h('img', {src: '/art/logo.svg', width: 46, height: 46, alt: ''}),
+      h('div', {class: 'tb-bn'}, h('b', {}, state.business), h('small', {}, 'إدارة الطاولات')),
+      can('settings', 'configure') ? h('button', {class: 'btn sm', type: 'button', 'aria-label': 'تغيير اسم الصالة', onclick: renameLounge}, '✏️ الاسم') : null),
+      h('div', {class: 'row', style: 'margin:12px 0'},
+        can('devices', 'create') ? btn('⚡ إنشاء طاولات', () => p5Wizard(load), 'sp pri') : null,
+        can('devices', 'configure') ? h('a', {href: '#/plans', class: 'btn sp'}, '💲 الأسعار والباقات') : null,
+        btn('🔄 تحديث', load, 'sp')),
+      can('devices', 'create') ? h('div', {class: 'row', style: 'margin-bottom:12px'}, btn('+ طاولة واحدة', addDevice, 'sm sp'), btn('+ لعبة', addGame, 'sm sp')) : null);
+  }
+  function counts() {
+    const c = {all: devices.length, busy: 0, free: 0, amount: 0};
+    devices.forEach(d => { const s = p5Status(d); if (s === 'busy' || s === 'paused') c.busy++; else if (s === 'free') c.free++; if (d.order) c.amount += d.order.amount; });
+    return c;
+  }
+  function drawStats() {
+    const c = counts();
+    const tile = (label, value, k, sub) => h('div', {class: 'tb-stat'}, h('div', {class: 'row sb'}, h('small', {}, label), k ? badge(k[0], k[1]) : null), h('b', {class: 'num'}, value), sub ? h('small', {class: 'muted'}, sub) : null);
+    clear(stats).append(tile('إجمالي الطاولات', c.all, ['مباشر', 'ok']), tile('المشغولة', c.busy, ['Occupied', 'bad'], c.amount ? money(c.amount) + ' مفتوحة' : null),
+      tile('الفارغة', c.free, ['Empty', 'ok']), tile('آخر تحديث', new Intl.DateTimeFormat('en-GB', {timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false}).format(stamp)));
+  }
+  function drawQuick() {
+    const inp = h('input', {type: 'search', inputmode: 'search', placeholder: 'اكتب رقم الطاولة أو اسمها...', 'aria-label': 'رقم الطاولة', autocomplete: 'off'});
+    clear(quick).append(h('div', {class: 'row', style: 'flex-wrap:nowrap'}, h('div', {style: 'flex:1;min-width:0'}, inp), h('button', {class: 'btn pri', type: 'submit'}, 'فتح')));
+    quick.onsubmit = e => {
+      e.preventDefault();
+      const v = inp.value.trim().toLowerCase(); if (!v) return;
+      let hit = devices.filter(d => d.name.toLowerCase() === v);
+      if (!hit.length) hit = devices.filter(d => d.name.toLowerCase().split(/\s+/).pop() === v);
+      if (!hit.length) hit = devices.filter(d => d.name.toLowerCase().includes(v));
+      if (!hit.length) return toast('لا توجد طاولة بهذا الرقم', 'err');
+      if (hit.length === 1) { location.hash = '#/table/' + hit[0].id; return; }
+      const m = modal('اختر الطاولة', h('div', {class: 'grid'}, hit.slice(0, 12).map(d => h('a', {href: '#/table/' + d.id, class: 'btn', onclick: () => m.close()}, kindIcon(d.kind) + ' ' + d.name))));
+    };
+  }
+  function drawTabs() {
+    const c = counts(), kinds = DEVICE_KINDS.filter(([k]) => devices.some(d => d.kind === k));
+    clear(tabsBox).append(tabs([['all', `الكل (${c.all})`], ['busy', `مشغولة (${c.busy})`], ['free', `فارغة (${c.free})`], ...kinds.map(([k, l]) => ['k:' + k, `${kindIcon(k)} ${l} (${devices.filter(d => d.kind === k).length})`])], filter, k => { filter = k; drawTabs(); drawGrid(); }));
+  }
+  function show(d) {
+    const s = p5Status(d);
+    if (filter === 'all') return true;
+    if (filter === 'busy') return s === 'busy' || s === 'paused';
+    if (filter === 'free') return s === 'free';
+    return d.kind === filter.slice(2);
+  }
+  function card(d) {
+    const st = p5Status(d), [lab, k] = P5_ST[st], s = d.session, o = d.order, nb = d.next_booking;
+    const go = () => { location.hash = '#/table/' + d.id; };
+    const el = h('div', {class: 'tb ' + P5_CLS[st], role: 'button', tabindex: 0, onclick: go, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }},
+      h('div', {class: 'tb-top'}, h('div', {class: 'tb-n'}, h('span', {class: 'dk'}, kindIcon(d.kind)), h('b', {}, d.name)), badge(lab, k)));
+    if (s) el.append(h('div', {class: 'tb-game'}, h('span', {class: 'timer', 'data-t': d.id}, dur(s.seconds)),
+      h('small', {}, [s.plan_name, s.customer_name, s.game_name].filter(Boolean).join(' • ') || 'جلسة لعب'),
+      s.remaining_seconds != null ? h('small', {'data-r': d.id}, 'المتبقي ' + dur(s.remaining_seconds)) : null));
+    if (o) el.append(h('div', {class: 'tb-chips'}, h('span', {class: 'pill amt'}, h('b', {class: 'num'}, num(o.amount, 0)), ' 💰'), h('span', {class: 'pill'}, o.number, ' 🧾'), o.cashier ? h('span', {class: 'pill'}, o.cashier.split(' ')[0], ' 👤') : null));
+    else if (st === 'free') el.append(h('small', {class: 'muted'}, 'جاهزة للاستقبال'), h('small', {class: 'muted'}, p5Hint(d, plans)));
+    else if (st === 'broken') el.append(h('small', {class: 'muted'}, 'خارج الخدمة'));
+    if (nb) el.append(h('small', {class: 'nb'}, `📅 حجز ${p4T12(nb.starts_at)}${nb.who ? ' — ' + nb.who : ''}`));
+    return el;
+  }
+  function drawGrid() {
+    clear(grid);
+    const list = devices.filter(show);
+    if (!devices.length) {
+      grid.append(h('div', {class: 'card tb-empty'}, h('div', {class: 'big-ico'}, '🎮'), h('b', {}, 'لا توجد طاولات بعد'),
+        h('div', {class: 'muted'}, 'أنشئ كل الطاولات دفعة واحدة مع أسعارها: مثلاً 5 غرف VIP و25 PS5 و25 PC.'), can('devices', 'create') ? btn('⚡ إنشاء الطاولات', () => p5Wizard(load), 'pri') : null));
+      return;
+    }
+    if (!list.length) { grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1;padding:18px;text-align:center'}, 'لا توجد طاولات بهذا الفلتر.')); return; }
+    list.forEach(d => grid.append(card(d)));
+  }
+  function draw() { drawHead(); drawStats(); drawQuick(); drawTabs(); drawGrid(); }
+  function tick() {
+    const el = (Date.now() - fetchedAt) / 1000;
+    devices.forEach(d => {
+      if (d.session && d.state === 'occupied') {
+        const t = grid.querySelector(`[data-t="${d.id}"]`); if (t) t.textContent = dur(d.session.seconds + el);
+        const r = grid.querySelector(`[data-r="${d.id}"]`); if (r && d.session.remaining_seconds != null) { const left = d.session.remaining_seconds - el; r.textContent = left > 0 ? 'المتبقي ' + dur(left) : 'انتهى الوقت المحدد'; r.style.color = left > 0 ? '' : 'var(--bad)'; }
+      }
+    });
+  }
+  clear(root).append(head, stats, quick, tabsBox, grid);
+  try { plans = (await GET('/api/price-plans')).plans; } catch (e) { plans = []; }
+  await load();
+  live(tick, 1000); live(load, 15000);
+}});
+
+/* ====================================================================== bulk table setup */
+function p5Wizard(done) {
+  const groups = [{kind: 'vip', prefix: 'غرفة VIP', count: 5}, {kind: 'ps5', prefix: 'PS5', count: 25}, {kind: 'pc', prefix: 'PC', count: 25}].map(g => {
+    const num_ = (ph, v) => h('input', {type: 'number', inputmode: 'numeric', dir: 'ltr', placeholder: ph, value: v ?? '', min: 0});
+    const prefix = h('input', {value: g.prefix, maxlength: 30, 'aria-label': 'اسم المجموعة'}), count = num_('العدد', g.count), half = num_('مثلاً 2500'), hour = num_('مثلاً 5000'), open = num_('مثلاً 5000');
+    open.addEventListener('input', () => { const v = Number(open.value); if (v > 0) { if (!half.dataset.u) half.value = p5Round(v / 2); if (!hour.dataset.u) hour.value = v; } });
+    half.addEventListener('input', () => { half.dataset.u = '1'; }); hour.addEventListener('input', () => { hour.dataset.u = '1'; });
+    const lab = (t, el) => h('div', {class: 'wz-f'}, h('label', {}, t), el);
+    const box = h('div', {class: 'card wz-g'}, h('div', {class: 'row sb'}, h('b', {}, kindIcon(g.kind) + ' ' + kindLabel(g.kind))),
+      h('div', {class: 'wz-r2'}, lab('الاسم', prefix), lab('العدد', count)),
+      h('div', {class: 'wz-r3'}, lab('نصف ساعة', half), lab('ساعة', hour), lab('مفتوح / ساعة *', open)));
+    return {...g, prefix, count, half, hour, open, box};
+  });
+  const total = h('div', {class: 'note'});
+  const upd = () => { const n = groups.reduce((a, g) => a + (Number(g.count.value) || 0), 0); total.textContent = `سيتم إنشاء ${n} طاولة. الطاولات الموجودة بنفس الاسم تُتخطى فلا تتكرر.`; };
+  groups.forEach(g => g.count.addEventListener('input', upd)); upd();
+  const m = modal('إنشاء الطاولات', h('div', {},
+    h('p', {class: 'muted'}, 'اكتب أسعارك أنت: لا يوجد سعر جاهز. سعر الوقت المفتوح يُحسب بالدقيقة الفعلية، أما نصف ساعة وساعة فباقات بسعر ثابت. تقدر تعدّل أي شيء بعدين من صفحة الأسعار والباقات. ضع العدد 0 لتخطي نوع معيّن.'),
+    groups.map(g => g.box), total,
+    p4Btn('إنشاء الطاولات', async () => {
+      const payload = [];
+      for (const g of groups) {
+        const n = Number(g.count.value) || 0; if (n <= 0) continue;
+        const open = Number(g.open.value), half = Number(g.half.value), hour = Number(g.hour.value);
+        if (!(open > 0)) throw new Error(`اكتب سعر الوقت المفتوح (للساعة) لنوع ${kindLabel(g.kind)}`);
+        const plans = [];
+        if (half > 0) plans.push({name: 'نصف ساعة', minutes: 30, price: half});
+        if (hour > 0) plans.push({name: 'ساعة', minutes: 60, price: hour});
+        plans.push({name: 'وقت مفتوح', price: open});
+        payload.push({kind: g.kind, prefix: g.prefix.value.trim(), count: n, hourly_rate: open, plans});
+      }
+      if (!payload.length) throw new Error('اكتب عدد الطاولات');
+      const r = await POST('/api/devices/bulk', {groups: payload});
+      toast(`أُنشئت ${r.created} طاولة و${r.plans_created} باقة${r.skipped.length ? ' • تُخطّيت ' + r.skipped.length + ' موجودة' : ''}`, 'ok');
+      m.close(); if (done) await done();
+    }, 'pri block')));
+}
+
+/* ====================================================================== price plans */
+page('plans', {title: 'الأسعار والباقات', icon: '💲', perm: ['devices', 'configure'], async render(root) {
+  const box = h('div');
+  function form(kind, p) {
+    openForm(p ? 'تعديل الباقة' : `باقة جديدة — ${kindLabel(kind)}`, [
+      {name: 'name', label: 'الاسم (مثل: نصف ساعة)', required: true, value: p && p.name},
+      {name: 'minutes', label: 'الوقت بالدقائق', type: 'number', value: p && p.minutes ? p.minutes : '', keepEmpty: true, hint: 'اتركه فارغاً لـ«وقت مفتوح» يُحسب بالدقيقة الفعلية. مثال: 30 = نصف ساعة، 60 = ساعة.'},
+      {name: 'price', label: 'السعر (د.ع)', type: 'number', required: true, value: p ? p.price : '', hint: 'للباقة المحددة: سعر الباقة كاملة. للوقت المفتوح: سعر الساعة.'}],
+      async v => { if (p) await PATCH('/api/price-plans/' + p.id, v); else await POST('/api/price-plans', {...v, kind}); toast('تم الحفظ', 'ok'); load(); });
+  }
+  async function load() {
+    try {
+      const [pl, dv] = await Promise.all([GET('/api/price-plans'), GET('/api/devices')]);
+      const kinds = DEVICE_KINDS.filter(([k]) => dv.devices.some(d => d.kind === k) || pl.plans.some(p => p.kind === k));
+      clear(box);
+      if (!kinds.length) box.append(p4Empty('💲', 'أنشئ الطاولات أولاً', 'بعد إنشاء الطاولات تظهر هنا أنواعها لتضع لكل نوع أسعاره.'), h('a', {href: '#/lounge', class: 'btn pri'}, 'الذهاب للطاولات'));
+      kinds.forEach(([k, l]) => {
+        const mine = pl.plans.filter(p => p.kind === k), n = dv.devices.filter(d => d.kind === k).length;
+        box.append(h('div', {class: 'card'}, h('div', {class: 'row sb'}, h('h3', {}, `${kindIcon(k)} ${l}`), h('span', {class: 'small muted'}, n + ' طاولة')),
+          mine.length ? mine.map(p => h('div', {class: 'pl-row'}, h('div', {}, h('b', {}, p.name), h('div', {class: 'small muted'}, p5PlanTime(p))), h('b', {class: 'num'}, p5PlanPrice(p)),
+            btn('تعديل', () => form(k, p), 'sm'), p4Ask('حذف', `حذف باقة «${p.name}»؟ الجلسات القديمة لا تتأثر.`, async () => { await DEL('/api/price-plans/' + p.id); toast('تم الحذف', 'ok'); load(); }, 'حذف', 'sm bad')))
+            : h('div', {class: 'muted small'}, 'لا توجد باقات. عند عدم وجود باقة تُحسب الجلسة بسعر الساعة الموجود على الطاولة.'),
+          btn('+ إضافة باقة', () => form(k), 'sm pri')));
+      });
+    } catch (e) { fail(e); }
+  }
+  clear(root).append(h('h1', {}, 'الأسعار والباقات'),
+    h('div', {class: 'note'}, 'لكل نوع طاولة تحدد الباقات: «نصف ساعة» و«ساعة» بسعر ثابت، و«وقت مفتوح» يُحسب بالساعة حسب الوقت الفعلي. إذا تجاوز الزبون وقت الباقة يستمر الحساب بنفس سعر الباقة بالتناسب. الباقة المحددة بوقت لا تُنقل لطاولة أخرى.'), box);
+  await load();
+}});
+
+/* ====================================================================== the table screen */
+page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view'], hidden: true, async render(root, id) {
+  let tb = null, products = [], cats = [], cat = '', q = '', fetchedAt = Date.now(), gameSig = '', plan = null, custs = null, games = null;
+  const head = h('div'), gameBox = h('div'), billBox = h('div'), picker = h('div'), bar = h('div', {class: 'tp-bar'});
+  const canOrder = can('pos', 'create');
+
+  async function load() {
+    tb = await GET(`/api/devices/${id}/table`); fetchedAt = Date.now();
+    drawHead(); drawBill();
+    const s = tb.session, sig = (s ? [s.id, s.status, s.planned_minutes, s.price_now > 0].join('|') : 'none') + '|' + tb.device.status;
+    if (sig !== gameSig) { gameSig = sig; drawGame(); }
+  }
+  const status = () => p5Status({state: tb.session ? (tb.session.status === 'paused' ? 'paused' : 'occupied') : (tb.device.status === 'available' ? 'available' : 'broken'), order: tb.order});
+
+  function drawHead() {
+    const d = tb.device, o = tb.order, st = status(), [lab, k] = P5_ST[st];
+    clear(head).append(
+      h('div', {class: 'row sb'}, h('a', {href: '#/lounge', class: 'btn sm'}, '→ الطاولات'), can('devices', 'edit') ? btn('⚙ تعديل الطاولة', editDevice, 'sm') : null),
+      h('div', {class: 'tp-top'}, h('div', {}, h('div', {class: 'tb-n'}, h('span', {class: 'dk'}, kindIcon(d.kind)), h('h1', {style: 'margin:0'}, d.name)), h('div', {class: 'small muted'}, kindLabel(d.kind))), badge(lab, k)),
+      h('div', {class: 'tp-amount'}, h('small', {}, 'مبلغ الطاولة'), h('b', {class: 'num'}, money(o ? o.amount : 0)),
+        h('small', {class: 'muted'}, o ? [o.number, o.cashier, o.customer_name].filter(Boolean).join(' • ') : 'لا توجد فاتورة مفتوحة')));
+  }
+  function editDevice() {
+    const d = tb.device;
+    openForm('تعديل الطاولة', [{name: 'name', label: 'اسم الطاولة', required: true, value: d.name},
+      ...(can('devices', 'configure') ? [{name: 'hourly_rate', label: 'سعر الساعة الافتراضي (د.ع)', type: 'number', value: d.hourly_rate, hint: 'يُستخدم عند بدء جلسة بدون باقة.'}] : []),
+      {name: 'status', label: 'الحالة', type: 'select', options: [['available', 'تعمل'], ['maintenance', 'صيانة'], ['broken', 'معطّلة']], value: d.status === 'reserved' ? 'available' : d.status}],
+      async v => { await PATCH('/api/devices/' + id, v); toast('تم الحفظ', 'ok'); gameSig = ''; await load(); });
+  }
+
+  /* ---- game / session ---- */
+  async function drawGame() {
+    clear(gameBox);
+    const d = tb.device, s = tb.session;
+    if (d.status === 'broken' || d.status === 'maintenance') {
+      gameBox.append(h('div', {class: 'card'}, h('b', {}, 'الطاولة معطّلة أو في الصيانة.'), can('devices', 'edit') ? btn('إعادتها للخدمة', () => act(async () => { await PATCH('/api/devices/' + id, {status: 'available'}); await load(); }), 'ok block') : null));
+      return;
+    }
+    if (!s) {
+      if (!can('sessions', 'create')) return;
+      const choices = tb.plans.length ? tb.plans : [{id: '', name: 'وقت مفتوح', minutes: null, price: d.hourly_rate}];
+      if (!plan || !choices.some(p => String(p.id) === String(plan.id))) plan = choices.find(p => !p.minutes) || choices[0];
+      const chips = h('div', {class: 'pl-chips'});
+      const drawChips = () => { clear(chips).append(choices.map(p => h('button', {type: 'button', class: 'pl-chip' + (String(plan.id) === String(p.id) ? ' on' : ''), 'aria-pressed': String(String(plan.id) === String(p.id)), onclick: () => { plan = p; drawChips(); }},
+        h('b', {}, p.name), h('small', {}, p5PlanTime(p)), h('span', {class: 'num'}, p5PlanPrice(p))))); };
+      drawChips();
+      const cSel = h('select', {}, h('option', {value: ''}, 'بدون عميل')), gSel = h('select', {}, h('option', {value: ''}, 'غير محددة'));
+      const card = h('div', {class: 'card'}, h('h3', {}, '▶ بدء جلسة لعب'), chips,
+        h('div', {class: 'row'}, h('div', {style: 'flex:1'}, h('label', {}, 'العميل (اختياري)'), cSel), h('div', {style: 'flex:1'}, h('label', {}, 'اللعبة (اختياري)'), gSel)),
+        p4Btn('بدء الجلسة', async () => {
+          const body = {device_id: Number(id)};
+          if (plan.id !== '') body.plan_id = plan.id;
+          if (cSel.value) body.customer_id = Number(cSel.value);
+          if (gSel.value) body.game_id = Number(gSel.value);
+          await POST('/api/sessions', body); toast('بدأت الجلسة', 'ok'); gameSig = ''; await load();
+        }, 'ok block big'));
+      gameBox.append(card);
+      try {
+        if (!custs && can('customers', 'view')) custs = (await GET('/api/customers')).customers;
+        if (!games) games = (await GET('/api/games')).games;
+      } catch (e) { /* optional lists */ }
+      (custs || []).forEach(c => cSel.append(h('option', {value: c.id}, c.name + (c.phone ? ' - ' + c.phone : ''))));
+      (games || []).filter(g => g.platform === d.kind).forEach(g => gSel.append(h('option', {value: g.id}, g.name)));
+      return;
+    }
+    const timer = h('b', {class: 'num tp-timer', 'data-t': 1}, dur(s.seconds));
+    const left = s.remaining_seconds != null ? h('div', {class: 'small', 'data-r': 1}, 'المتبقي ' + dur(s.remaining_seconds)) : null;
+    gameBox.append(h('div', {class: 'card tp-game'}, h('div', {class: 'row sb'}, timer, h('div', {class: 'small muted'}, s.status === 'paused' ? '⏸ متوقفة مؤقتاً' : '▶ شغّالة')),
+      h('div', {class: 'muted small'}, [s.plan_name || 'وقت مفتوح', s.customer_name, s.game_name].filter(Boolean).join(' • ') + (s.plan_minutes ? '' : ' • ' + money(s.rate) + ' / ساعة')), left,
+      h('div', {class: 'row', style: 'margin-top:10px'},
+        s.status === 'active' ? p4Btn('⏸ إيقاف مؤقت', async () => { await POST(`/api/sessions/${s.id}/pause`, {}); await load(); }, 'sp') : p4Btn('▶ استئناف', async () => { await POST(`/api/sessions/${s.id}/resume`, {}); await load(); }, 'sp ok'),
+        btn('⏱ تمديد', () => openForm('تمديد الوقت', [{name: 'minutes', label: 'دقائق', type: 'number', required: true, value: 30}], async v => { await POST(`/api/sessions/${s.id}/extend`, v); await load(); }), 'sp'),
+        !s.plan_minutes && can('sessions', 'edit') ? btn('↔ نقل', moveSession, 'sp') : null),
+      p4Btn('⏹ إنهاء اللعب وحساب الوقت', async () => { if (await p5Confirm('إنهاء جلسة اللعب الآن وحساب وقتها؟', 'إنهاء')) { await endGame(); } }, 'bad block')));
+  }
+  async function endGame() {
+    const r = await POST(`/api/sessions/${tb.session.id}/stop`, {});
+    toast(`المدة ${Math.floor(r.seconds / 60)} د — ${money(r.price)}`, 'ok'); gameSig = ''; await load();
+  }
+  async function moveSession() {
+    const free = (await GET('/api/devices')).devices.filter(x => x.id !== Number(id) && x.kind === tb.device.kind && p5Status(x) === 'free');
+    if (!free.length) return toast('لا توجد طاولة فارغة من نفس النوع', 'err');
+    openForm('نقل الجلسة', [{name: 'device_id', label: 'الطاولة الجديدة', type: 'select', required: true, options: free.map(x => [x.id, x.name])}],
+      async v => { await POST(`/api/sessions/${tb.session.id}/transfer`, {device_id: Number(v.device_id)}); toast('تم النقل', 'ok'); location.hash = '#/table/' + v.device_id; });
+  }
+
+  /* ---- invoice ---- */
+  const qtyOf = i => Number(i.qty);
+  function drawBill() {
+    const o = tb.order, s = tb.session; clear(billBox); clear(bar);
+    const rows = [];
+    if (s) rows.push(h('div', {class: 'tp-line live'}, h('div', {class: 'nm'}, '🎮 ' + (s.plan_name || 'جلسة لعب'), h('small', {}, ' جارية')), h('b', {class: 'num'}, money(s.price_now))));
+    if (o) o.items.forEach(i => rows.push(h('div', {class: 'tp-line'}, h('div', {class: 'nm'}, i.name, i.sent_batch ? h('small', {class: 'muted'}, ' ✓ أُرسل') : null, i.kind === 'session' ? h('small', {class: 'muted'}, ' (جلسة)') : null),
+      i.kind !== 'session' && o.status === 'open' && canOrder ? h('div', {class: 'qty'}, p4Btn('−', () => changeQty(i, qtyOf(i) - 1), 'sm'), h('b', {class: 'num'}, num(i.qty, 2)), p4Btn('+', () => changeQty(i, qtyOf(i) + 1), 'sm'))
+        : h('span', {class: 'num muted'}, '× ' + num(i.qty, 2)),
+      h('b', {class: 'num'}, money(i.qty * i.price)))));
+    const live = o ? o.live_amount : (s ? s.price_now : 0), sub = (o ? o.subtotal : 0) + live;
+    const card = h('div', {class: 'card'}, h('h3', {}, '🧾 فاتورة الطاولة'),
+      rows.length ? rows : h('div', {class: 'muted', style: 'padding:6px 0'}, 'لا توجد طلبات بعد. اختر من المنتجات أدناه لإضافتها للطاولة.'),
+      h('hr'), h('div', {class: 'row sb'}, h('span', {}, 'الإجمالي'), h('b', {class: 'num'}, money(sub))),
+      o && o.discount ? h('div', {class: 'row sb'}, h('span', {}, 'الخصم' + (o.discount_reason ? ` (${o.discount_reason})` : '')), h('b', {class: 'num'}, '- ' + money(o.discount))) : null,
+      o && o.points_discount ? h('div', {class: 'row sb'}, h('span', {}, `نقاط الولاء (${o.points_used})`), h('b', {class: 'num'}, '- ' + money(o.points_discount))) : null,
+      h('div', {class: 'row sb tp-final'}, h('span', {}, 'النهائي'), h('b', {class: 'num'}, money(o ? o.amount : (s ? s.price_now : 0)))));
+    billBox.append(card);
+    if (o && o.status === 'cancel_requested') { billBox.append(h('div', {class: 'note'}, 'طلب إلغاء بانتظار الاعتماد: ' + (o.cancel_reason || ''), ' ', h('a', {href: '#/order/' + o.id}, 'فتح الطلب'))); return; }
+    if (!o || !canOrder) return;
+    const unsent = o.items.some(i => i.kind === 'product' && i.sent_batch == null);
+    billBox.append(h('div', {class: 'row'},
+      btn('خصم', () => openForm('خصم', [{name: 'amount', label: 'مبلغ الخصم', type: 'number', required: true, value: o.discount}, {name: 'reason', label: 'السبب', required: true, value: o.discount_reason || ''}], async v => { await POST(`/api/orders/${o.id}/discount`, v); await load(); }), 'sp'),
+      btn('عميل', async () => { const c = custs || (await GET('/api/customers')).customers; custs = c; openForm('ربط عميل', [{name: 'customer_id', label: 'العميل', type: 'select', options: c.map(x => [x.id, x.name])}], async v => { await POST(`/api/orders/${o.id}/customer`, v); await load(); }); }, 'sp'),
+      o.customer_id ? btn('⭐ نقاط', async () => {
+        const c = (await GET('/api/customers/' + o.customer_id)).customer, pv = c.point_value || 50, room = Math.max(0, Math.floor((o.subtotal - o.discount) / pv)), mx = Math.min(c.points, room);
+        openForm('استبدال نقاط الولاء', [{name: 'points', label: `عدد النقاط (رصيده ${c.points}، كل نقطة = ${money(pv)}، الحد الأقصى ${mx})`, type: 'number', value: o.points_used || 0, required: true}],
+          async v => { await POST(`/api/orders/${o.id}/redeem`, {points: v.points}); toast('تم', 'ok'); await load(); }, 'تطبيق');
+      }, 'sp') : null,
+      unsent ? p4Btn('📤 إرسال للتحضير', async () => { const r = await POST(`/api/orders/${o.id}/send`, {}); toast(r.jobs ? `أُرسلت ${r.jobs} تذكرة` : r.message, 'ok'); await load(); }, 'sp') : null,
+      btn('🧾 معاينة الفاتورة', () => p5ShowReceipt({...o, device_name: tb.device.name, subtotal: sub, total: o.amount}, {preview: true}), 'sp'),
+      btn('إلغاء الفاتورة', () => openForm('إلغاء الفاتورة', [{name: 'reason', label: 'السبب', required: true}], async v => { const r = await POST(`/api/orders/${o.id}/cancel`, v); toast(r.status === 'cancelled' ? 'أُلغيت الفاتورة' : 'أُرسل طلب الإلغاء للاعتماد', 'ok'); await load(); }), 'sp bad')));
+    bar.append(p4Btn('💵 تسوية الحساب وإغلاق الطاولة', settle, 'ok block big'));
+  }
+  async function changeQty(i, qty) {
+    if (qty <= 0) await DEL(`/api/orders/${tb.order.id}/items/${i.id}`); else await PATCH(`/api/orders/${tb.order.id}/items/${i.id}`, {qty});
+    await load();
+  }
+  async function settle() {
+    await load();
+    if (!tb.order) throw new Error('لا توجد فاتورة على هذه الطاولة');
+    if (tb.order.status !== 'open') throw new Error('الفاتورة ليست مفتوحة');
+    if (tb.session) { if (!(await p5Confirm('جلسة اللعب ما زالت شغّالة. تنهيها وتحسب وقتها ثم تكمل الدفع؟', 'إنهاء ومتابعة'))) return; await endGame(); }
+    const o = tb.order;
+    if (!o.items.length) throw new Error('الفاتورة فارغة');
+    await p5Pay(o, async r => {
+      if (!r.completed) { await load(); return; }
+      const full = (await GET('/api/orders/' + o.id)).order;
+      p5ShowReceipt(full, {onclose: () => { location.hash = '#/lounge'; }});
+    });
+  }
+
+  /* ---- products ---- */
+  function drawPicker() {
+    clear(picker);
+    if (!canOrder) return;
+    if (!products.length) { picker.append(h('div', {class: 'card'}, h('h3', {}, 'المنتجات'), h('div', {class: 'muted'}, 'لا توجد منتجات. أضفها من صفحة المنتجات (مشروبات، حلويات، أركيلة...) لتظهر هنا.'))); return; }
+    const chip = (k, l) => h('button', {type: 'button', class: 'cat-chip' + (cat === k ? ' on' : ''), onclick: () => { cat = k; drawPicker(); }}, l);
+    const search = h('input', {type: 'search', placeholder: 'بحث عن منتج', value: q, 'aria-label': 'بحث عن منتج', oninput: e => { q = e.target.value; drawProductGrid(); }});
+    const grid = h('div', {class: 'tp-products', id: 'tpgrid'});
+    picker.append(h('h2', {}, 'إضافة للطاولة'), h('div', {class: 'cat-chips'}, chip('', 'الكل'), cats.map(c => chip(String(c.id), c.name))), search, grid);
+    drawProductGrid();
+    function drawProductGrid() {
+      clear(grid); const l = products.filter(p => (!cat || String(p.category_id) === cat) && (!q || p.name.includes(q)));
+      if (!l.length) grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1'}, 'لا توجد نتائج.'));
+      l.forEach(p => grid.append(p4Btn(h('span', {class: 'pr'}, h('b', {}, p.name), h('small', {class: 'muted'}, money(p.price))), async () => addProduct(p), 'prod')));
+    }
+  }
+  async function addProduct(p) {
+    let oid = tb.order && tb.order.id;
+    if (!oid) oid = (await POST(`/api/devices/${id}/order`, {})).id;
+    await POST(`/api/orders/${oid}/items`, {product_id: p.id, qty: 1});
+    await load();
+  }
+
+  function tick() {
+    if (!tb || !tb.session || tb.session.status !== 'active') return;
+    const el = (Date.now() - fetchedAt) / 1000;
+    const t = gameBox.querySelector('[data-t]'); if (t) t.textContent = dur(tb.session.seconds + el);
+    const r = gameBox.querySelector('[data-r]'); if (r && tb.session.remaining_seconds != null) { const left = tb.session.remaining_seconds - el; r.textContent = left > 0 ? 'المتبقي ' + dur(left) : 'انتهى الوقت المحدد'; r.style.color = left > 0 ? '' : 'var(--bad)'; }
+  }
+
+  clear(root).append(head, gameBox, billBox, bar, picker);
+  try {
+    if (can('products', 'view')) { const [p, c] = await Promise.all([GET('/api/products'), GET('/api/categories')]); products = p.products; cats = c.categories; }
+    await load(); drawPicker();
+  } catch (e) { fail(e); clear(root).append(h('div', {class: 'note'}, e.message), h('a', {href: '#/lounge', class: 'btn'}, '→ الطاولات')); return; }
+  live(tick, 1000); live(() => load().catch(() => {}), 6000);
+}});

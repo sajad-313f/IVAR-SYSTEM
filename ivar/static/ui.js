@@ -178,7 +178,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const brandEl = () => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, 'IVAR GAMING'));
+const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
 function authShell(title, ...body) {
   return h('div', {class: 'auth'},
@@ -203,7 +203,7 @@ function screenLogin(root) {
     e.preventDefault();
     try {
       const j = await POST('/api/login', {identifier: id.value, password: pw.value});
-      state.user = j.user; state.csrf = j.csrf; location.hash = '#/home'; boot();
+      state.user = j.user; state.csrf = j.csrf; history.replaceState(null, '', '#/home'); boot();   // one render: boot() reads the lounge name, then routes
     } catch (er) { fail(er); }
   });
   clear(root).append(authShell('تسجيل الدخول', form));

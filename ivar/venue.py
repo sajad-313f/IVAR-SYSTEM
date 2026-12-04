@@ -54,8 +54,8 @@ def _tenant_by_slug(slug):
 def kitchen_list():
     dept = request.args.get('dept')
     sql = ("SELECT i.id,i.order_id,i.name,i.qty,i.note,i.department,i.prep_status,i.sent_at,o.number,o.note onote,o.source,"
-           "o.created_at ocreated,(SELECT d.name FROM game_sessions s JOIN devices d ON d.id=s.device_id WHERE s.order_id=o.id "
-           "ORDER BY s.id DESC LIMIT 1) device_name FROM order_items i JOIN orders o ON o.id=i.order_id "
+           "o.created_at ocreated,COALESCE((SELECT d.name FROM devices d WHERE d.id=o.device_id),(SELECT d.name FROM game_sessions s JOIN devices d "
+           "ON d.id=s.device_id WHERE s.order_id=o.id ORDER BY s.id DESC LIMIT 1)) device_name FROM order_items i JOIN orders o ON o.id=i.order_id "
            "WHERE o.tenant_id=? AND i.kind='product' AND i.prep_status!='served' "
            "AND ((i.sent_batch IS NOT NULL AND o.status IN ('open','completed','cancel_requested')) OR (o.source='qr' AND o.status='open')) ")
     args = [T()]

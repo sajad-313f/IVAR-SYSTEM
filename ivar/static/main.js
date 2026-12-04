@@ -1,15 +1,17 @@
 'use strict';
 /* Router, application shell and boot */
-const ORDER = ['home', 'lounge', 'pos', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'maintenance', 'platform', 'account'];
+const ORDER = ['home', 'lounge', 'plans', 'pos', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'maintenance', 'platform', 'account'];
 const allowed = id => { const p = PAGES[id]; if (!p || p.hidden || !state.user) return false; const plat = state.user.role === 'platform_super_admin'; if (p.platform) return plat; if (plat) return id === 'account'; return !p.perm || can(p.perm[0], p.perm[1]); };
 const BOTTOM = ['home', 'lounge', 'pos'];
+const NUMARG = {order: ['pos', 'view'], table: ['sessions', 'view']};     // hidden pages opened with a numeric id: #/order/12, #/table/5
+const NAVOF = {order: 'pos', table: 'lounge'};
 
 function drawShell() {
   const root = $('#app');
   clear(root);
-  const menu = ORDER.filter(allowed), cur = location.hash.split('/')[1];
+  const menu = ORDER.filter(allowed), raw = location.hash.split('/')[1], cur = NAVOF[raw] || raw;
   const link = id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, iconTile(PAGES[id].icon), h('span', {}, PAGES[id].title));
-  const side = h('nav', {class: 'side'}, brandEl(), h('div', {class: 'muted small', style: 'margin:0 8px 12px'}, state.business), menu.map(link));
+  const side = h('nav', {class: 'side'}, brandEl(state.business), h('div', {class: 'muted small', style: 'margin:0 8px 12px'}, 'نظام IVAR GAMING'), menu.map(link));
   const bottom = h('div', {class: 'bottom'}, BOTTOM.filter(allowed).map(id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, h('span', {class: 'ic'}, PAGES[id].icon), h('span', {}, PAGES[id].title))),
     h('a', {onclick: () => { const m = modal('القائمة', h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title)))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
   const main = h('main', {id: 'main'});
@@ -40,25 +42,24 @@ async function route() {
   if (!state.user) { if (name === 'login' || !name) return screenLogin(root); location.hash = '#/login'; return; }
   if (name === 'login') { location.hash = '#/home'; return; }
   if (state.user.must_change_password) return forcePasswordChange();
-  const id = name === 'order' ? 'order' : (name || 'home');
+  const id = NUMARG[name] ? name : (name || 'home');
   const def = PAGES[id];
-  if (!def || (!allowed(id) && id !== 'order') || (id === 'order' && !can('pos', 'view'))) {
+  if (!def || (NUMARG[id] ? !can(...NUMARG[id]) : !allowed(id))) {
     const first = ORDER.find(allowed); if (first && first !== id) { location.hash = '#/' + first; return; }
     return clear(root).append(authShell('لا تملك صلاحية لأي صفحة', btn('تسجيل الخروج', async () => { await POST('/api/logout'); state.user = null; location.hash = '#/login'; route(); }, 'block')));
   }
   const main = drawShell();
   $('#ttl').textContent = def.title;
-  document.title = def.title + ' — IVAR GAMING';
-  try { await def.render(main, arg ? (id === 'order' ? Number(arg) : arg) : undefined); } catch (e) { clear(main).append(h('div', {class: 'note'}, e.message)); }
+  document.title = def.title + ' — ' + state.business;
+  try { await def.render(main, arg ? (NUMARG[id] ? Number(arg) : arg) : undefined); } catch (e) { clear(main).append(h('div', {class: 'note'}, e.message)); }
 }
 
 async function boot() {
   try {
     const st = await GET('/api/status');
     if (st.needs_setup && !/^#\/(setup|menu|book|t)\b/.test(location.hash)) { location.hash = '#/setup'; }
-    if (!state.user) {
-      try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || state.business; state.slug = me.slug || 'main'; } catch (e) { /* not signed in */ }
-    }
+    // always refresh from the server: right after a login the lounge name / slug must replace the defaults
+    try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main'; } catch (e) { /* not signed in */ }
   } catch (e) { toast(e.message, 'err'); }
   route();
 }
