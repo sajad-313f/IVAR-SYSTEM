@@ -1,11 +1,12 @@
 """IVAR GAMING — gaming lounge management platform."""
 import logging
 import os
+import subprocess
 import threading
 import time
 from logging.handlers import RotatingFileHandler
 
-from flask import Flask, send_from_directory
+from flask import Flask, request, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import core
@@ -37,13 +38,37 @@ def create_app(config=None):
     def sw():
         return _nocache(send_from_directory(app.static_folder, 'sw.js', mimetype='application/javascript'))
 
+    app.config['BUILD'] = _build_id()
+
     @app.get('/healthz')
     def healthz():
-        return {'ok': True}
+        return {'ok': True, 'build': app.config['BUILD']}
+
+    @app.after_request
+    def static_revalidate(resp):
+        # app files must be re-checked on every load (ETag makes that cheap) so an update shows up right away on phones
+        if not resp.headers.get('Cache-Control') and not request.path.startswith('/api/'):
+            resp.headers['Cache-Control'] = 'no-cache'
+        return resp
 
     if not app.testing and os.environ.get('IVAR_AUTOBACKUP', '1') == '1':
         _start_backup_thread(app)
     return app
+
+
+APP_VERSION = '3'
+
+
+def _build_id():
+    """Version shown on the login/menu screens: the app version + the git commit this server process started from,
+    so after an update you can see whether the running server really has the new code."""
+    sha = ''
+    try:
+        sha = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             capture_output=True, text=True, timeout=3).stdout.strip()
+    except Exception:
+        pass
+    return f"{APP_VERSION}.{sha or os.environ.get('IVAR_BUILD') or 'dev'}"
 
 
 def _nocache(resp):

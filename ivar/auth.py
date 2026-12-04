@@ -3,7 +3,7 @@ import os
 import secrets
 from datetime import timedelta
 
-from flask import Blueprint, g, jsonify, make_response, request
+from flask import Blueprint, current_app, g, jsonify, make_response, request
 
 from .core import (ACTIONS, ACTION_LABELS, MODULES, ROLES, STATUSES, ApiError, T, audit, body, check_pw,
                    client_ip, commit, create_session, hash_pw, has, iso, login_required, make_token, norm_name,
@@ -31,7 +31,7 @@ def base_url():
 def status():
     n = qone('SELECT COUNT(*) c FROM users')['c']
     return jsonify({'needs_setup': n == 0, 'smtp_configured': bool(os.environ.get('SMTP_HOST')),
-                    'setup_token_required': True})
+                    'setup_token_required': True, 'build': current_app.config.get('BUILD', '')})
 
 
 @bp.post('/setup')

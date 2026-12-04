@@ -11,9 +11,9 @@ function drawShell() {
   clear(root);
   const menu = ORDER.filter(allowed), raw = location.hash.split('/')[1], cur = NAVOF[raw] || raw;
   const link = id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, iconTile(PAGES[id].icon), h('span', {}, PAGES[id].title));
-  const side = h('nav', {class: 'side'}, brandEl(state.business), h('div', {class: 'muted small', style: 'margin:0 8px 12px'}, 'نظام IVAR GAMING'), menu.map(link));
+  const side = h('nav', {class: 'side'}, brandEl(state.business), h('div', {class: 'muted small', style: 'margin:0 8px 12px'}, 'نظام IVAR GAMING'), menu.map(link), h('div', {class: 'muted small', style: 'margin:14px 8px'}, versionText()));
   const bottom = h('div', {class: 'bottom'}, BOTTOM.filter(allowed).map(id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, h('span', {class: 'ic'}, PAGES[id].icon), h('span', {}, PAGES[id].title))),
-    h('a', {onclick: () => { const m = modal('القائمة', h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title)))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
+    h('a', {onclick: () => { const m = modal('القائمة', h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title))), h('div', {class: 'small muted', style: 'text-align:center;margin-top:14px'}, versionText())); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
   const main = h('main', {id: 'main'});
   root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('a', {href: '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0])), main)), bottom);
   return main;
@@ -56,7 +56,7 @@ async function route() {
 
 async function boot() {
   try {
-    const st = await GET('/api/status');
+    const st = await GET('/api/status'); state.build = st.build;
     if (st.needs_setup && !/^#\/(setup|menu|book|t)\b/.test(location.hash)) { location.hash = '#/setup'; }
     // always refresh from the server: right after a login the lounge name / slug must replace the defaults
     try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main'; } catch (e) { /* not signed in */ }

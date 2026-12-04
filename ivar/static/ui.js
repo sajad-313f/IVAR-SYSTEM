@@ -178,6 +178,8 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
+const UI_VER = '3';   // bump with sw.js VER when the interface changes
+const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
 function authShell(title, ...body) {
@@ -186,7 +188,7 @@ function authShell(title, ...body) {
       h('h2', {}, 'أدِر صالتك من شاشة واحدة'),
       h('p', {}, 'الجلسات والكاشير والمخزون والموظفون والتقارير بمكان واحد، بأرقام حقيقية وصلاحيات دقيقة.'),
       h('div', {class: 'chips'}, FEATURES.map(f => h('span', {class: 'chip'}, f)))),
-    h('div', {class: 'auth-panel'}, h('div', {class: 'auth-card'}, h('h1', {}, title), body)));
+    h('div', {class: 'auth-panel'}, h('div', {class: 'auth-card'}, h('h1', {}, title), body), h('div', {class: 'small muted', style: 'text-align:center;margin-top:12px;direction:rtl'}, versionText())));
 }
 function pwField(input) {
   const b = h('button', {type: 'button', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; b.textContent = input.type === 'password' ? 'إظهار' : 'إخفاء'; }}, 'إظهار');
