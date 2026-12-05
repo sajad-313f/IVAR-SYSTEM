@@ -10,7 +10,7 @@ page('reports', {title: 'التقارير', icon: '📊', perm: ['reports', 'vie
     body.append(h('div', {class: 'grid'}, stat('الإيراد (بعد المرتجعات)', money(s.revenue)), stat('الربح الإجمالي', money(s.gross_profit)), stat('الربح التشغيلي', money(s.operating_profit)), stat('عدد الفواتير', s.orders)),
       h('div', {class: 'card', style: 'margin-top:10px'}, table([{t: 'البند', k: 't'}, {t: 'المبلغ', f: r => h('span', {}, r.v)}], [
         {t: 'المبيعات الإجمالية', v: money(s.gross_sales)}, {t: 'الخصومات (مشمولة أعلاه)', v: money(s.discounts)}, {t: `المرتجعات (${s.returns_count})`, v: '- ' + money(s.returns)}, {t: 'كلفة البضاعة المباعة', v: money(s.cogs)},
-        {t: 'المصاريف التشغيلية', v: money(s.operating_expenses)}, {t: 'الرواتب المدفوعة', v: money(s.payroll_paid)}, {t: 'الهدر والتلف', v: money(s.waste_cost)}, {t: 'مشتريات الأصول (خارج الربح التشغيلي)', v: money(s.asset_purchases_excluded)}, {t: 'مستحقات الموردين', v: money(s.supplier_liabilities)}])),
+        {t: 'المصاريف التشغيلية', v: money(s.operating_expenses)}, {t: 'مشتريات من الدخل (مستلزمات) — مصروف', v: money(s.till_expenses)}, {t: 'بضاعة بيع اشتُريت من الدخل (كلفتها تُحسب عند البيع)', v: money(s.till_goods)}, {t: 'الرواتب المدفوعة', v: money(s.payroll_paid)}, {t: 'الهدر والتلف', v: money(s.waste_cost)}, {t: 'مشتريات الأصول (خارج الربح التشغيلي)', v: money(s.asset_purchases_excluded)}, {t: 'مستحقات الموردين', v: money(s.supplier_liabilities)}])),
       h('div', {class: 'card'}, h('h3', {}, 'إيراد الأقسام'), table([{t: 'القسم', f: r => T[r[0]] || r[0]}, {t: 'المبلغ', f: r => money(r[1])}], Object.entries(d))),
       s.by_method && Object.keys(s.by_method).length ? h('div', {class: 'card'}, h('h3', {}, 'طرق الدفع'), table([{t: 'الطريقة', f: r => METHODS[r[0]] || r[0]}, {t: 'المبلغ', f: r => money(r[1])}], Object.entries(s.by_method))) : '',
       s.registers.length ? h('div', {class: 'card'}, h('h3', {}, 'الصناديق'), table([{t: 'الكاشير', k: 'cashier'}, {t: 'المتوقع', f: r => money(r.expected_amount)}, {t: 'المعدود', f: r => money(r.counted_amount)}, {t: 'الفرق', f: r => h('span', {style: r.diff ? 'color:var(--bad)' : ''}, money(r.diff))}], s.registers.filter(r => r.status === 'closed'))) : '',
@@ -42,20 +42,6 @@ page('reports', {title: 'التقارير', icon: '📊', perm: ['reports', 'vie
 }});
 
 /* ---------------- printers ---------------- */
-page('printers', {title: 'الطابعات', icon: '🖨', perm: ['printers', 'view'], async render(root, _a, tab = 'jobs') {
-  const [p, j] = await Promise.all([GET('/api/printers'), GET('/api/print-jobs')]), reload = t => PAGES.printers.render(root, null, t);
-  const jobs = h('div', {class: 'card'}, table([{t: 'الطلب', k: 'number'}, {t: 'القسم', f: r => T[r.department] || r.department}, {t: 'النوع', f: r => r.kind === 'invoice' ? 'فاتورة' : 'تذكرة'}, {t: 'الحالة', f: r => badge({queued: 'بالانتظار', printed: 'طُبعت', failed: 'فشلت'}[r.status], r.status === 'printed' ? 'ok' : r.status === 'failed' ? 'bad' : 'warn')},
-    {t: '', f: r => h('div', {class: 'row'}, r.status !== 'printed' ? btn('تم الطبع', () => act(async () => { await POST(`/api/print-jobs/${r.id}/mark`, {status: 'printed'}); reload('jobs'); }), 'sm ok') : '', can('printers', 'approve') ? btn('إعادة طباعة', () => act(async () => { await POST(`/api/print-jobs/${r.id}/reprint`); reload('jobs'); }), 'sm') : '')}], j.jobs, 'لا توجد مهام'));
-  const pr = h('div', {class: 'card'}, table([{t: 'الطابعة', k: 'name'}, {t: 'الاتصال', k: 'connection'}, {t: 'العنوان', f: r => h('span', {class: 'num'}, (r.ip || '') + (r.port ? ':' + r.port : ''))}, {t: 'الورق', f: r => r.paper + 'mm'}, {t: 'الأقسام', f: r => (r.departments || '').split(',').filter(Boolean).map(d => T[d]).join('، ')},
-    {t: '', f: r => can('printers', 'configure') ? btn('حذف', () => confirmBox('حذف الطابعة؟', async () => { await act(() => DEL('/api/printers/' + r.id)); reload('printers'); }), 'sm') : ''}], p.printers, 'لا توجد طابعات'));
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الطابعات'), can('printers', 'configure') ? btn('+ طابعة', () => openForm('طابعة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'manufacturer', label: 'الشركة'}, {name: 'model', label: 'الموديل'}, {name: 'serial', label: 'الرقم التسلسلي (للتعريف فقط)'},
-    sel('connection', 'الاتصال', [['lan', 'LAN'], ['wifi', 'Wi-Fi'], ['usb', 'USB'], ['bluetooth', 'Bluetooth']]), {name: 'ip', label: 'عنوان IP'}, {name: 'port', label: 'المنفذ', type: 'number', value: 9100}, sel('paper', 'عرض الورق', [['80', '80mm'], ['58', '58mm']]),
-    {name: 'dept_cashier', label: 'تطبع فواتير الكاشير', type: 'checkbox'}, {name: 'dept_mini_bar', label: 'تطبع تذاكر المشروبات والحلويات', type: 'checkbox'}, {name: 'dept_hookah', label: 'تطبع تذاكر الأركيلة', type: 'checkbox'}],
-    async v => { v.departments = ['cashier', 'mini_bar', 'hookah'].filter(d => v['dept_' + d]); await POST('/api/printers', v); reload('printers'); }), 'sm pri') : null),
-    h('div', {class: 'note small'}, 'الطباعة المباشرة عبر USB/Bluetooth/LAN تحتاج وكيل طباعة محلياً (غير مُضمَّن بعد). حالياً: تُنشأ تذاكر الأقسام في الطابور ويمكن طباعة الفاتورة من المتصفح (AirPrint على الآيفون).'),
-    tabs([['jobs', 'طابور الطباعة'], ['printers', 'الطابعات']], tab, reload), tab === 'jobs' ? jobs : pr);
-}});
-
 /* ---------------- assistant ---------------- */
 page('assistant', {title: 'المساعد', icon: '🤖', perm: ['assistant', 'view'], async render(root) {
   const chat = h('div', {class: 'chat'}), inp = h('input', {placeholder: 'اسأل: شكد ربحت اليوم؟'});
@@ -78,12 +64,14 @@ page('assistant', {title: 'المساعد', icon: '🤖', perm: ['assistant', 'v
 /* ---------------- users & permissions ---------------- */
 page('users', {title: 'المستخدمون', icon: '🔐', perm: ['users', 'view'], async render(root) {
   const d = await GET('/api/users');
-  function perms(u) {
+  function perms(u, preset) {
     GET(`/api/users/${u.id}/permissions`).then(p => {
-      const cur = JSON.parse(JSON.stringify(p.perms)), acts = Object.keys(p.actions);
+      const cur = preset ? preset(p) : JSON.parse(JSON.stringify(p.perms)), acts = Object.keys(p.actions);
       const tbl = h('table', {class: 'tbl perm'}, h('thead', {}, h('tr', {}, h('th', {}, 'الوحدة'), acts.map(a => h('th', {}, p.actions[a])))),
         h('tbody', {}, Object.entries(p.modules).map(([m, l]) => h('tr', {}, h('td', {}, l), acts.map(a => h('td', {}, h('input', {type: 'checkbox', checked: (cur[m] || []).includes(a), onchange: e => { const s = new Set(cur[m] || []); e.target.checked ? s.add(a) : s.delete(a); cur[m] = [...s]; }})))))));
-      const m = modal('صلاحيات ' + u.full_name, h('div', {}, h('div', {class: 'note small'}, 'تُفرض الصلاحيات في الخادم وليس بإخفاء الأزرار فقط.'), h('div', {class: 'scroll'}, tbl), btn('حفظ', async () => { if (await act(() => PUT(`/api/users/${u.id}/permissions`, {perms: cur}), 'حُفظت الصلاحيات')) m.close(); }, 'pri block')));
+      const m = modal('صلاحيات ' + u.full_name, h('div', {}, h('div', {class: 'note small'}, 'تُفرض الصلاحيات في الخادم وليس بإخفاء الأزرار فقط.'),
+        u.role === 'manager' ? h('div', {class: 'row', style: 'margin-bottom:10px'}, btn('⚡ صلاحيات المدير الكاملة (جاهزة)', () => { m.close(); perms(u, pp => { const all = {}; const skip = ['users', 'settings', 'maintenance', 'branches', 'audit']; Object.keys(pp.modules).forEach(k => { if (!skip.includes(k)) all[k] = k === 'shifts' ? ['view', 'create', 'delete'] : Object.keys(pp.actions).filter(a => !['delete', 'configure', 'manage'].includes(a)); }); all.shifts = ['view', 'create', 'delete']; all.printers = ['view', 'configure']; return all; }); }, 'sm'), h('div', {class: 'small muted'}, 'تعطيه كل شي ماعدا المستخدمين والإعدادات والتدقيق. بعدها تكدر تعدّل.')) : null,
+        h('div', {class: 'scroll'}, tbl), btn('حفظ', async () => { if (await act(() => PUT(`/api/users/${u.id}/permissions`, {perms: cur}), 'حُفظت الصلاحيات')) m.close(); }, 'pri block')));
     }).catch(fail);
   }
   const ownerLike = u => ['owner', 'developer_super_admin'].includes(u.role);

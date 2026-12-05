@@ -62,6 +62,7 @@ function p5Receipt(o, preview) {
   const when = preview ? new Date().toISOString() : (o.completed_at || o.created_at);
   return h('div', {class: 'receipt'},
     h('div', {class: 'rc-h'}, state.business),
+    state.rcHeader ? h('div', {class: 'rc-c'}, state.rcHeader) : null,
     h('div', {class: 'rc-c'}, preview ? '— فاتورة مبدئية (غير مدفوعة) —' : 'فاتورة'),
     h('hr'),
     row('رقم الفاتورة', o.number), row('التاريخ', fdt(when)),
@@ -75,13 +76,18 @@ function p5Receipt(o, preview) {
     row('الصافي', money(o.total), 'rc-t'),
     ...(o.payments || []).map(p => row(METHODS[p.method] || p.method, num(p.amount, 0))),
     !preview && o.status === 'completed' && o.paid ? row('المدفوع', money(o.paid)) : null,
-    h('hr'), h('div', {class: 'rc-c'}, 'شكراً لزيارتكم'));
+    h('hr'), (state.rcFooter == null ? 'شكراً لزيارتكم' : state.rcFooter) ? h('div', {class: 'rc-c'}, state.rcFooter == null ? 'شكراً لزيارتكم' : state.rcFooter) : null);
 }
-function p5Print(el) {
+/* paper: '58' | '80' | 'A4' — the page size is told to the print dialog; the slip is drawn at the same width */
+const P5_PAGE = {'58': '@page{size:58mm auto;margin:0}', '80': '@page{size:80mm auto;margin:0}', 'A4': '@page{size:A4;margin:12mm}'};
+function p5Print(el, paper) {
+  paper = ['58', '80', 'A4'].includes(paper) ? paper : (['58', '80', 'A4'].includes(state.paper) ? state.paper : '80');
   const old = $('#printarea'); if (old) old.remove();
-  const r = h('div', {id: 'printarea'}, el.cloneNode(true));
-  document.body.append(r); document.body.classList.add('printing');
-  const end = () => { document.body.classList.remove('printing'); r.remove(); window.removeEventListener('afterprint', end); };
+  const oldStyle = $('#pagesize'); if (oldStyle) oldStyle.remove();
+  const r = h('div', {id: 'printarea', class: 'pp-' + paper}, el.cloneNode(true));
+  const st = h('style', {id: 'pagesize'}, P5_PAGE[paper]);
+  document.head.append(st); document.body.append(r); document.body.classList.add('printing');
+  const end = () => { document.body.classList.remove('printing'); r.remove(); st.remove(); window.removeEventListener('afterprint', end); };
   window.addEventListener('afterprint', end);
   setTimeout(end, 180000);
   window.print();

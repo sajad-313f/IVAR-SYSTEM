@@ -59,9 +59,13 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
   function drawHead() {
     clear(head);
     if (!reg) head.append(h('div', {class: 'note'}, 'الصندوق مغلق. افتح الصندوق لاستلام الدفعات. ', can('pos', 'create') ? btn('فتح الصندوق', () => openForm('فتح الصندوق', [{name: 'opening_amount', label: 'الرصيد الافتتاحي (نقداً)', type: 'number', value: 0}], async v => { await POST('/api/register/open', v); loadReg(); }), 'sm pri') : null));
-    else head.append(h('div', {class: 'card row sb'}, h('div', {}, h('b', {}, 'الصندوق مفتوح'), h('div', {class: 'small muted'}, `نقد متوقع: ${money(reg.expected)} • مبيعات: ${money(reg.all_sales)}`)),
-      btn('إغلاق الصندوق', () => openForm('إغلاق الصندوق', [{name: 'counted_amount', label: `النقد المعدود فعلياً (المتوقع ${money(reg.expected)})`, type: 'number', required: true}],
-        async v => { const r = await POST('/api/register/close', v); toast(`المتوقع ${money(r.expected)} • الفرق ${money(r.diff)}`, r.diff ? 'err' : 'ok'); loadReg(); }), 'sm'))); }
+    else head.append(h('div', {class: 'card row sb'}, h('div', {}, h('b', {}, 'الصندوق مفتوح'), h('div', {class: 'small muted'}, `نقد متوقع: ${money(reg.expected)} • مبيعات: ${money(reg.all_sales)}` + (reg.till_out ? ` • مأخوذ من الدخل: ${money(reg.till_out)}` : ''))),
+      btn('إغلاق الصندوق', () => openForm('إغلاق الصندوق', [{name: 'counted_amount', label: `النقد المعدود فعلياً بالدرج (المتوقع ${money(reg.expected)})`, type: 'number', required: true}, {name: 'note', label: 'ملاحظة (اختياري)'}],
+        async v => {
+          const r = await POST('/api/register/close', v); loadReg();
+          const line = (a, b) => h('div', {class: 'row sb', style: 'margin:6px 0'}, h('span', {}, a), h('b', {}, b));
+          modal('تم إغلاق الصندوق', h('div', {}, line('النقد المتوقع', money(r.expected)), r.till_out ? line('منه مأخوذ من الدخل (مشتريات)', money(r.till_out)) : null, line('النقد المعدود', money(r.counted)), line('الفرق', dtext(r.diff)),
+            r.diff < 0 ? h('div', {class: 'note small'}, 'إذا أخذت مبلغاً من الدرج لمشتريات (سكر، شاي، ماء…) خبّر المدير يسجّله من «الدوام والمشتريات» وينصحح الفرق.') : null)); }), 'sm'))); }
   async function loadList() {
     clear(list);
     try {

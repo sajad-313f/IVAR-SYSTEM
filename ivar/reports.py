@@ -36,6 +36,10 @@ def summary(d1, d2):
         "AND o.status IN ('completed','refunded') AND o.completed_at>=? AND o.completed_at<? GROUP BY oi.department", (t, a, b))}
     exp = qone("SELECT COALESCE(SUM(amount),0) s FROM expenses WHERE tenant_id=? AND kind='operating' AND spent_on>=? AND spent_on<=?", (t, d1, d2))['s']
     assets = qone("SELECT COALESCE(SUM(amount),0) s FROM expenses WHERE tenant_id=? AND kind='asset' AND spent_on>=? AND spent_on<=?", (t, d1, d2))['s']
+    # money taken from the till: consumables / other are real costs; goods bought for resale are costed when sold (via the product cost), so they are shown but not counted twice
+    till = {r['kind']: int(r['s']) for r in qall("SELECT p.kind,SUM(p.amount) s FROM till_purchases p JOIN cash_registers r ON r.id=p.register_id WHERE p.tenant_id=? AND p.voided=0 "
+                                                  "AND r.opened_at>=? AND r.opened_at<? GROUP BY p.kind", (t, a, b))}
+    till_exp = till.get('supplies', 0) + till.get('other', 0)
     pay = qone("SELECT COALESCE(SUM(net),0) s FROM payroll WHERE tenant_id=? AND status='paid' AND paid_at>=? AND paid_at<?", (t, a, b))['s']
     waste = qone("SELECT COALESCE(SUM(-qty_delta*unit_cost),0) s FROM stock_moves WHERE tenant_id=? AND reason IN ('waste','spoilage') "
                  "AND created_at>=? AND created_at<?", (t, a, b))['s']
@@ -44,7 +48,8 @@ def summary(d1, d2):
     return {'from': d1, 'to': d2, 'orders': o['n'], 'gross_sales': int(o['gross']), 'returns': int(rets['s']),
             'returns_count': rets['n'], 'discounts': int(o['disc']), 'revenue': revenue, 'cogs': int(cogs),
             'gross_profit': gross_profit, 'operating_expenses': int(exp), 'payroll_paid': int(pay), 'waste_cost': int(waste),
-            'operating_profit': int(gross_profit - exp - pay - waste), 'asset_purchases_excluded': int(assets),
+            'till_expenses': till_exp, 'till_goods': till.get('goods', 0),
+            'operating_profit': int(gross_profit - exp - till_exp - pay - waste), 'asset_purchases_excluded': int(assets),
             'department_revenue': dept, 'avg_invoice': int(o['gross'] / o['n']) if o['n'] else 0}
 
 
@@ -116,7 +121,7 @@ def rep_summary():
     s['by_method'] = {r['method']: r['s'] for r in qall('SELECT method,SUM(amount) s FROM payments WHERE tenant_id=? AND created_at>=? AND created_at<? GROUP BY method',
                                                          (T(), *day_range(d1, d2)))}
     s['definitions'] = {'revenue': 'المبيعات بعد خصم المرتجعات (ليست الربح)', 'gross_profit': 'الإيراد − كلفة البضاعة المباعة',
-                        'operating_profit': 'الربح الإجمالي − المصاريف التشغيلية − الرواتب المدفوعة − الهدر. مشتريات الأصول لا تُحتسب هنا'}
+                        'operating_profit': 'الربح الإجمالي − المصاريف التشغيلية − مشتريات الدخل (مستلزمات/أخرى) − الرواتب المدفوعة − الهدر. مشتريات الأصول وبضاعة البيع المشتراة من الدخل لا تُحتسب هنا (كلفتها تُحسب عند البيع)'}
     return jsonify(s)
 
 
@@ -376,6 +381,10 @@ def settings_put():
                 assert isinstance(w, dict) and all(isinstance(x, (int, float)) and x >= 0 for x in w.values())
             except Exception:  # noqa: BLE001
                 raise ApiError('أوزان الأداء غير صالحة')
+        if k == 'print_paper' and v not in ('58', '80', 'A4'):
+            raise ApiError('عرض الورق: 58 أو 80 أو A4')
+        if k in ('receipt_header', 'receipt_footer'):
+            v = v.strip()[:120]
         if k in ('shift_hours', 'late_grace_minutes', 'billing_rounding', 'max_employee_discount_pct', 'overtime_multiplier',
                  'cash_diff_alert', 'loyalty_iqd_per_point', 'loyalty_point_value'):
             to_num(v, k, 0)

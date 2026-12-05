@@ -100,7 +100,7 @@ python -m ivar.cli platform-admin <email> "<الاسم>"   # إنشاء مدير
 ## 7) الاختبارات
 
 ```bash
-pip install pytest && python -m pytest tests -q     # 27 اختبار
+pip install pytest && python -m pytest tests -q     # 57 اختبار
 ```
 تغطي: التهيئة والقفل وتأكيد البريد (بخادم SMTP وهمي)، الصلاحيات، المشتريات والتكلفة، الخصم الوحيد من المخزون، الجلسات، المرتجعات، الصندوق، التعريفات المالية، الرواتب والأداء، المستندات الخاصة، سجل التدقيق، عزل المستأجرين، النسخ الاحتياطي، رؤوس الأمان.
 
@@ -170,3 +170,16 @@ git fetch origin main && git reset --hard origin/main && bash .devcontainer/upda
 ```
 
 It replaces the code only (the database in `instance/` is untouched), restarts the server (gunicorn or the python fallback) and prints the running build. The same build number (`app version.git commit`) is shown under the login screen and in the menu, next to the interface version, so a stale server or a stale browser tab is visible at a glance.
+
+## Login, sections, photos, till purchases, shift report, peak hours (v4–v5)
+
+Covered by `tests/test_venue.py` (57 tests in total, run with `python -m pytest tests -q`) and by real-browser clicks in Chromium (iPhone-sized and desktop). **Not yet tested on a real iPhone, a real printer, or a public production URL.**
+
+- **Password length is the owner's choice** (Settings → *🔐 الدخول وكلمات المرور*): 1–32 characters. Owner and developer accounts keep the strong rule (10+ letters and digits). Short passwords are only as safe as the network: use them on a private network.
+- **Staff names on the login screen** (off by default; owner switches it on): tap a name, type the password. Only the name and role are listed, never e-mail or phone.
+- **Sections** on the table screen: البراد، العصائر الطبيعية، الأراكيل، التحلاية، مشروبات الطاقة (created for every lounge; owner can add/rename/delete empty ones). Each item has a **photo** (taken from the phone, resized to ≤640 px in the browser, JPEG/PNG/WebP, ≤2 MB, content checked on the server, random file names). Items can be added/edited without leaving the table.
+- **Till purchases (مشتريات من الدخل)** — module `shifts`: money taken from the drawer to buy something (sugar, tea, Pepsi, water). Rule: `expected cash = opening + cash sales − cash returns − till purchases`. Entries are never deleted (they are voided with a reason). One entered after the register was closed is flagged *late* and corrects that shift's expected cash and difference. Safety checks: amount must be ≥ 1 and not bigger than the cash that should be in the drawer, a double-tap within 30 s is refused, shifts closed for more than 7 days are locked. Consumables count as an operating cost in the profit report; goods bought for resale are shown but not double-counted (their cost is taken when sold).
+- **Shortage / surplus** (`#/shifts` → *النقص والزيادة*, `GET /api/reconcile`): per shift, day and cashier; totals; smart notes (net shortage above the alert limit, a cashier short in most of their shifts, till purchases above 10 % of cash sales, registers left open for 16 h+, completed invoices that are not fully paid).
+- **Shift report** (`GET /api/shifts/<id>/report`, `GET /api/shifts/report?from&to`): money block, non-cash totals, till purchases, **discounts (count, total, who made them)**, **hookah count and a full count of every item per section**, cancels/removals/returns per person, busiest hour, warnings, signature lines. Printable on 58 mm, 80 mm or A4 through the browser print dialog. **Only users granted the `shifts` module can open it** (owner/developer always; give a manager the permission with the *⚡ صلاحيات المدير الكاملة* preset in the permissions window). Each view is written to the audit log.
+- **Peak hours** (`GET /api/reports/peak`): orders/revenue/play sessions per hour in Baghdad time, best 3-hour window, busiest weekday.
+- **Printers**: add a printer once (name, paper 58/80/A4, make/model, optional IP). The default printer's paper size is used for receipts and reports; a test page checks the layout. **Limit:** printing goes through the device's print dialog (AirPrint on iPhone, or the computer's printer). Direct printing to a LAN/USB/Bluetooth thermal printer from the website needs a local print agent that is **not included**; the IP/port you enter is stored for that future step and nothing is sent to it. Not verified on a real printer.

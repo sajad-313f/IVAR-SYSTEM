@@ -141,6 +141,16 @@ def seed_categories(tid):
             run('INSERT INTO categories(tenant_id,name,department,sort) VALUES(?,?,?,?)', (tid, name, dept, i))
 
 
+def default_paper(tid=None):
+    """Paper width used for receipts/reports: the default printer's paper, else the lounge setting, else 80mm."""
+    tid = tid or T()
+    r = qone('SELECT paper FROM printers WHERE tenant_id=? AND active=1 AND is_default=1', (tid,))
+    if r and r['paper'] in ('58', '80', 'A4'):
+        return r['paper']
+    v = setting('print_paper', tid)
+    return v if v in ('58', '80', 'A4') else '80'
+
+
 STRICT_PW_ROLES = ('platform_super_admin', 'developer_super_admin')   # these accounts always keep the strong rule
 STRONG_PW_LEN = 10
 
@@ -226,6 +236,7 @@ MODULES = {
     'audit': 'سجل التدقيق', 'assistant': 'المساعد الذكي', 'maintenance': 'صيانة النظام', 'branches': 'الفروع',
     'kitchen': 'شاشة المطبخ والبار', 'bookings': 'الحجوزات', 'tournaments': 'البطولات', 'marketing': 'التسويق والعملاء',
     'cashboxes': 'الخزائن النقدية', 'imports': 'استيراد البيانات',
+    'shifts': 'الدوام والمشتريات من الدخل',
 }
 ROLE_DEFAULTS = {
     'dashboard': {'view'}, 'sessions': {'view', 'create', 'edit'}, 'devices': {'view'},
@@ -344,6 +355,7 @@ SETTING_DEFAULTS = {
     'shift_hours': '8', 'late_grace_minutes': '10', 'billing_rounding': '250',
     'max_employee_discount_pct': '10', 'overtime_multiplier': '1.5', 'default_warehouse_id': '',
     'cash_diff_alert': '5000', 'loyalty_iqd_per_point': '1000', 'loyalty_point_value': '50',
+    'receipt_header': '', 'receipt_footer': 'شكراً لزيارتكم', 'print_paper': '80',      # what the printed receipt / shift report show
     'password_min_length': '10', 'login_show_staff': '0',     # owner-only: shortest allowed password; staff names on the login screen
     'wa_tpl_birthday': 'كل عام وأنت بخير {name} 🎉 فريق {lounge} يتمنى لك يوماً سعيداً، ننتظرك عندنا.',
     'wa_tpl_winback': 'اشتقنالك {name}! 🎮 صارت فترة من آخر زيارة لك في {lounge}. ننتظرك قريباً.',

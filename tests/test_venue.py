@@ -93,7 +93,7 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     assert c.execute("SELECT name,kind,hourly_rate FROM devices").fetchall() == [('OLD-PS', 'ps5', 5000)]
     c.execute("INSERT INTO devices(tenant_id,name,kind) VALUES(1,'Table',?)", ('billiard',))     # new kind now allowed
     assert c.execute("SELECT birthday,marketing_opt_out FROM customers").fetchall() == [(None, 0)]
-    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog'}
+    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till'}
     assert c.execute("SELECT device_id FROM orders WHERE number='S-OLD'").fetchall() == [(1,)]   # old session invoices are tied to their table
     assert c.execute('PRAGMA foreign_key_check').fetchall() == []
     c.close()
@@ -767,3 +767,230 @@ def test_product_photos_are_checked_by_content_size_and_permission_and_served_ba
     assert next(p for p in ok(o.get('/api/products'))['products'] if p['id'] == pid)['image'] is None
     assert Client(env).get('/media/p/' + second).status_code == 404
     ok(o.delete(f'/api/products/{pid}'))
+
+
+# ---------------------------------------------------------------- till purchases, shortage/surplus, shift report, peak hours
+def staff(env, name, perms=None):
+    """A fresh employee that has really signed in and replaced its temporary password; optional extra permissions."""
+    from ivar import core
+    core._hits.clear()
+    o = V['o']
+    slug = ok(o.get('/api/me'))['slug']
+    uid = ok(o.post('/api/users', {'role': 'employee', 'full_name': name, 'password': 'Temp-Pass-1234'}))['id']
+    c = Client(env)
+    ok(c.login(name.lower(), 'Temp-Pass-1234', lounge=slug))
+    ok(c.post('/api/account/password', {'current_password': 'Temp-Pass-1234', 'new_password': 'Work-Pass-5678'}))
+    if perms:
+        ok(o.put(f'/api/users/{uid}/permissions', {'perms': perms}))
+    c2 = Client(env)
+    ok(c2.login(name.lower(), 'Work-Pass-5678', lounge=slug))
+    return uid, c2
+
+
+def sell(cl, lines, pay, discount=None):
+    oid = ok(cl.post('/api/orders', {}))['id']
+    for pid, q in lines:
+        ok(cl.post(f'/api/orders/{oid}/items', {'product_id': pid, 'qty': q}))
+    if discount:
+        ok(cl.post(f'/api/orders/{oid}/discount', {'amount': discount[0], 'reason': discount[1]}))
+    r = ok(cl.post(f'/api/orders/{oid}/pay', {'payments': pay}))
+    assert r['completed'] is True
+    return oid
+
+
+def test_till_purchases_lower_the_expected_cash_and_late_entries_fix_a_closed_shift(env):
+    from ivar.core import today_local
+    o = V['o']
+    cats = {c['name']: c['id'] for c in ok(o.get('/api/categories'))['categories']}
+    V['pep'] = ok(o.post('/api/products', {'name': 'ببسي اختبار', 'price': 1000, 'cost': 600, 'category_id': cats['البراد']}))['id']
+    V['hk'] = ok(o.post('/api/products', {'name': 'أركيلة اختبار', 'price': 5000, 'cost': 1500, 'category_id': cats['الأراكيل']}))['id']
+    V['cake'] = ok(o.post('/api/products', {'name': 'كيك اختبار', 'price': 3000, 'cost': 1000, 'category_id': cats['التحلاية']}))['id']
+    cashier_id, c = staff(env, 'Till Cashier One')
+    mgr_id, m = staff(env, 'Till Manager One', {'shifts': ['view', 'create', 'delete']})
+    V.update(cashier=c, mgr=m, cashier_id=cashier_id)
+    assert c.get('/api/shifts').status_code == 403 and c.post('/api/till/purchases', {}).status_code == 403     # a cashier cannot record or see this
+    ok(c.post('/api/register/open', {'opening_amount': 50000}))
+    reg = ok(c.get('/api/register'))['register']
+    V['reg'] = reg['id']
+    # three invoices: 8 000 - 500 discount, 13 000 split cash/card, 1 000 - 100 discount
+    V['oa'] = sell(c, [(V['pep'], 3), (V['hk'], 1)], [{'method': 'cash', 'amount': 7500}], (500, 'زبون دائم'))
+    V['ob'] = sell(c, [(V['hk'], 2), (V['cake'], 1)], [{'method': 'cash', 'amount': 8000}, {'method': 'card', 'amount': 5000}])
+    V['oc'] = sell(c, [(V['pep'], 1)], [{'method': 'cash', 'amount': 900}], (100, 'خصم'))
+    t = ok(c.get('/api/register'))['register']
+    assert (t['cash_sales'], t['all_sales'], t['till_out'], t['expected']) == (16400, 21400, 0, 66400)
+    # purchases: only the manager side may record them, with checks
+    bad = lambda **kw: m.post('/api/till/purchases', {'register_id': V['reg'], 'description': 'كيلو سكر', 'amount': 2500, **kw}).status_code
+    assert bad(amount=0) == 400 and bad(amount=-5) == 400 and bad(amount='abc') == 400 and bad(description='  ') == 400 and bad(kind='x') == 400
+    assert bad(amount=66401) == 400                                                                          # more than the cash that should be in the drawer
+    assert bad(amount=10 ** 9) == 400 and bad(register_id=None) == 400 and bad(register_id=999999) == 404
+    ok(m.post('/api/till/purchases', {'register_id': V['reg'], 'description': 'كيلو سكر', 'qty_text': '1 كيلو', 'amount': 2500, 'kind': 'supplies'}))
+    assert bad() == 400                                                                                      # same thing twice in a few seconds = double tap
+    pep = ok(m.post('/api/till/purchases', {'register_id': V['reg'], 'description': 'ببسي 6 حبات', 'amount': 6000, 'kind': 'goods'}))
+    assert pep['late'] is False and pep['expected'] == 66400 - 8500
+    t = ok(c.get('/api/register'))['register']
+    assert (t['till_out'], t['expected']) == (8500, 57900)                                                   # the cashier now expects 57 900 in the drawer
+    # cashier counts 53 900 -> a 4 000 shortage, because the tea was never written down
+    r = ok(c.post('/api/register/close', {'counted_amount': 53900, 'note': 'ناقصة'}))
+    assert (r['expected'], r['counted'], r['diff'], r['till_out']) == (57900, 53900, -4000, 8500)
+    row = next(s for s in ok(m.get('/api/shifts'))['shifts'] if s['id'] == V['reg'])
+    assert row['diff'] == -4000 and row['diff_label'] == 'نقص' and row['note'] == 'ناقصة'
+    # the manager adds the forgotten tea afterwards: marked late, and the closed shift is corrected
+    tea = ok(m.post('/api/till/purchases', {'register_id': V['reg'], 'description': 'نص كيلو شاي', 'amount': 4000}))
+    assert tea['late'] is True and tea['expected'] == 53900
+    row = next(s for s in ok(m.get('/api/shifts'))['shifts'] if s['id'] == V['reg'])
+    assert (row['expected'], row['counted'], row['diff'], row['diff_label']) == (53900, 53900, 0, 'مطابق')
+    db_row = db(env).execute('SELECT expected_amount,diff FROM cash_registers WHERE id=?', (V['reg'],)).fetchone()
+    assert tuple(db_row) == (53900, 0)                                                                       # stored numbers agree with the live ones
+    # voiding needs permission and a reason, and never deletes
+    assert c.post(f"/api/till/purchases/{tea['id']}/void", {'reason': 'x'}).status_code == 403
+    assert m.post(f"/api/till/purchases/{tea['id']}/void", {'reason': ' '}).status_code == 400
+    ok(m.post(f"/api/till/purchases/{tea['id']}/void", {'reason': 'سُجّل بالغلط'}))
+    assert m.post(f"/api/till/purchases/{tea['id']}/void", {'reason': 'مرة ثانية'}).status_code == 400
+    assert next(s for s in ok(m.get('/api/shifts'))['shifts'] if s['id'] == V['reg'])['diff'] == -4000     # back to a shortage
+    lst = ok(m.get(f"/api/till/purchases?register_id={V['reg']}"))
+    assert lst['count'] == 2 and lst['total'] == 8500 and any(p['voided'] and p['void_reason'] == 'سُجّل بالغلط' for p in lst['purchases'])
+    tea2 = ok(m.post('/api/till/purchases', {'register_id': V['reg'], 'description': 'شاي نص كيلو', 'amount': 4000}))
+    lst = ok(m.get(f"/api/till/purchases?register_id={V['reg']}"))
+    assert lst['total'] == 12500 and lst['by_kind'] == {'supplies': 6500, 'goods': 6000, 'other': 0}
+    row = next(s for s in ok(m.get('/api/shifts'))['shifts'] if s['id'] == V['reg'])
+    assert (row['till_out'], row['expected'], row['diff']) == (12500, 53900, 0)
+    actions = {r[0] for r in db(env).execute("SELECT action FROM audit_log WHERE action LIKE 'till_purchase%'")}
+    assert actions == {'till_purchase', 'till_purchase_void'}
+    # profit report: consumables are a cost, goods for resale are shown but not double counted
+    s = ok(o.get(f'/api/reports/summary?from={today_local()}&to={today_local()}'))
+    assert s['till_expenses'] == 6500 and s['till_goods'] == 6000
+    assert s['operating_profit'] == s['gross_profit'] - s['operating_expenses'] - s['till_expenses'] - s['payroll_paid'] - s['waste_cost']
+    assert tea2['late'] is True
+
+
+def test_shift_report_has_money_discounts_item_counts_hookahs_and_is_manager_only(env):
+    m, c, o = V['mgr'], V['cashier'], V['o']
+    assert c.get(f"/api/shifts/{V['reg']}/report").status_code == 403 and c.get('/api/shifts/report').status_code == 403
+    assert V['e'].get(f"/api/shifts/{V['reg']}/report").status_code == 403
+    assert m.get('/api/shifts/999999/report').status_code == 404
+    rep = ok(m.get(f"/api/shifts/{V['reg']}/report"))
+    mo = rep['money']
+    assert (mo['opening'], mo['cash_sales'], mo['cash_returns'], mo['till_out'], mo['expected_cash'], mo['counted'], mo['diff'], mo['diff_label']) == (50000, 16400, 0, 12500, 53900, 53900, 0, 'مطابق')
+    assert mo['by_method']['cash'] == 16400 and mo['by_method']['card'] == 5000 and mo['sales_all_methods'] == 21400 and mo['net_income'] == 21400
+    assert (mo['orders'], mo['gross_orders_total'], mo['avg_invoice']) == (3, 21400, 7133)
+    assert rep['all_closed'] is True and rep['shifts'][0]['cashier'] == 'Till Cashier One' and rep['generated_by'] == 'Till Manager One'
+    d = rep['discounts']                                                                                        # two discounts, both by the cashier
+    assert (d['count'], d['total']) == (2, 600) and d['by_user'] == [{'user': 'Till Cashier One', 'count': 2, 'total': 600}]
+    assert d['list'][0]['amount'] == 500 and d['list'][0]['reason'] == 'زبون دائم'
+    sold = rep['sold']
+    assert sold['hookah'] == 3 and sold['products_qty'] == 8                                                    # 1 + 2 hookahs; 4 + 3 + 1 items
+    secs = {s['name']: s for s in sold['sections']}
+    assert (secs['البراد']['qty'], secs['البراد']['amount']) == (4, 4000) and (secs['الأراكيل']['qty'], secs['الأراكيل']['amount']) == (3, 15000)
+    assert (secs['التحلاية']['qty'], secs['التحلاية']['amount']) == (1, 3000)
+    assert secs['البراد']['items'] == [{'name': 'ببسي اختبار', 'qty': 4, 'amount': 4000}]
+    assert rep['till']['count'] == 3 and rep['till']['total'] == 12500 and any(p['voided'] for p in rep['till']['list'])
+    assert rep['till']['by_kind']['goods'] == 6000 and any(p['late'] for p in rep['till']['list'])
+    assert any('بعد إغلاق الصندوق' in w for w in rep['warnings']) and not any('ما زال مفتوحاً' in w for w in rep['warnings'])
+    assert rep['peak'] and 0 <= rep['peak']['hour'] <= 23 and rep['peak']['orders'] == 3
+    day = ok(m.get('/api/shifts/report'))
+    assert V['reg'] in [s['id'] for s in day['shifts']] and day['money']['till_out'] >= 12500
+    assert m.get('/api/shifts/report?from=2001-01-01&to=2001-01-02').status_code == 404                        # nothing that day
+    assert m.get('/api/shifts/report?from=zz').status_code == 400
+    assert db(env).execute("SELECT COUNT(*) FROM audit_log WHERE action='shift_report'").fetchone()[0] >= 2     # who looked at it is recorded
+
+
+def test_shortage_surplus_reconciliation_flags_repeated_shortages_and_unclosed_registers(env):
+    m, o = V['mgr'], V['o']
+    uid, d = staff(env, 'Till Cashier Two')
+    for i, counted in enumerate((44000, 45000, 43000)):                                                          # three shifts, each short (expected 50 000)
+        ok(d.post('/api/register/open', {'opening_amount': 50000}))
+        r = ok(d.post('/api/register/close', {'counted_amount': counted}))
+        assert r['diff'] == counted - 50000
+    ok(d.post('/api/register/open', {'opening_amount': 1000}))
+    ok(d.post('/api/register/close', {'counted_amount': 1500}))                                                  # one surplus of 500
+    from ivar.core import today_local
+    rec = ok(m.get(f'/api/reconcile?from={today_local()}&to={today_local()}'))
+    row = next(x for x in rec['by_cashier'] if x['user'] == 'Till Cashier Two')
+    assert (row['shifts'], row['short_shifts'], row['shortage'], row['surplus'], row['net']) == (4, 3, 6000 + 5000 + 7000 - 0, 500, 500 - 18000)
+    one = next(x for x in rec['by_cashier'] if x['user'] == 'Till Cashier One')
+    assert one['net'] == 0 and one['till_out'] == 12500
+    t = rec['totals']
+    assert t['net'] == t['surplus'] - t['shortage'] and sum(x['diff'] for x in rec['by_day']) == t['net']      # every number adds up
+    assert any(i['level'] == 'bad' and 'Till Cashier Two' in i['text'] and '3' in i['text'] for i in rec['insights'])
+    assert rec['unpaid_orders'] == [] and rec['totals']['sales_by_method']['card'] >= 5000
+    assert m.get('/api/reconcile?from=bad').status_code == 400 and V['cashier'].get('/api/reconcile').status_code == 403
+    # a register left open is listed, and does not count as a shortage until it is counted
+    ok(d.post('/api/register/open', {'opening_amount': 100}))
+    rec = ok(m.get(f'/api/reconcile?from={today_local()}&to={today_local()}'))
+    assert rec['totals']['open'] >= 1 and next(x for x in rec['shifts'] if x['cashier'] == 'Till Cashier Two' and x['status'] == 'open')['diff'] is None
+    sh = ok(m.get('/api/shifts'))
+    assert any(s['status'] == 'open' for s in sh['shifts']) and sh['totals']['shortage'] >= 18000
+    ok(d.post('/api/register/close', {'counted_amount': 100}))
+
+
+def test_old_closed_shifts_are_locked_and_peak_hours_are_computed_in_baghdad_time(env):
+    m, o = V['mgr'], V['o']
+    con = sqlite3.connect(env.config['DB_PATH'])
+    # the invoices of the first shift are moved to a fixed past day so the peak hours can be checked exactly (Baghdad = UTC+3)
+    for oid, ts in ((V['oa'], '2026-01-10T18:10:00Z'), (V['ob'], '2026-01-10T18:40:00Z'), (V['oc'], '2026-01-10T11:00:00Z')):
+        con.execute('UPDATE orders SET completed_at=? WHERE id=?', (ts, oid))
+    con.commit()
+    pk = ok(m.get('/api/reports/peak?from=2026-01-10&to=2026-01-10'))
+    assert pk['orders'] == 3 and pk['enough_data'] is False
+    h = {x['hour']: x for x in pk['hours']}
+    assert (h[21]['orders'], h[21]['revenue']) == (2, 20500) and (h[14]['orders'], h[14]['revenue']) == (1, 900) and h[18]['orders'] == 0
+    assert pk['top_hours'][0]['hour'] == 21 and pk['top_hours'][0]['label'] == '21:00 – 22:00' and pk['top_hours'][1]['hour'] == 14
+    bw = pk['best_window']
+    assert bw['revenue'] == 20500 and 21 in [(bw['start'] + k) % 24 for k in range(3)]
+    assert pk['top_day']['name'] == 'السبت' and pk['top_day']['revenue'] == 21400                                 # 2026-01-10 is a Saturday
+    assert V['cashier'].get('/api/reports/peak').status_code == 403 and ok(o.get('/api/reports/peak'))['hours'][0]['hour'] == 0
+    assert Client(env).get('/api/reports/peak').status_code == 401 and Client(env).get('/api/shifts').status_code == 401        # signed-out visitors get nothing
+    # a shift closed more than 7 days ago can no longer be changed
+    con.execute('UPDATE cash_registers SET closed_at=? WHERE id=?', ('2026-01-10T20:00:00Z', V['reg']))
+    con.commit()
+    r = m.post('/api/till/purchases', {'register_id': V['reg'], 'description': 'متأخر جداً', 'amount': 100})
+    assert r.status_code == 400 and '7' in r.get_json()['error']
+    last = ok(m.get(f"/api/till/purchases?register_id={V['reg']}"))['purchases'][0]
+    assert m.post(f"/api/till/purchases/{last['id']}/void", {'reason': 'قديم'}).status_code == 400
+    con.close()
+
+
+def test_printers_are_added_in_one_step_with_a_default_and_validated(env):
+    o, e = V['o'], V['e']
+    assert e.post('/api/printers', {'name': 'X'}).status_code == 403
+    a = ok(o.post('/api/printers', {'name': 'طابعة الكاشير', 'paper': '80'}))
+    assert a['is_default'] is True                                                                              # the first one is the default, connection = this device
+    me = ok(o.get('/api/me'))
+    assert me['print_paper'] == '80' and 'receipt_footer' in me and 'receipt_header' in me                       # the app learns the paper size on sign-in
+    row = next(p for p in ok(o.get('/api/printers'))['printers'] if p['id'] == a['id'])
+    assert row['connection'] == 'browser' and row['paper'] == '80' and row['is_default'] == 1
+    for bad in ({'name': ''}, {'name': 'x', 'paper': '100'}, {'name': 'x', 'connection': 'fax'}, {'name': 'x', 'port': 70000}, {'name': 'x', 'port': 'abc'}):
+        assert o.post('/api/printers', bad).status_code == 400
+    b = ok(o.post('/api/printers', {'name': 'طابعة 58', 'paper': '58', 'connection': 'lan', 'ip': '192.168.1.50', 'port': 9100, 'manufacturer': 'Xprinter', 'model': 'XP-58'}))
+    assert b['is_default'] is False
+    ok(o.patch(f"/api/printers/{b['id']}", {'is_default': True, 'paper': 'A4'}))
+    ps = {p['id']: p for p in ok(o.get('/api/printers'))['printers']}
+    assert ps[b['id']]['is_default'] == 1 and ps[a['id']]['is_default'] == 0 and ps[b['id']]['paper'] == 'A4'
+    assert sum(p['is_default'] for p in ps.values()) == 1 and list(ps)[0] == b['id']                            # the default is listed first
+    assert ok(o.get('/api/me'))['print_paper'] == 'A4'                                                          # the default printer decides the paper
+    assert o.patch(f"/api/printers/{b['id']}", {}).status_code == 400 and o.patch('/api/printers/999999', {'name': 'x'}).status_code == 404
+    ok(o.delete(f"/api/printers/{b['id']}"))
+    ps = {p['id']: p for p in ok(o.get('/api/printers'))['printers']}
+    assert ps[a['id']]['is_default'] == 1                                                                       # deleting the default promotes another
+    ok(o.delete(f"/api/printers/{a['id']}"))
+    assert o.put('/api/settings', {'print_paper': '100'}).status_code == 400
+    ok(o.put('/api/settings', {'print_paper': '58', 'receipt_header': 'ج ' * 100, 'receipt_footer': 'شكراً'}))
+    s = ok(o.get('/api/settings'))['settings']
+    assert s['print_paper'] == '58' and len(s['receipt_header']) <= 120
+    ok(o.put('/api/settings', {'print_paper': '80'}))
+
+
+def test_front_end_scripts_do_not_redeclare_each_others_top_level_names(env):
+    """All pages share one global scope: a repeated `const x` in a second file is a SyntaxError that silently kills that whole file."""
+    import collections
+    import glob
+    import re
+    seen = collections.defaultdict(list)
+    for f in sorted(glob.glob(os.path.join(os.path.dirname(__file__), '..', 'ivar', 'static', '*.js'))):
+        if f.endswith('sw.js'):
+            continue
+        for line in open(f, encoding='utf-8'):
+            m = re.match(r'^(?:async\s+)?(?:const|let|var|function\*?)\s+([A-Za-z_$][\w$]*)', line)
+            if m:
+                seen[m.group(1)].append(os.path.basename(f))
+    assert {k: v for k, v in seen.items() if len(v) > 1} == {}

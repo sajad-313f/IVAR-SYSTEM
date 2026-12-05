@@ -1264,11 +1264,13 @@ def register_state():
 
 
 def register_totals(reg):
+    """Cash that should be in the drawer: opening + cash sales - cash returns - money taken out to buy things (till purchases)."""
     cash = qone("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE register_id=? AND method='cash'", (reg['id'],))['s']
     allp = qone('SELECT COALESCE(SUM(amount),0) s FROM payments WHERE register_id=?', (reg['id'],))['s']
     ret_cash = qone("SELECT COALESCE(SUM(amount),0) s FROM returns WHERE register_id=? AND method='cash'", (reg['id'],))['s']
-    return {'cash_sales': cash, 'all_sales': allp, 'cash_returns': ret_cash,
-            'expected': reg['opening_amount'] + cash - ret_cash}
+    till = qone('SELECT COALESCE(SUM(amount),0) s FROM till_purchases WHERE register_id=? AND voided=0', (reg['id'],))['s']
+    return {'cash_sales': cash, 'all_sales': allp, 'cash_returns': ret_cash, 'till_out': till,
+            'expected': reg['opening_amount'] + cash - ret_cash - till}
 
 
 @bp.post('/register/open')
@@ -1289,47 +1291,95 @@ def register_close():
     reg = qone("SELECT * FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
     if not reg:
         raise ApiError('لا يوجد صندوق مفتوح')
-    counted = to_int(body().get('counted_amount'), 'المبلغ المعدود', 0)
+    d = body()
+    counted = to_int(d.get('counted_amount'), 'المبلغ المعدود', 0)
+    note = clean(d.get('note'), 200) or None
     t = register_totals(reg)
     diff = counted - t['expected']
-    run("UPDATE cash_registers SET status='closed',closed_at=?,counted_amount=?,expected_amount=?,diff=? WHERE id=?",
-        (now(), counted, t['expected'], diff, reg['id']))
-    audit('register_close', 'register', reg['id'], new={'expected': t['expected'], 'counted': counted, 'diff': diff})
-    return jsonify({'expected': t['expected'], 'counted': counted, 'diff': diff})
+    run("UPDATE cash_registers SET status='closed',closed_at=?,counted_amount=?,expected_amount=?,diff=?,note=? WHERE id=?",
+        (now(), counted, t['expected'], diff, note, reg['id']))
+    audit('register_close', 'register', reg['id'], new={'expected': t['expected'], 'counted': counted, 'diff': diff, 'till_out': t['till_out']})
+    return jsonify({'expected': t['expected'], 'counted': counted, 'diff': diff, 'till_out': t['till_out']})
 
 
 # ================================================================ printers
+PRINTER_CONNS = ('browser', 'usb', 'lan', 'wifi', 'bluetooth')
+PAPERS = ('58', '80', 'A4')
+
+
+def _printer_fields(d, partial=False):
+    f = {}
+    if not partial or 'name' in d:
+        f['name'] = clean(d.get('name'), 60)
+        if not f['name']:
+            raise ApiError('اسم الطابعة مطلوب')
+    if 'connection' in d:
+        if d['connection'] not in PRINTER_CONNS:
+            raise ApiError('نوع الاتصال غير صالح')
+        f['connection'] = d['connection']
+    if 'paper' in d:
+        if str(d['paper']) not in PAPERS:
+            raise ApiError('عرض الورق: 58 أو 80 أو A4')
+        f['paper'] = str(d['paper'])
+    for k in ('manufacturer', 'model', 'serial', 'ip'):
+        if k in d:
+            f[k] = clean(d.get(k), 60) or None
+    if 'port' in d:
+        f['port'] = None if d['port'] in (None, '') else to_int(d['port'], 'المنفذ', 1)
+        if f['port'] is not None and f['port'] > 65535:
+            raise ApiError('المنفذ من 1 إلى 65535')
+    if 'departments' in d:
+        f['departments'] = ','.join(x for x in (d.get('departments') or []) if x in ('cashier', 'mini_bar', 'hookah'))
+    return f
+
+
 @bp.get('/printers')
 @need('printers', 'view')
 def printers_list():
-    return jsonify({'printers': qall('SELECT * FROM printers WHERE tenant_id=? AND active=1', (T(),))})
+    return jsonify({'printers': qall('SELECT * FROM printers WHERE tenant_id=? AND active=1 ORDER BY is_default DESC,id', (T(),))})
 
 
 @bp.post('/printers')
 @need('printers', 'configure')
 def printers_create():
     d = body()
-    name = clean(d.get('name'))
-    if not name:
-        raise ApiError('اسم الطابعة مطلوب')
-    conn = d.get('connection', 'lan')
-    if conn not in ('usb', 'lan', 'wifi', 'bluetooth'):
-        raise ApiError('نوع الاتصال غير صالح')
-    depts = [x for x in (d.get('departments') or []) if x in ('cashier', 'mini_bar', 'hookah')]
-    pid = run('INSERT INTO printers(tenant_id,name,manufacturer,model,serial,connection,ip,port,paper,departments) '
-              'VALUES(?,?,?,?,?,?,?,?,?,?)',
-              (T(), name, clean(d.get('manufacturer'), 60), clean(d.get('model'), 60), clean(d.get('serial'), 60), conn,
-               clean(d.get('ip'), 60), d.get('port'), d.get('paper', '80') if d.get('paper') in ('58', '80') else '80',
-               ','.join(depts))).lastrowid
-    audit('printer_create', 'printer', pid, new=d)
-    return jsonify({'id': pid})
+    f = _printer_fields(d)
+    f.setdefault('connection', 'browser')
+    f.setdefault('paper', setting('print_paper') if setting('print_paper') in PAPERS else '80')
+    first = not qone('SELECT 1 FROM printers WHERE tenant_id=? AND active=1', (T(),))
+    f['is_default'] = 1 if (first or d.get('is_default')) else 0
+    if f['is_default']:
+        run('UPDATE printers SET is_default=0 WHERE tenant_id=?', (T(),))
+    pid = run('INSERT INTO printers(tenant_id,' + ','.join(f) + ') VALUES(?,' + ','.join('?' * len(f)) + ')', (T(), *f.values())).lastrowid
+    audit('printer_create', 'printer', pid, new=f)
+    return jsonify({'id': pid, 'is_default': bool(f['is_default'])})
+
+
+@bp.patch('/printers/<int:pid>')
+@need('printers', 'configure')
+def printers_update(pid):
+    p = own('printers', pid, 'الطابعة', 'AND active=1')
+    d = body()
+    f = _printer_fields(d, partial=True)
+    if d.get('is_default'):
+        run('UPDATE printers SET is_default=0 WHERE tenant_id=?', (T(),))
+        f['is_default'] = 1
+    if not f:
+        raise ApiError('لا تغييرات')
+    run('UPDATE printers SET ' + ','.join(f'{k}=?' for k in f) + ' WHERE id=?', (*f.values(), pid))
+    audit('printer_update', 'printer', pid, old={k: p[k] for k in f}, new=f)
+    return jsonify({'ok': True})
 
 
 @bp.delete('/printers/<int:pid>')
 @need('printers', 'configure')
 def printers_delete(pid):
-    own('printers', pid, 'الطابعة')
-    run('UPDATE printers SET active=0 WHERE id=?', (pid,))
+    p = own('printers', pid, 'الطابعة', 'AND active=1')
+    run('UPDATE printers SET active=0,is_default=0 WHERE id=?', (pid,))
+    if p['is_default']:
+        nxt = qone('SELECT id FROM printers WHERE tenant_id=? AND active=1 ORDER BY id LIMIT 1', (T(),))
+        if nxt:
+            run('UPDATE printers SET is_default=1 WHERE id=?', (nxt['id'],))
     audit('printer_archive', 'printer', pid)
     return jsonify({'ok': True})
 

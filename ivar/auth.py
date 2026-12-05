@@ -8,7 +8,7 @@ from flask import Blueprint, current_app, g, jsonify, make_response, request
 from .core import (ACTIONS, ACTION_LABELS, MODULES, ROLES, STATUSES, ApiError, T, audit, body, check_pw,
                    client_ip, commit, create_session, hash_pw, has, iso, login_required, make_token, norm_name,
                    now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
-                   password_min, seed_categories, send_email, set_cookie, setting, use_token, valid_email, validate_password)
+                   default_paper, password_min, seed_categories, send_email, set_cookie, setting, use_token, valid_email, validate_password)
 
 bp = Blueprint('auth', __name__, url_prefix='/api')
 LOCK_AFTER = 8
@@ -187,8 +187,10 @@ def logout():
 @login_required
 def me():
     t = (qone('SELECT name,slug FROM tenants WHERE id=?', (g.user['tenant_id'],)) or {}) if g.user.get('tenant_id') else {}
+    tid = g.user.get('tenant_id')
+    pr = {'print_paper': default_paper(tid), 'receipt_header': setting('receipt_header', tid) or '', 'receipt_footer': setting('receipt_footer', tid)} if tid else {}
     return jsonify({'user': public_user(g.user), 'csrf': g.sess['csrf'], 'business_name': t.get('name'), 'slug': t.get('slug'),
-                    'password_min': password_min(g.user.get('tenant_id'), g.user['role'])})
+                    'password_min': password_min(g.user.get('tenant_id'), g.user['role']), **pr})
 
 
 # ---------------------------------------------------------------- account self-service

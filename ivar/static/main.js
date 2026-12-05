@@ -1,6 +1,6 @@
 'use strict';
 /* Router, application shell and boot */
-const ORDER = ['home', 'lounge', 'plans', 'pos', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'maintenance', 'platform', 'account'];
+const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'maintenance', 'platform', 'account'];
 const allowed = id => { const p = PAGES[id]; if (!p || p.hidden || !state.user) return false; const plat = state.user.role === 'platform_super_admin'; if (p.platform) return plat; if (plat) return id === 'account'; return !p.perm || can(p.perm[0], p.perm[1]); };
 const BOTTOM = ['home', 'lounge', 'pos'];
 const NUMARG = {order: ['pos', 'view'], table: ['sessions', 'view']};     // hidden pages opened with a numeric id: #/order/12, #/table/5
@@ -60,7 +60,7 @@ async function boot() {
     if (st.needs_setup && !/^#\/(setup|menu|book|t)\b/.test(location.hash)) { location.hash = '#/setup'; }
   } catch (e) { toast(e.message, 'err'); }
   // always refresh from the server: right after a login the lounge name / slug / password rule must replace the defaults
-  try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main'; state.pwMin = me.password_min || 10; } catch (e) { /* not signed in */ }
+  try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main'; state.pwMin = me.password_min || 10; state.paper = me.print_paper || '80'; state.rcHeader = me.receipt_header || ''; state.rcFooter = me.receipt_footer == null ? 'شكراً لزيارتكم' : me.receipt_footer; } catch (e) { /* not signed in */ }
   route();
 }
 
