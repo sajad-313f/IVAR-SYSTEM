@@ -306,3 +306,17 @@ a.btn{text-decoration:none;color:var(--text)}
 .who{display:flex;align-items:center;gap:10px;min-height:58px;padding:10px 12px;border-radius:14px;border:1px solid var(--line2);background:var(--panel);color:inherit;font:inherit;text-align:start;cursor:pointer;width:100%}
 .who:active{transform:scale(.985)}.who .av{width:40px;height:40px;flex:none;font-size:16px}.who .wn{display:grid;min-width:0}.who .wn b{overflow-wrap:anywhere}.who .wn small{color:var(--mut)}
 .who-on{margin-bottom:14px;border-color:rgba(139,92,246,.6);cursor:default}
+
+/* v4: item tiles with photos, photo picker in forms */
+.tp-products .prod{padding:6px;min-height:0;position:relative;overflow:hidden}
+.tp-products .pr{display:grid;gap:3px;width:100%;justify-items:center}
+.pimg{display:block;width:100%;aspect-ratio:3/2;border-radius:12px;overflow:hidden;background:linear-gradient(145deg,rgba(34,211,238,.14),rgba(139,92,246,.16) 55%,rgba(236,72,153,.14));margin-bottom:3px}
+.pimg img{display:block;width:100%;height:100%;object-fit:cover}.pic{display:grid;place-items:center;width:100%;height:100%;font-size:34px}
+.tp-products .pr b{font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.prod.editing{border-style:dashed;border-color:var(--acc2)}.prod .pe{position:absolute;inset-block-start:8px;inset-inline-start:8px;background:rgba(0,0,0,.55);border-radius:99px;width:28px;height:28px;display:grid;place-items:center;font-size:14px}
+.ph-box{display:flex;align-items:center;gap:12px;margin:6px 0 4px}.ph-prev{width:84px;height:64px;border-radius:12px;overflow:hidden;flex:none;display:grid;place-items:center;font-size:26px;background:var(--panel);border:1px dashed var(--line2)}
+.ph-prev img{width:100%;height:100%;object-fit:cover}.ph-btns{display:flex;gap:8px;flex-wrap:wrap}
+
+.sec-list{display:grid;gap:8px;margin-top:8px}.sec-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.sec-ic{font-size:24px;width:36px;text-align:center}.sec-nm{flex:1;display:grid;min-width:0}.sec-nm b{overflow-wrap:anywhere}
+.pthumb{display:grid;place-items:center;width:44px;height:44px;border-radius:10px;overflow:hidden;background:var(--panel);font-size:22px}.pthumb img{width:100%;height:100%;object-fit:cover}

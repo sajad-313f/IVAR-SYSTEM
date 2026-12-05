@@ -8,7 +8,7 @@ from flask import Blueprint, current_app, g, jsonify, make_response, request
 from .core import (ACTIONS, ACTION_LABELS, MODULES, ROLES, STATUSES, ApiError, T, audit, body, check_pw,
                    client_ip, commit, create_session, hash_pw, has, iso, login_required, make_token, norm_name,
                    now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
-                   password_min, send_email, set_cookie, setting, use_token, valid_email, validate_password)
+                   password_min, seed_categories, send_email, set_cookie, setting, use_token, valid_email, validate_password)
 
 bp = Blueprint('auth', __name__, url_prefix='/api')
 LOCK_AFTER = 8
@@ -55,6 +55,7 @@ def setup():
               (lounge, 'main', 'active', 'owner', now())).lastrowid
     run('INSERT INTO branches(tenant_id,name) VALUES(?,?)', (tid, 'الفرع الرئيسي'))
     run('INSERT INTO warehouses(tenant_id,name) VALUES(?,?)', (tid, 'المخزن الرئيسي'))
+    seed_categories(tid)
     run('INSERT INTO settings(tenant_id,key,value) VALUES(?,?,?)', (tid, 'business_name', lounge))
     uid = run('INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,phone,password_hash,created_at) '
               'VALUES(?,?,?,?,?,?,?,?,?)',

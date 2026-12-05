@@ -1,5 +1,7 @@
 """Venue features (bookings, kitchen, tournaments, CRM, loyalty redemption, cash boxes, reports, CSV import).
 Ordered tests sharing one database; they log in on their own so the file also runs alone."""
+import base64
+import io
 import os
 import sqlite3
 import tempfile
@@ -91,7 +93,7 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     assert c.execute("SELECT name,kind,hourly_rate FROM devices").fetchall() == [('OLD-PS', 'ps5', 5000)]
     c.execute("INSERT INTO devices(tenant_id,name,kind) VALUES(1,'Table',?)", ('billiard',))     # new kind now allowed
     assert c.execute("SELECT birthday,marketing_opt_out FROM customers").fetchall() == [(None, 0)]
-    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables'}
+    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog'}
     assert c.execute("SELECT device_id FROM orders WHERE number='S-OLD'").fetchall() == [(1,)]   # old session invoices are tied to their table
     assert c.execute('PRAGMA foreign_key_check').fetchall() == []
     c.close()
@@ -704,3 +706,64 @@ def test_login_screen_staff_list_is_off_by_default_hides_contact_details_and_sig
     assert ok(pub.get(q))['enabled'] is False
     assert pub.post('/api/login', {'user_id': uid, 'password': 'List-Pick-1234x'}).status_code == 401
     ok(o.patch(f'/api/users/{uid}', {'status': 'archived'}))
+
+
+PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
+
+
+def upload(cl, pid, data, name='p.png'):
+    return cl.req('post', f'/api/products/{pid}/image', data={'file': (io.BytesIO(data), name)}, content_type='multipart/form-data')
+
+
+def test_default_sections_exist_in_order_and_can_be_renamed_reordered_and_removed_safely(env):
+    o, e = V['o'], V['e']
+    cats = ok(o.get('/api/categories'))['categories']
+    want = ['البراد', 'العصائر الطبيعية', 'الأراكيل', 'التحلاية', 'مشروبات الطاقة']
+    got = [c['name'] for c in cats if c['name'] in want]
+    assert got == want                                                       # all five sections, in the order the owner asked for
+    assert {c['name']: c['department'] for c in cats}['الأراكيل'] == 'hookah'
+    assert all('n' in c for c in cats)
+    assert e.post('/api/categories', {'name': 'X', 'department': 'mini_bar'}).status_code == 403
+    assert o.post('/api/categories', {'name': 'البراد', 'department': 'mini_bar'}).status_code == 400          # no duplicates
+    cid = ok(o.post('/api/categories', {'name': 'المكسيكي', 'department': 'mini_bar'}))['id']
+    pid = ok(o.post('/api/products', {'name': 'مشروب مكسيكي', 'price': 3000, 'category_id': cid}))['id']
+    assert next(c for c in ok(o.get('/api/categories'))['categories'] if c['id'] == cid)['n'] == 1
+    assert o.delete(f'/api/categories/{cid}').status_code == 400                                              # section still has an item
+    assert o.patch(f'/api/categories/{cid}', {'name': 'البراد'}).status_code == 400 and o.patch(f'/api/categories/{cid}', {}).status_code == 400
+    assert o.patch(f'/api/categories/{cid}', {'department': 'nope'}).status_code == 400
+    ok(o.patch(f'/api/categories/{cid}', {'name': 'المشروبات المكسيكية', 'department': 'hookah'}))
+    prod = next(p for p in ok(o.get('/api/products'))['products'] if p['id'] == pid)
+    assert prod['department'] == 'hookah' and prod['category_name'] == 'المشروبات المكسيكية'                      # items follow their section's department
+    ok(o.patch(f'/api/categories/{cid}', {'sort': 0}))
+    assert ok(o.get('/api/categories'))['categories'][0]['id'] == cid
+    ok(o.delete(f'/api/products/{pid}'))
+    ok(o.delete(f'/api/categories/{cid}'))
+    assert cid not in [c['id'] for c in ok(o.get('/api/categories'))['categories']]
+
+
+def test_product_photos_are_checked_by_content_size_and_permission_and_served_back(env):
+    o, e = V['o'], V['e']
+    pid = ok(o.post('/api/products', {'name': 'مشروب بصورة', 'price': 2500}))['id']
+    assert upload(e, pid, PNG).status_code == 403                                                              # employees cannot change photos
+    assert o.req('post', f'/api/products/{pid}/image').status_code == 400                                    # no file at all
+    assert upload(o, pid, b'<?php echo 1; ?>' + b'x' * 50, 'evil.png').status_code == 400                      # name says png, bytes say no
+    assert upload(o, pid, b'\x89PNG\r\n\x1a\n' + b'0' * (2 * 1024 * 1024 + 1)).status_code == 400            # too big
+    assert upload(o, 999999, PNG).status_code == 404
+    name = ok(upload(o, pid, PNG))['image']
+    import re
+    assert re.fullmatch(r'[0-9a-f]{24}\.png', name)
+    prod = next(p for p in ok(e.get('/api/products'))['products'] if p['id'] == pid)
+    assert prod['image'] == name                                                                              # the picker sees it
+    r = Client(env).get('/media/p/' + name)
+    assert r.status_code == 200 and r.data == PNG and r.mimetype == 'image/png' and 'immutable' in r.headers['Cache-Control']
+    path = os.path.join(env.config['UPLOAD_DIR'], 'products', name)
+    assert os.path.exists(path)
+    second = ok(upload(o, pid, b'\xff\xd8\xff\xe0' + b'0' * 40, 'a.jpg'))['image']                          # replacing removes the old file
+    assert second.endswith('.jpg') and not os.path.exists(path) and Client(env).get('/media/p/' + name).status_code == 404
+    for bad in ('../x.png', 'zz.png', second.replace('.jpg', '.gif'), '..%2f..%2fetc%2fpasswd'):
+        assert Client(env).get('/media/p/' + bad).status_code == 404
+    assert e.delete(f'/api/products/{pid}/image').status_code == 403
+    ok(o.delete(f'/api/products/{pid}/image'))
+    assert next(p for p in ok(o.get('/api/products'))['products'] if p['id'] == pid)['image'] is None
+    assert Client(env).get('/media/p/' + second).status_code == 404
+    ok(o.delete(f'/api/products/{pid}'))

@@ -131,6 +131,16 @@ def check_pw(pw, stored):
         return False
 
 
+DEFAULT_CATEGORIES = [('البراد', 'mini_bar'), ('العصائر الطبيعية', 'mini_bar'), ('الأراكيل', 'hookah'), ('التحلاية', 'mini_bar'), ('مشروبات الطاقة', 'mini_bar')]
+
+
+def seed_categories(tid):
+    """The ready-made sections every new lounge starts with (the owner can rename, add or archive them)."""
+    for i, (name, dept) in enumerate(DEFAULT_CATEGORIES, 1):
+        if not qone('SELECT 1 FROM categories WHERE tenant_id=? AND name=?', (tid, name)):
+            run('INSERT INTO categories(tenant_id,name,department,sort) VALUES(?,?,?,?)', (tid, name, dept, i))
+
+
 STRICT_PW_ROLES = ('platform_super_admin', 'developer_super_admin')   # these accounts always keep the strong rule
 STRONG_PW_LEN = 10
 

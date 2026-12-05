@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 
 from .core import (ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, now, now_dt,
-                   own, qall, qone, run, send_email, to_int, today_local, SETTING_DEFAULTS)
+                   own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS)
 from .hr import performance_data, period_range
 from .inventory import items_list
 from .reports import game_usage, peak_hours, summary, top_products
@@ -331,6 +331,7 @@ def tenants_create():
               (name, slug, 'active', plan, mx, trial, now())).lastrowid
     run('INSERT INTO branches(tenant_id,name) VALUES(?,?)', (tid, 'الفرع الرئيسي'))
     run('INSERT INTO warehouses(tenant_id,name) VALUES(?,?)', (tid, 'المخزن الرئيسي'))
+    seed_categories(tid)
     uid = run('INSERT INTO users(tenant_id,role,email,full_name,name_norm,password_hash,must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?)',
               (tid, 'owner', email, oname, norm_name(oname), hash_pw(secrets.token_urlsafe(24)), 1, now())).lastrowid
     tok = make_token(uid, 'password_reset', hours=72)

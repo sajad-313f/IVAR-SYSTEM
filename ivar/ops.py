@@ -1,10 +1,12 @@
 """Lounge operations: devices, games, sessions, catalogue, customers, POS, printing, QR ordering."""
 import json
 import math
+import os
 import re
+import secrets
 import sqlite3
 
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 
 from datetime import datetime, timedelta
 
@@ -586,7 +588,8 @@ def product_cost(p):
 @bp.get('/categories')
 @need('products', 'view')
 def cats_list():
-    return jsonify({'categories': qall('SELECT * FROM categories WHERE tenant_id=? AND active=1 ORDER BY name', (T(),)),
+    return jsonify({'categories': qall('SELECT c.*,(SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.active=1) n '
+                                       'FROM categories c WHERE c.tenant_id=? AND c.active=1 ORDER BY c.sort,c.name', (T(),)),
                     'departments': DEPTS})
 
 
@@ -597,10 +600,50 @@ def cats_create():
     name = clean(d.get('name'))
     dept = d.get('department', 'mini_bar')
     if not name or dept not in ('mini_bar', 'hookah'):
-        raise ApiError('اسم التصنيف والقسم (mini_bar/hookah) مطلوبان')
+        raise ApiError('اسم القسم ونوعه (مشروبات/أركيلة) مطلوبان')
+    if qone('SELECT 1 FROM categories WHERE tenant_id=? AND active=1 AND name=?', (T(), name)):
+        raise ApiError('هذا القسم موجود')
     cid = run('INSERT INTO categories(tenant_id,name,department) VALUES(?,?,?)', (T(), name, dept)).lastrowid
     audit('category_create', 'category', cid, new=d)
     return jsonify({'id': cid})
+
+
+@bp.patch('/categories/<int:cid>')
+@need('products', 'edit')
+def cats_update(cid):
+    c = own('categories', cid, 'القسم', 'AND active=1')
+    d = body()
+    f = {}
+    if 'name' in d:
+        f['name'] = clean(d['name'])
+        if not f['name']:
+            raise ApiError('اسم القسم مطلوب')
+        if qone('SELECT 1 FROM categories WHERE tenant_id=? AND active=1 AND name=? AND id!=?', (T(), f['name'], cid)):
+            raise ApiError('هذا الاسم مستخدم لقسم آخر')
+    if 'department' in d:
+        if d['department'] not in ('mini_bar', 'hookah'):
+            raise ApiError('نوع القسم غير صالح')
+        f['department'] = d['department']
+    if 'sort' in d:
+        f['sort'] = to_int(d['sort'], 'الترتيب', 0)
+    if not f:
+        raise ApiError('لا تغييرات')
+    run('UPDATE categories SET ' + ','.join(f'{k}=?' for k in f) + ' WHERE id=?', (*f.values(), cid))
+    if 'department' in f:
+        run('UPDATE products SET department=? WHERE category_id=?', (f['department'], cid))
+    audit('category_update', 'category', cid, old={k: c[k] for k in f}, new=f)
+    return jsonify({'ok': True})
+
+
+@bp.delete('/categories/<int:cid>')
+@need('products', 'delete')
+def cats_archive(cid):
+    c = own('categories', cid, 'القسم', 'AND active=1')
+    if qone('SELECT 1 FROM products WHERE category_id=? AND active=1', (cid,)):
+        raise ApiError('بهذا القسم أصناف: انقلها لقسم ثاني أو احذفها أولاً')
+    run('UPDATE categories SET active=0 WHERE id=?', (cid,))
+    audit('category_archive', 'category', cid, old={'name': c['name']})
+    return jsonify({'ok': True})
 
 
 @bp.get('/products')
@@ -684,6 +727,66 @@ def products_update(pid):
         run('UPDATE products SET ' + ','.join(f'{k}=?' for k in f) + ' WHERE id=?', (*f.values(), pid))
     _set_recipe(pid, d.get('recipe'))
     audit('product_update', 'product', pid, old={k: p[k] for k in f}, new=f, reason=d.get('reason'))
+    return jsonify({'ok': True})
+
+
+IMG_MAX = 2 * 1024 * 1024
+
+
+def _img_ext(head):
+    """The real type of the uploaded bytes (never trust the file name)."""
+    if head[:3] == b'\xff\xd8\xff':
+        return 'jpg'
+    if head[:8] == b'\x89PNG\r\n\x1a\n':
+        return 'png'
+    if head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+        return 'webp'
+    return None
+
+
+def product_image_dir():
+    p = os.path.join(current_app.config['UPLOAD_DIR'], 'products')
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def _drop_image(name):
+    if name and re.fullmatch(r'[0-9a-f]{24}\.(jpg|png|webp)', name):
+        try:
+            os.remove(os.path.join(product_image_dir(), name))
+        except OSError:
+            pass
+
+
+@bp.post('/products/<int:pid>/image')
+@need('products', 'edit')
+def product_image_set(pid):
+    p = own('products', pid, 'المنتج')
+    f = request.files.get('file')
+    if not f:
+        raise ApiError('اختر صورة')
+    data = f.read(IMG_MAX + 1)
+    if len(data) > IMG_MAX:
+        raise ApiError('الصورة كبيرة، الحد 2 ميغابايت')
+    ext = _img_ext(data[:16])
+    if not ext:
+        raise ApiError('الملف ليس صورة صالحة (jpg أو png أو webp)')
+    name = secrets.token_hex(12) + '.' + ext
+    with open(os.path.join(product_image_dir(), name), 'wb') as fh:
+        fh.write(data)
+    run('UPDATE products SET image=? WHERE id=?', (name, pid))
+    _drop_image(p['image'])
+    audit('product_image_set', 'product', pid)
+    return jsonify({'image': name})
+
+
+@bp.delete('/products/<int:pid>/image')
+@need('products', 'edit')
+def product_image_clear(pid):
+    p = own('products', pid, 'المنتج')
+    run('UPDATE products SET image=NULL WHERE id=?', (pid,))
+    _drop_image(p['image'])
+    audit('product_image_clear', 'product', pid)
     return jsonify({'ok': True})
 
 

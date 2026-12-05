@@ -1,12 +1,13 @@
 """IVAR GAMING — gaming lounge management platform."""
 import logging
 import os
+import re
 import subprocess
 import threading
 import time
 from logging.handlers import RotatingFileHandler
 
-from flask import Flask, request, send_from_directory
+from flask import Flask, abort, request, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import core
@@ -37,6 +38,15 @@ def create_app(config=None):
     @app.get('/sw.js')
     def sw():
         return _nocache(send_from_directory(app.static_folder, 'sw.js', mimetype='application/javascript'))
+
+    @app.get('/media/p/<name>')
+    def product_photo(name):
+        # product photos: random file names, so the address itself is the key; cached hard because a new photo gets a new name
+        if not re.fullmatch(r'[0-9a-f]{24}\.(jpg|png|webp)', name):
+            abort(404)
+        r = send_from_directory(os.path.join(app.config['UPLOAD_DIR'], 'products'), name)
+        r.headers['Cache-Control'] = 'private, max-age=604800, immutable'
+        return r
 
     app.config['BUILD'] = _build_id()
 

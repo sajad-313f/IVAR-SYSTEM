@@ -455,19 +455,31 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
   }
 
   /* ---- products ---- */
+  let editItems = false;
+  async function reloadCatalog() { const [pp, cc] = await Promise.all([GET('/api/products'), GET('/api/categories')]); products = pp.products; cats = cc.categories; drawPicker(); }
   function drawPicker() {
     clear(picker);
     if (!canOrder) return;
-    if (!products.length) { picker.append(h('div', {class: 'card'}, h('h3', {}, 'المنتجات'), h('div', {class: 'muted'}, 'لا توجد منتجات. أضفها من صفحة المنتجات (مشروبات، حلويات، أركيلة...) لتظهر هنا.'))); return; }
     const chip = (k, l) => h('button', {type: 'button', class: 'cat-chip' + (cat === k ? ' on' : ''), onclick: () => { cat = k; drawPicker(); }}, l);
-    const search = h('input', {type: 'search', placeholder: 'بحث عن منتج', value: q, 'aria-label': 'بحث عن منتج', oninput: e => { q = e.target.value; drawProductGrid(); }});
+    const search = h('input', {type: 'search', placeholder: 'بحث عن صنف', value: q, 'aria-label': 'بحث عن صنف', oninput: e => { q = e.target.value; drawProductGrid(); }});
     const grid = h('div', {class: 'tp-products', id: 'tpgrid'});
-    picker.append(h('h2', {}, 'إضافة للطاولة'), h('div', {class: 'cat-chips'}, chip('', 'الكل'), cats.map(c => chip(String(c.id), c.name))), search, grid);
+    const manage = can('products', 'create') || can('products', 'edit');
+    picker.append(h('div', {class: 'row sb'}, h('h2', {}, 'إضافة للطاولة'), manage ? h('div', {class: 'row'},
+        can('products', 'create') ? btn('+ صنف جديد', () => p6ProductForm({cats, categoryId: cat, onSaved: reloadCatalog}), 'sm') : null,
+        can('products', 'edit') && products.length ? btn(editItems ? '✔ تم' : '✏️ تعديل الأصناف', () => { editItems = !editItems; drawPicker(); }, 'sm' + (editItems ? ' pri' : '')) : null) : null),
+      h('div', {class: 'cat-chips'}, chip('', '🍽 الكل'), cats.map(c => chip(String(c.id), catIcon(c.name) + ' ' + c.name))),
+      editItems ? h('div', {class: 'note small'}, 'وضع التعديل: اضغط على أي صنف لتعدّل اسمه أو سعره أو صورته. (ما يُضاف للطاولة حتى تضغط «تم»)') : null,
+      search, grid);
     drawProductGrid();
     function drawProductGrid() {
       clear(grid); const l = products.filter(p => (!cat || String(p.category_id) === cat) && (!q || p.name.includes(q)));
-      if (!l.length) grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1'}, 'لا توجد نتائج.'));
-      l.forEach(p => grid.append(p4Btn(h('span', {class: 'pr'}, h('b', {}, p.name), h('small', {class: 'muted'}, money(p.price))), async () => addProduct(p), 'prod')));
+      if (!l.length) grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1;padding:10px 0'}, products.length ? 'ما في أصناف بهذا القسم.' + (can('products', 'create') ? ' اضغط «+ صنف جديد» لإضافة أول صنف.' : '') : 'لا توجد أصناف بعد.' + (can('products', 'create') ? ' اضغط «+ صنف جديد».' : '')));
+      l.forEach(p => {
+        const src = prodSrc(p), cname = (cats.find(c => c.id === p.category_id) || {}).name;
+        const inner = h('span', {class: 'pr'}, h('span', {class: 'pimg'}, src ? h('img', {src, alt: '', loading: 'lazy'}) : h('span', {class: 'pic'}, catIcon(cname))), h('b', {}, p.name), h('small', {class: 'muted'}, money(p.price)));
+        if (editItems) grid.append(h('button', {type: 'button', class: 'prod editing', onclick: () => p6ProductForm({product: p, cats, onSaved: reloadCatalog})}, inner, h('span', {class: 'pe', 'aria-hidden': 'true'}, '✏️')));
+        else grid.append(p4Btn(inner, async () => addProduct(p), 'prod'));
+      });
     }
   }
   async function addProduct(p) {

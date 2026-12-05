@@ -141,10 +141,11 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
 page('products', {title: 'المنتجات', icon: '🍹', perm: ['products', 'view'], async render(root) {
   const [pr, ca] = await Promise.all([GET('/api/products'), GET('/api/categories')]);
   const items = can('inventory', 'view') ? (await GET('/api/inventory/items')).items : [];
-  const showCost = can('products', 'edit');
+  const showCost = can('products', 'edit'), again = () => PAGES.products.render(root);
   function edit(p) {
+    const photo = p6PhotoBox(p);
     const fields = [{name: 'name', label: 'الاسم', required: true, value: p && p.name}, {name: 'price', label: 'السعر', type: 'number', required: true, value: p && p.price},
-      {name: 'category_id', label: 'التصنيف', type: 'select', options: [['', 'بدون'], ...ca.categories.map(c => [c.id, `${c.name} (${T[c.department]})`])], value: p && p.category_id}];
+      {name: 'category_id', label: 'القسم', type: 'select', options: [['', 'بدون قسم'], ...ca.categories.map(c => [c.id, `${catIcon(c.name)} ${c.name}`])], value: p && p.category_id}];
     if (showCost) fields.push({name: 'cost', label: 'الكلفة (تُحسب من الوصفة إن وُجدت)', type: 'number', value: p && p.cost});
     const recipe = p && p.recipe ? p.recipe.map(r => ({...r})) : [];
     const recBox = h('div', {});
@@ -157,19 +158,31 @@ page('products', {title: 'المنتجات', icon: '🍹', perm: ['products', 'v
     }
     drawRec();
     const m = openForm(p ? 'تعديل منتج' : 'منتج جديد', fields, async v => {
-      if (v.category_id === '' || v.category_id == null) v.category_id = null;
+      if (v.category_id === '' || v.category_id == null) v.category_id = null; else v.category_id = Number(v.category_id);
       if (items.length) v.recipe = recipe.filter(r => r.qty > 0);
-      if (p) await PATCH('/api/products/' + p.id, v); else await POST('/api/products', v);
-      toast('تم الحفظ', 'ok'); PAGES.products.render(root);
+      const pid = p ? p.id : (await POST('/api/products', v)).id;
+      if (p) await PATCH('/api/products/' + p.id, v);
+      try { await photo.commit(pid); } catch (e) { toast('انحفظ المنتج لكن الصورة ما انرفعت: ' + e.message, 'err'); }
+      toast('تم الحفظ', 'ok'); again();
     });
-    m.el.querySelector('form').insertBefore(recBox, m.el.querySelector('form button[type=submit]'));
+    const f = m.el.querySelector('form'), sb = f.querySelector('button[type=submit]');
+    f.insertBefore(photo.el, sb); f.insertBefore(recBox, sb);
   }
-  const cols = [{t: 'المنتج', k: 'name'}, {t: 'التصنيف', k: 'category_name'}, {t: 'القسم', f: r => T[r.department]}, {t: 'السعر', f: r => money(r.price)}];
+  const deptOf = d => d === 'hookah' ? 'الأركيلة' : 'المشروبات والحلويات';
+  function sectionForm(c) {
+    openForm(c ? 'تعديل القسم' : 'قسم جديد', [{name: 'name', label: 'اسم القسم', required: true, value: c && c.name},
+      {name: 'department', label: 'النوع', type: 'select', options: [['mini_bar', 'مشروبات وحلويات'], ['hookah', 'أركيلة']], value: c ? c.department : 'mini_bar', hint: 'يحدد أي قسم (بار/أركيلة) يستلم الطلب'}],
+      async v => { if (c) await PATCH('/api/categories/' + c.id, v); else await POST('/api/categories', v); toast('تم الحفظ', 'ok'); again(); });
+  }
+  const secCard = h('div', {class: 'card'}, h('div', {class: 'row sb'}, h('h3', {}, 'الأقسام'), can('products', 'create') ? btn('+ قسم', () => sectionForm(null), 'sm') : null),
+    h('div', {class: 'sec-list'}, ca.categories.length ? ca.categories.map(c => h('div', {class: 'sec-row'},
+      h('span', {class: 'sec-ic'}, catIcon(c.name)), h('div', {class: 'sec-nm'}, h('b', {}, c.name), h('small', {class: 'muted'}, `${deptOf(c.department)} · ${num(c.n, 0)} صنف`)),
+      can('products', 'edit') ? btn('تعديل', () => sectionForm(c), 'sm') : null,
+      can('products', 'delete') ? btn('حذف', () => c.n ? toast(`بهذا القسم ${c.n} صنف. انقلها لقسم ثاني أو احذفها أولاً.`, 'err') : confirmBox(`حذف القسم «${c.name}»؟`, async () => { await act(() => DEL('/api/categories/' + c.id)); again(); }), 'sm') : null)) : h('div', {class: 'muted'}, 'لا توجد أقسام.')));
+  const cols = [{t: '', f: r => h('span', {class: 'pthumb'}, prodSrc(r) ? h('img', {src: prodSrc(r), alt: '', loading: 'lazy'}) : catIcon(r.category_name))}, {t: 'المنتج', k: 'name'}, {t: 'القسم', f: r => r.category_name || '—'}, {t: 'السعر', f: r => money(r.price)}];
   if (showCost) cols.push({t: 'الكلفة', f: r => money(r.cost_calc)}, {t: 'الهامش', f: r => r.margin_pct + '%'});
-  cols.push({t: '', f: r => h('div', {class: 'row'}, can('products', 'edit') ? btn('تعديل', () => edit(r), 'sm') : '', can('products', 'delete') ? btn('أرشفة', () => confirmBox('أرشفة المنتج؟', async () => { await act(() => DEL('/api/products/' + r.id)); PAGES.products.render(root); }), 'sm') : '')});
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'المنتجات'), h('div', {class: 'row'},
-    can('products', 'create') ? btn('+ تصنيف', () => openForm('تصنيف جديد', [{name: 'name', label: 'الاسم', required: true}, {name: 'department', label: 'القسم', type: 'select', options: [['mini_bar', 'المشروبات والحلويات'], ['hookah', 'الأركيلة']]}], async v => { await POST('/api/categories', v); PAGES.products.render(root); }), 'sm') : '',
-    can('products', 'create') ? btn('+ منتج', () => edit(null), 'sm pri') : '')), h('div', {class: 'card'}, table(cols, pr.products, 'لا توجد منتجات بعد')));
+  cols.push({t: '', f: r => h('div', {class: 'row'}, can('products', 'edit') ? btn('تعديل', () => edit(r), 'sm') : '', can('products', 'delete') ? btn('أرشفة', () => confirmBox('أرشفة المنتج؟', async () => { await act(() => DEL('/api/products/' + r.id)); again(); }), 'sm') : '')});
+  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'المنتجات'), h('div', {class: 'row'}, can('products', 'create') ? btn('+ منتج', () => edit(null), 'sm pri') : '')), secCard, h('div', {class: 'card'}, table(cols, pr.products, 'لا توجد منتجات بعد')));
 }});
 
 /* ---------------- customers ---------------- */
