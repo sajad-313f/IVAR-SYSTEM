@@ -107,7 +107,7 @@ def test_employee_three_part_login_and_isolated_permissions(env):
     o = S['owner']
     assert o.post('/api/users', {'role': 'employee', 'full_name': 'Ahmed Ali', 'password': 'Emp-Pass-1234'}).status_code == 400
     ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Ahmed Ali Kareem', 'password': 'Emp-Pass-1234'}))
-    ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Ahmed Ali Kareem', 'password': 'Emp-Pass-5678'}))  # duplicate name OK
+    ok(o.post('/api/users', {'role': 'cashier', 'full_name': 'Ahmed Ali Kareem', 'password': 'Emp-Pass-5678'}))  # duplicate name OK; this one is a cashier (takes payment)
     e = Client(env)
     j = ok(e.login('ahmed ali kareem', 'Emp-Pass-5678'))
     assert j['user']['must_change_password'] is True
@@ -281,10 +281,12 @@ def test_discount_limits_cancellation_approval_and_returns(env):
     assert e.post(f'/api/orders/{oid}/discount', {'amount': 6000, 'reason': 'x'}).status_code == 403  # 50% needs approval
     ok(o.post(f'/api/orders/{oid}/discount', {'amount': 6000, 'reason': 'تعويض'}))
     assert ok(e.get(f'/api/orders/{oid}'))['order']['total'] == 6000
-    # employee cancel -> request only; owner approves
-    assert ok(e.post(f'/api/orders/{oid}/cancel', {'reason': 'خطأ بالطلب'}))['status'] == 'cancel_requested'
+    # a cashier cannot cancel an invoice at all (not even as a request): only the manager, and only with a reason
+    assert e.post(f'/api/orders/{oid}/cancel', {'reason': 'خطأ بالطلب'}).status_code == 403
     assert e.post(f'/api/orders/{oid}/cancel-decision', {'approve': True}).status_code == 403
-    ok(o.post(f'/api/orders/{oid}/cancel-decision', {'approve': True}))
+    assert ok(o.get(f'/api/orders/{oid}'))['order']['status'] == 'open'
+    assert o.post(f'/api/orders/{oid}/cancel', {}).status_code == 400 and o.post(f'/api/orders/{oid}/cancel', {'reason': ' '}).status_code == 400
+    assert ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'خطأ بالطلب'}))['status'] == 'cancelled'
     assert ok(o.get(f'/api/orders/{oid}'))['order']['status'] == 'cancelled'
     # returns need approval permission and an open register; cannot exceed the invoice
     p = S['paid_order']

@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from flask import Blueprint, current_app, g, jsonify, make_response, request
 
-from .core import (ACTIONS, ACTION_LABELS, MODULES, ROLES, STATUSES, ApiError, T, audit, body, check_pw,
+from .core import (ACTIONS, ACTION_LABELS, JOBS, MODULES, ROLES, STATUSES, role_label, ApiError, T, audit, body, check_pw,
                    client_ip, commit, create_session, hash_pw, has, iso, login_required, make_token, norm_name,
                    now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
                    default_paper, password_min, seed_categories, send_email, set_cookie, setting, use_token, valid_email, validate_password)
@@ -16,7 +16,7 @@ LOCK_AFTER = 8
 
 def public_user(u):
     p = perms_of(u)
-    return {'id': u['id'], 'role': u['role'], 'role_label': ROLES.get(u['role']), 'full_name': u['full_name'],
+    return {'id': u['id'], 'role': u['role'], 'job': u.get('job'), 'role_label': role_label(u), 'full_name': u['full_name'],
             'email': u['email'], 'email_verified': bool(u['email_verified']), 'phone': u['phone'],
             'status': u['status'], 'must_change_password': bool(u['must_change_password']),
             'perms': {m: sorted(a) for m, a in p.items()}, 'tenant_id': u['tenant_id']}
@@ -168,10 +168,10 @@ def login_staff():
     if len(tenants) != 1 or setting('login_show_staff', tenants[0]['id']) != '1':
         return jsonify({'enabled': False, 'staff': []})
     t = tenants[0]
-    rows = qall("SELECT id,full_name,role FROM users WHERE tenant_id=? AND status='active' AND role IN ('owner','manager','employee') "
+    rows = qall("SELECT id,full_name,role,job FROM users WHERE tenant_id=? AND status='active' AND deleted_at IS NULL AND role IN ('owner','manager','employee') "
                 "ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, full_name COLLATE NOCASE, id", (t['id'],))
     return jsonify({'enabled': True, 'lounge': t['name'],
-                    'staff': [{'id': r['id'], 'name': r['full_name'], 'role': r['role'], 'role_label': ROLES.get(r['role'])} for r in rows]})
+                    'staff': [{'id': r['id'], 'name': r['full_name'], 'role': r['role'], 'role_label': role_label(r)} for r in rows]})
 
 
 @bp.post('/logout')
@@ -341,7 +341,7 @@ def reset():
 
 # ---------------------------------------------------------------- user management (owner / developer)
 def _manageable(uid):
-    u = qone('SELECT * FROM users WHERE id=? AND tenant_id=?', (uid, T()))
+    u = qone('SELECT * FROM users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', (uid, T()))
     if not u:
         raise ApiError('المستخدم غير موجود', 404)
     if u['role'] == 'owner' and g.user['role'] != 'owner':
@@ -354,12 +354,12 @@ def _manageable(uid):
 @bp.get('/users')
 @owner_or_dev
 def users_list():
-    rows = qall('SELECT id,role,full_name,email,email_verified,phone,status,perm_mode,last_login,created_at '
-                'FROM users WHERE tenant_id=? ORDER BY id', (T(),))
+    rows = qall('SELECT id,role,job,full_name,email,email_verified,phone,status,perm_mode,last_login,created_at '
+                'FROM users WHERE tenant_id=? AND deleted_at IS NULL ORDER BY id', (T(),))
     for r in rows:
-        r['role_label'] = ROLES.get(r['role'])
+        r['role_label'] = role_label(r)
         r['status_label'] = STATUSES.get(r['status'])
-    return jsonify({'users': rows, 'modules': MODULES, 'actions': ACTION_LABELS, 'roles': ROLES, 'statuses': STATUSES})
+    return jsonify({'users': rows, 'modules': MODULES, 'actions': ACTION_LABELS, 'roles': {**ROLES, **JOBS}, 'statuses': STATUSES})
 
 
 @bp.post('/users')
@@ -367,8 +367,11 @@ def users_list():
 def users_create():
     d = body()
     role = d.get('role')
-    if role not in ('manager', 'employee', 'developer_super_admin'):
+    if role not in ('manager', 'employee', 'cashier', 'developer_super_admin'):
         raise ApiError('الدور غير صالح')
+    job = None
+    if role == 'cashier':                       # a cashier is an employee account that may also take payment
+        role, job = 'employee', 'cashier'
     if role == 'developer_super_admin' and g.user['role'] not in ('owner', 'developer_super_admin'):
         raise ApiError('غير مسموح', 403)
     name = (d.get('full_name') or '').strip()
@@ -387,16 +390,18 @@ def users_create():
     else:
         pw = secrets.token_urlsafe(24)
         must = 1
-    uid = run('INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,phone,password_hash,'
-              'must_change_password,perm_mode,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-              (T(), role, email, 0, name, norm_name(name), d.get('phone'), hash_pw(pw), must,
+    uid = run('INSERT INTO users(tenant_id,role,job,email,email_verified,full_name,name_norm,phone,password_hash,'
+              'must_change_password,perm_mode,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+              (T(), role, job, email, 0, name, norm_name(name), d.get('phone'), hash_pw(pw), must,
                'custom' if role == 'manager' else 'default', now())).lastrowid
+    if role == 'manager':                       # a new manager starts with payment allowed; the owner trims the rest from «الصلاحيات»
+        run("INSERT OR IGNORE INTO user_permissions(user_id,module,actions) VALUES(?,?,?)", (uid, 'checkout', 'view,create'))
     if role != 'employee':
         tok = make_token(uid, 'password_reset', hours=72)
         l = f'{base_url()}/#/reset/{tok}'
         if not send_email(email, 'IVAR GAMING — تفعيل حسابك', f'عيّن كلمة مرورك من الرابط:\n{l}'):
             link = l
-    audit('user_create', 'user', uid, new={'role': role, 'full_name': name, 'email': email})
+    audit('user_create', 'user', uid, new={'role': role, 'job': job, 'full_name': name, 'email': email})
     return jsonify({'id': uid, 'setup_link': link,
                     'note': 'سلّم الرابط لصاحب الحساب مباشرة فقط' if link else None})
 
@@ -424,6 +429,34 @@ def users_update(uid):
     if new.get('status', 'active') != 'active':
         revoke_user_sessions(uid)
     audit('user_update', 'user', uid, old={k: u[k] for k in new}, new=new, reason=d.get('reason'))
+    return jsonify({'ok': True})
+
+
+@bp.post('/users/<int:uid>/delete')
+@owner_or_dev
+def users_delete(uid):
+    """Remove a staff account for good. The login, the password, the e-mail, the permissions and every open session are erased and cannot be restored.
+    The row itself stays as a tombstone (name only) so old invoices, shift reports and the audit log still say who served the customer."""
+    rate_limit('udel:%s' % g.user['id'], 10, 600)
+    u = _manageable(uid)
+    d = body()
+    if uid == g.user['id']:
+        raise ApiError('ما تقدر تحذف حسابك أنت', 403)
+    if u['role'] in ('owner', 'developer_super_admin', 'platform_super_admin'):
+        raise ApiError('حساب المالك أو مطوّر النظام لا يُحذف', 403)
+    if not check_pw(str(d.get('password') or ''), g.user['password_hash']):
+        raise ApiError('كلمة مرورك غير صحيحة', 403)
+    if qone("SELECT 1 FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), uid)):
+        raise ApiError('عنده صندوق مفتوح (دوام شغّال). اطلب منه يسكّر الصندوق أولاً ثم احذفه.')
+    reason = (d.get('reason') or '').strip()[:200] or None
+    run("UPDATE users SET status='archived',deleted_at=?,name_norm=?,email=NULL,email_verified=0,phone=NULL,password_hash=?,"
+        "must_change_password=0,failed_logins=0,locked_until=NULL WHERE id=?",
+        (now(), '~deleted~%d' % uid, hash_pw(secrets.token_urlsafe(32)), uid))
+    run('DELETE FROM user_permissions WHERE user_id=?', (uid,))
+    run('DELETE FROM email_tokens WHERE user_id=?', (uid,))
+    run('UPDATE employees SET user_id=NULL WHERE user_id=?', (uid,))
+    revoke_user_sessions(uid)
+    audit('user_delete', 'user', uid, old={'full_name': u['full_name'], 'role': role_label(u), 'email': u['email']}, reason=reason)
     return jsonify({'ok': True})
 
 

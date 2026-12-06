@@ -74,7 +74,7 @@ gunicorn wsgi:app --bind 0.0.0.0:8000 --workers 1 --threads 8
 
 ## 5) الميزات المنفّذة
 
-- **الأدوار والصلاحيات:** مالك، مطوّر، مدير، موظف، مدير منصة. الصلاحيات (وحدة × إجراء) تُفرض في الخلفية، لا في الواجهة فقط. المدير يبدأ بلا صلاحيات حتى يمنحها المالك.
+- **الأدوار والصلاحيات:** مالك، مطوّر، مدير، كاشير، موظف، مدير منصة. **الموظف** يطلب للزبون فقط (لا يحاسب ولا يلغي). **الكاشير** يطلب ويحاسب ويفتح الصندوق ويعطي خصماً، لكنه لا يلغي شيئاً. **المدير** وحده يلغي صنفاً أو فاتورة أو يخفّض كمية، وبسبب مكتوب إلزامي يُسجَّل بسجل التدقيق. قسم «الألعاب» يظهر مع أقسام الطلبات بشاشة الطاولة. المالك يحذف أي موظف **نهائياً** من صفحة المستخدمين (بتأكيد كلمة مروره): يُمسح دخوله وبريده وصلاحياته، ويبقى اسمه فقط بالفواتير والتقارير القديمة. الصلاحيات (وحدة × إجراء) تُفرض في الخلفية، لا في الواجهة فقط. المدير يبدأ بلا صلاحيات حتى يمنحها المالك.
 - **الصالة والجلسات:** أجهزة PC/PS5، خريطة حية، بدء/إيقاف/إيقاف مؤقت/تمديد/نقل جهاز، حجوزات، تسعير بتقريب لأعلى لخطوة 250 د.ع. الجلسة تُنشئ طلباً تلقائياً.
 - **الكاشير (POS):** منتجات وأقسام، وصفات تخصم من المخزون **مرة واحدة فقط عند اكتمال البيع**، خصومات بحد أقصى دون موافقة، دفع مجزأ، طلب إلغاء (الموظف يطلب والمعتمد يقرر)، مرتجعات، فتح/إغلاق صندوق مع فرق النقد، تذاكر تحضير حسب القسم، قائمة QR عامة (تحتاج قبول الموظف).
 - **المخزون والمشتريات:** مخازن، مواد، دفعات وصلاحية، حركات، جرد، هدر، تحويل، تنبيهات نقص، موردون (كشف حساب ودفعات)، أوامر شراء واستلام جزئي (المخزون يتغير فقط عند الاستلام المؤكد)، متوسط التكلفة المرجّح مع توزيع تكاليف الشحن.
@@ -154,10 +154,10 @@ Not implemented (needs external services or hardware): automatic WhatsApp/SMS se
 
 ## Tables, price plans and invoices (v3)
 
-Covered by `tests/test_venue.py` (46 tests in total) and checked with real browser clicks in Chromium (iPhone-sized and desktop). **Not yet tested on a real iPhone or a real printer.**
+Covered by `tests/test_venue.py` (35 tests there, 62 in total) and checked with real browser clicks in Chromium (iPhone-sized and desktop). **Not yet tested on a real iPhone or a real printer.**
 
 - **Tables board** (`#/lounge`): every table is a card — empty (green) or busy (red) with its **invoice number, cashier and running amount**; counters for total / busy / empty; filters by status and type; quick open by number; the lounge name at the top (editable: *✏️ الاسم*, stored as the tenant name, so it can be changed per customer when reselling).
-- **Bulk setup**: `POST /api/devices/bulk` (wizard: *⚡ إنشاء طاولات*) creates e.g. 5 VIP + 25 PS5 + 25 PC with their price plans in one step. Existing names are skipped (safe to run twice), the plan's device limit is enforced, and the operation is all-or-nothing. There are **no built-in prices**: the owner types them.
+- **Bulk setup**: `POST /api/devices/bulk` (wizard: *⚡ إنشاء طاولات*) creates e.g. 5 VIP + 23 PS5 + 22 PC (= 50 tables) with their price plans in one step. Tables are numbered in one running sequence (1…50, VIP first), the optional "word before the number" is empty by default, and `POST /api/devices/renumber` (button *🔢 ترقيم*) renumbers existing tables 1…N (old names like "VIP 1" become numbers; sessions and invoices stay linked by id). Existing names are skipped (safe to run twice), the plan's device limit is enforced, and the operation is all-or-nothing. There are **no built-in prices**: the owner types them.
 - **Price plans** (`#/plans`, `/api/price-plans`): per device type, fixed blocks (e.g. *30 min = X*, *1 hour = Y*) and *open time* billed by the clock at an hourly price. A fixed block is paid in full even if the guest leaves early; time beyond it continues at the block's own per-minute rate. The terms are copied onto the session, so later price edits never change an old session. A fixed-block session cannot be transferred to another table.
 - **Table screen** (`#/table/<id>`): start a game with a plan, add anything from the product categories (drinks, desserts, hookah...), +/- quantities, discount, customer, loyalty points, send to kitchen/bar, preview the bill, **settle** (ends the game, opens the register if needed, takes payment, shows the receipt) or cancel. One open invoice per table: a game started on a table with open orders joins the same invoice.
 - **Register (الصندوق)**: a payment needs an open cashier shift. If it is closed, the payment screen now offers to open it on the spot (opening cash amount), instead of an error.

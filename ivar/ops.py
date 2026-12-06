@@ -25,10 +25,44 @@ def clean(s, n=120):
 
 
 # ================================================================ devices & games
+KIND_ORDER = ['vip', 'ps5', 'pc', 'console', 'billiard', 'other']
+
+
+def _natural(name):
+    """'PS5 10' sorts after 'PS5 2' (numbers inside a name compare as numbers, not text)."""
+    return [(0, int(t), '') if t.isdigit() else (1, 0, t.casefold()) for t in re.split(r'(\d+)', name or '') if t != '']
+
+
+def _split_name(name):
+    """'طاولة 7' -> ('طاولة', 7); '7' -> ('', 7); 'VIP Room' -> None (no number at the end)."""
+    m = re.match(r'^(.*?)\s*(\d+)$', (name or '').strip())
+    return (m.group(1).strip().casefold(), int(m.group(2))) if m else None
+
+
+def _dev_key(d):
+    """Tables named with a bare number come first in numeric order (1, 2, ... 10, 11): that is the lounge's own numbering.
+    Older style names (VIP 1, PS5 2 ...) follow, grouped by type."""
+    n = (d['name'] or '').strip()
+    if n.isdigit():
+        return (0, int(n), 0, [], d['id'])
+    k = d['kind'] if d['kind'] in KIND_ORDER else 'other'
+    return (1, 0, KIND_ORDER.index(k), _natural(n), d['id'])
+
+
+def sort_devices(rows):
+    """One numbering for the whole lounge. When every table is '<same word> <number>' (including no word at all) the numbers decide the
+    order, so 'طاولة 2' comes before 'طاولة 10' whatever the type. Otherwise: bare numbers first, then older names by type."""
+    rows = list(rows)
+    parts = [_split_name(d['name']) for d in rows]
+    if rows and all(parts) and len({p[0] for p in parts}) == 1:
+        return [d for _, d in sorted(zip(parts, rows), key=lambda x: (x[0][1], x[1]['id']))]
+    return sorted(rows, key=_dev_key)
+
+
 @bp.get('/devices')
 @need('devices', 'view')
 def devices_list():
-    rows = qall('SELECT * FROM devices WHERE tenant_id=? AND active=1 ORDER BY kind,name', (T(),))
+    rows = sort_devices(qall('SELECT * FROM devices WHERE tenant_id=? AND active=1', (T(),)))
     act = {s['device_id']: s for s in qall(
         "SELECT s.*,c.name customer_name,g.name game_name FROM game_sessions s LEFT JOIN customers c ON c.id=s.customer_id "
         "LEFT JOIN games g ON g.id=s.game_id WHERE s.tenant_id=? AND s.status IN ('active','paused')", (T(),))}
@@ -104,9 +138,7 @@ def devices_bulk():
     for gr in groups:
         if not isinstance(gr, dict) or gr.get('kind') not in DEVICE_KINDS:
             raise ApiError('نوع الجهاز غير صالح')
-        prefix = clean(gr.get('prefix'), 30)
-        if not prefix:
-            raise ApiError('اسم المجموعة مطلوب')
+        prefix = clean(gr.get('prefix'), 30)                         # may be empty: the tables are then named with the bare number (1, 2, 3 ...)
         count = to_int(gr.get('count'), 'العدد', 1)
         if count > 100:
             raise ApiError('العدد كبير؛ الحد الأقصى 100 لكل مجموعة')
@@ -120,7 +152,7 @@ def devices_bulk():
         for pl in gplans:
             wanted_plans.append((gr['kind'], _plan_fields(pl if isinstance(pl, dict) else {})))
         for i in range(start, start + count):
-            name = f'{prefix} {i}'
+            name = f'{prefix} {i}' if prefix else str(i)
             if name.casefold() in taken:
                 skipped.append(name)
                 continue
@@ -140,6 +172,27 @@ def devices_bulk():
                     (T(), kind, f['name'], f['minutes'], f['price'], f['minutes'] or 9999)).rowcount
     audit('devices_bulk', 'device', None, new={'created': len(plan), 'skipped': len(skipped), 'plans': made})
     return jsonify({'created': len(plan), 'skipped': skipped, 'plans_created': made})
+
+
+@bp.post('/devices/renumber')
+@need('devices', 'configure')
+def devices_renumber():
+    """Give every table a sequential number (1, 2, 3 ... N). Tables that already have a bare number keep their order; older names
+    (VIP 1, PS5 2, PC 3 ...) follow, VIP first, then PS5, then PC. Only the names change. Sessions, invoices and bookings are linked by id, so nothing in the history moves."""
+    d = body()
+    start = to_int(d.get('start', 1), 'رقم البداية', 1)
+    prefix = clean(d.get('prefix'), 30)
+    rows = sort_devices(qall('SELECT * FROM devices WHERE tenant_id=? AND active=1', (T(),)))       # numbered tables keep their order, older names follow by type
+    if not rows:
+        raise ApiError('لا توجد طاولات', 404)
+    changed = 0
+    for i, r in enumerate(rows, start):
+        name = f'{prefix} {i}' if prefix else str(i)
+        if name != r['name']:
+            run('UPDATE devices SET name=? WHERE id=?', (name, r['id']))
+            changed += 1
+    audit('devices_renumber', 'device', None, new={'count': len(rows), 'changed': changed, 'start': start, 'prefix': prefix})
+    return jsonify({'count': len(rows), 'changed': changed, 'first': start, 'last': start + len(rows) - 1})
 
 
 def _plans(kind=None):
@@ -531,6 +584,19 @@ def session_stop(sid):
     recalc(s['order_id'])
     audit('session_stop', 'session', sid, new={'seconds': secs, 'price': price})
     return jsonify({'seconds': secs, 'price': price, 'order_id': s['order_id']})
+
+
+@bp.patch('/sessions/<int:sid>')
+@need('sessions', 'edit')
+def session_set_game(sid):
+    """Pick (or clear) the game being played on a running session: the «الألعاب» section of the table screen."""
+    s = _active_session(sid)
+    d = body()
+    gid = d.get('game_id')
+    game = own('games', gid, 'اللعبة', 'AND active=1') if gid else None
+    run('UPDATE game_sessions SET game_id=? WHERE id=?', (game['id'] if game else None, sid))
+    audit('session_game', 'session', sid, old={'game_id': s['game_id']}, new={'game_id': game['id'] if game else None, 'game': game['name'] if game else None})
+    return jsonify({'ok': True, 'game_name': game['name'] if game else None})
 
 
 @bp.get('/sessions')
@@ -949,6 +1015,21 @@ def orders_create():
     return jsonify({'id': oid})
 
 
+def _need_cancel_right():
+    """Taking an item off the bill or cancelling an order is the manager's call (pos.approve). Employees and cashiers only add."""
+    if not has('pos', 'approve'):
+        raise ApiError('إلغاء أي صنف أو طلب من الفاتورة يكون من المدير فقط. ناده يدخل حسابه ويلغيه.', 403)
+
+
+def _cancel_reason():
+    """The reason is mandatory; it comes in the JSON body or, for DELETE, in ?reason=."""
+    d = request.get_json(silent=True) if request.is_json else None
+    r = clean((d or {}).get('reason') if isinstance(d, dict) else None, 200) or clean(request.args.get('reason'), 200)
+    if len(r) < 3:
+        raise ApiError('اكتب سبب الإلغاء (إلزامي)')
+    return r
+
+
 @bp.get('/orders/<int:oid>')
 @need('pos', 'view')
 def orders_get(oid):
@@ -991,11 +1072,13 @@ def order_item_qty(oid, iid):
     q = to_num(body().get('qty'), 'الكمية', 0.01)
     if q > 200:
         raise ApiError('الكمية كبيرة جداً')
-    if q < it['qty'] and it['sent_batch'] is not None and not has('pos', 'approve'):
-        raise ApiError('البند أُرسل للتحضير؛ تخفيض الكمية يحتاج اعتماد', 403)
+    reason = None
+    if q < it['qty']:       # lowering a line is cancelling part of it: manager only, with a reason
+        _need_cancel_right()
+        reason = _cancel_reason()
     run('UPDATE order_items SET qty=? WHERE id=?', (q, iid))
     recalc(oid)
-    audit('order_item_qty', 'order', oid, old={'name': it['name'], 'qty': it['qty']}, new={'qty': q})
+    audit('order_item_qty', 'order', oid, old={'name': it['name'], 'qty': it['qty']}, new={'qty': q}, reason=reason)
     return jsonify({'ok': True})
 
 
@@ -1008,16 +1091,16 @@ def order_remove_item(oid, iid):
         raise ApiError('البند غير موجود', 404)
     if it['kind'] == 'session':
         raise ApiError('لا يمكن حذف بند الجلسة؛ ألغِ الطلب أو عدّل الجلسة')
-    if it['sent_batch'] is not None and not has('pos', 'approve'):
-        raise ApiError('البند أُرسل للتحضير؛ الحذف يحتاج اعتماد', 403)
+    _need_cancel_right()
+    reason = _cancel_reason()
     run('DELETE FROM order_items WHERE id=?', (iid,))
     recalc(oid)
-    audit('order_item_remove', 'order', oid, old={'name': it['name'], 'qty': it['qty']})
+    audit('order_item_remove', 'order', oid, old={'name': it['name'], 'qty': it['qty'], 'price': it['price']}, reason=reason)
     return jsonify({'ok': True})
 
 
 @bp.post('/orders/<int:oid>/discount')
-@need('pos', 'create')
+@need('checkout', 'create')
 def order_discount(oid):
     o = _order(oid, ('open',))
     d = body()
@@ -1080,7 +1163,7 @@ def _printer_for(dept):
 
 
 @bp.post('/orders/<int:oid>/pay')
-@need('pos', 'create')
+@need('checkout', 'create')
 def order_pay(oid):
     o = _order(oid, ('open',))
     d = body()
@@ -1182,21 +1265,16 @@ def deduct(wh, item_id, qty, reason, ref_type, ref_id, note=None):
 @bp.post('/orders/<int:oid>/cancel')
 @need('pos', 'create')
 def order_cancel(oid):
+    _need_cancel_right()
     o = _order(oid, ('open', 'cancel_requested', 'pending_review'))
-    reason = clean(body().get('reason'), 200)
-    if not reason:
-        raise ApiError('سبب الإلغاء مطلوب')
+    reason = _cancel_reason()
     if qone('SELECT 1 FROM payments WHERE order_id=?', (oid,)):
         raise ApiError('الطلب فيه دفعات؛ استخدم المرتجعات')
     if qone("SELECT 1 FROM game_sessions WHERE order_id=? AND status!='ended'", (oid,)):
         raise ApiError('أنهِ الجلسة المرتبطة أولاً')
-    if has('pos', 'approve'):
-        run("UPDATE orders SET status='cancelled',cancel_reason=?,approved_by=? WHERE id=?", (reason, g.user['id'], oid))
-        audit('order_cancel', 'order', oid, reason=reason)
-        return jsonify({'status': 'cancelled'})
-    run("UPDATE orders SET status='cancel_requested',cancel_reason=? WHERE id=?", (reason, oid))
-    audit('order_cancel_request', 'order', oid, reason=reason)
-    return jsonify({'status': 'cancel_requested'})
+    run("UPDATE orders SET status='cancelled',cancel_reason=?,approved_by=? WHERE id=?", (reason, g.user['id'], oid))
+    audit('order_cancel', 'order', oid, reason=reason)
+    return jsonify({'status': 'cancelled'})
 
 
 @bp.post('/orders/<int:oid>/cancel-decision')
@@ -1274,7 +1352,7 @@ def register_totals(reg):
 
 
 @bp.post('/register/open')
-@need('pos', 'create')
+@need('checkout', 'create')
 def register_open():
     if qone("SELECT 1 FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id'])):
         raise ApiError('لديك صندوق مفتوح مسبقاً')
@@ -1286,7 +1364,7 @@ def register_open():
 
 
 @bp.post('/register/close')
-@need('pos', 'create')
+@need('checkout', 'create')
 def register_close():
     reg = qone("SELECT * FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
     if not reg:

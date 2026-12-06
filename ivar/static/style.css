@@ -349,3 +349,5 @@ a.btn{text-decoration:none;color:var(--text)}
 .paper-pick{display:flex;gap:8px;flex-wrap:wrap}
 @media(min-width:700px){.sh-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .pk-b span{white-space:nowrap}
+
+.tb-k{font-size:11px;opacity:.7;white-space:nowrap}

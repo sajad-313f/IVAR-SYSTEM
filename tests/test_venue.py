@@ -36,7 +36,7 @@ def test_boot_clients(env):
     except Exception:  # pragma: no cover
         api = {}
     if api.get('owner') and api.get('emp'):
-        V['o'], V['e'], V['ename'] = api['owner'], api['emp'], 'Ahmed Ali Kareem'
+        V['o'], V['e'], V['ename'], V['opw'] = api['owner'], api['emp'], 'Ahmed Ali Kareem', api.get('owner_pw') or OWNER_PW
     else:
         pub = Client(env)
         if ok(pub.get('/api/status'))['needs_setup']:
@@ -44,13 +44,13 @@ def test_boot_clients(env):
                                        'developer_email': 'dev@example.com', 'developer_name': 'Dev Admin', 'setup_token': SETUP_TOKEN}))
         o = Client(env)
         ok(o.login('owner@example.com', OWNER_PW))
-        ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Venue Test Staff', 'password': 'Venue-Temp-1234'}))
+        ok(o.post('/api/users', {'role': 'cashier', 'full_name': 'Venue Test Staff', 'password': 'Venue-Temp-1234'}))
         e = Client(env)
         assert ok(e.login('venue test staff', 'Venue-Temp-1234'))['user']['must_change_password'] is True
         ok(e.post('/api/account/password', {'current_password': 'Venue-Temp-1234', 'new_password': 'Venue-Final-5678x'}))
         e2 = Client(env)
         ok(e2.login('Venue Test Staff', 'Venue-Final-5678x'))
-        V['o'], V['e'], V['ename'] = o, e2, 'Venue Test Staff'
+        V['o'], V['e'], V['ename'], V['opw'] = o, e2, 'Venue Test Staff', OWNER_PW
     o = V['o']
     V['pub'] = Client(env)
     cat = ok(o.post('/api/categories', {'name': 'مشروبات فينيو', 'department': 'mini_bar'}))['id']
@@ -85,6 +85,7 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     c.execute("INSERT INTO customers(tenant_id,name,created_at) VALUES(1,'قديم','x')")
     c.execute("INSERT INTO orders(tenant_id,number,status,source,created_at) VALUES(1,'S-OLD','open','session','x')")
     c.execute("INSERT INTO game_sessions(tenant_id,device_id,order_id,started_at,rate,status) VALUES(1,1,1,'x',5000,'ended')")
+    c.execute("INSERT INTO users(tenant_id,role,full_name,name_norm,password_hash,created_at) VALUES(1,'manager','Old Mgr','old mgr','x','x')")
     c.commit()
     c.close()
     migrate(p)
@@ -93,8 +94,9 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     assert c.execute("SELECT name,kind,hourly_rate FROM devices").fetchall() == [('OLD-PS', 'ps5', 5000)]
     c.execute("INSERT INTO devices(tenant_id,name,kind) VALUES(1,'Table',?)", ('billiard',))     # new kind now allowed
     assert c.execute("SELECT birthday,marketing_opt_out FROM customers").fetchall() == [(None, 0)]
-    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till'}
+    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till', '006_staff_roles'}
     assert c.execute("SELECT device_id FROM orders WHERE number='S-OLD'").fetchall() == [(1,)]   # old session invoices are tied to their table
+    assert c.execute("SELECT module,actions FROM user_permissions WHERE user_id=1").fetchall() == [('checkout', 'view,create')]   # an existing manager keeps the right to take payment
     assert c.execute('PRAGMA foreign_key_check').fetchall() == []
     c.close()
 
@@ -465,7 +467,7 @@ def test_bulk_tables_55_with_plans_is_idempotent_validated_and_respects_the_plan
     # validation
     bad = lambda g: o.post('/api/devices/bulk', {'groups': g}).status_code
     assert bad([]) == 400 and bad('x') == 400 and bad([{'kind': 'nope', 'prefix': 'a', 'count': 1}]) == 400
-    assert bad([{'kind': 'pc', 'prefix': '', 'count': 1}]) == 400 and bad([{'kind': 'pc', 'prefix': 'a', 'count': 0}]) == 400
+    assert bad([{'kind': 'pc', 'prefix': 'a', 'count': 0}]) == 400
     assert bad([{'kind': 'pc', 'prefix': 'a', 'count': 101}]) == 400 and bad([{'kind': 'pc', 'prefix': 'a', 'count': 1, 'hourly_rate': -5}]) == 400
     assert bad([{'kind': 'pc', 'prefix': 'a', 'count': 1, 'plans': [{'name': '', 'price': 1}]}]) == 400
     # a plan limit (set by the platform, here directly in the database) stops the whole batch, nothing half-created
@@ -602,7 +604,8 @@ def test_same_product_merges_into_one_line_and_quantity_can_be_changed(env):
     items = ok(e.get(f'/api/orders/{oid}'))['order']['items']
     assert len(items) == 3 and items[0]['qty'] == 5
     assert e.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}).status_code == 403
-    ok(o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}))
+    assert o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}).status_code == 400            # the manager must give a reason too
+    ok(o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1, 'reason': 'الزبون غيّر رأيه'}))
     ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار'}))
 
 
@@ -770,13 +773,13 @@ def test_product_photos_are_checked_by_content_size_and_permission_and_served_ba
 
 
 # ---------------------------------------------------------------- till purchases, shortage/surplus, shift report, peak hours
-def staff(env, name, perms=None):
+def staff(env, name, perms=None, role='cashier'):
     """A fresh employee that has really signed in and replaced its temporary password; optional extra permissions."""
     from ivar import core
     core._hits.clear()
     o = V['o']
     slug = ok(o.get('/api/me'))['slug']
-    uid = ok(o.post('/api/users', {'role': 'employee', 'full_name': name, 'password': 'Temp-Pass-1234'}))['id']
+    uid = ok(o.post('/api/users', {'role': role, 'full_name': name, 'password': 'Temp-Pass-1234'}))['id']
     c = Client(env)
     ok(c.login(name.lower(), 'Temp-Pass-1234', lounge=slug))
     ok(c.post('/api/account/password', {'current_password': 'Temp-Pass-1234', 'new_password': 'Work-Pass-5678'}))
@@ -994,3 +997,182 @@ def test_front_end_scripts_do_not_redeclare_each_others_top_level_names(env):
             if m:
                 seen[m.group(1)].append(os.path.basename(f))
     assert {k: v for k, v in seen.items() if len(v) > 1} == {}
+
+
+def test_tables_are_numbered_in_one_sequence_and_listed_in_numeric_order(env):
+    o, e = V['o'], V['e']
+    names = lambda: [d['name'] for d in ok(o.get('/api/devices'))['devices']]
+    assert e.post('/api/devices/renumber', {}).status_code == 403
+    assert o.post('/api/devices/renumber', {'start': 0}).status_code == 400 and o.post('/api/devices/renumber', {'start': 'x'}).status_code == 400
+    sessions_before = db(env).execute('SELECT COUNT(*) FROM game_sessions').fetchone()[0]
+    r = ok(o.post('/api/devices/renumber', {}))                                                                   # the old "VIP 1 / PS5 2 / PC 3" names become 1..N
+    n = r['count']
+    assert n >= 55 and (r['first'], r['last']) == (1, n)
+    assert names() == [str(i) for i in range(1, n + 1)]                                                           # 2 comes before 10: numeric order, not text order
+    assert ok(o.post('/api/devices/renumber', {}))['changed'] == 0                                                # running it again changes nothing
+    first = ok(o.get('/api/devices'))['devices'][0]
+    assert first['kind'] == 'vip' or first['name'] == '1'                                                         # VIP rooms come first among the old names
+    # new tables continue the same sequence across the groups (VIP, PS5, PC share one numbering)
+    start = n + 1
+    ok(o.post('/api/devices/bulk', {'groups': [{'kind': 'vip', 'count': 2, 'start': start}, {'kind': 'ps5', 'count': 3, 'start': start + 2}, {'kind': 'pc', 'count': 2, 'start': start + 5}]}))
+    assert names() == [str(i) for i in range(1, n + 8)]
+    assert ok(o.post('/api/devices/bulk', {'groups': [{'kind': 'pc', 'count': 2, 'start': start}]}))['skipped'] == [str(start), str(start + 1)]   # no duplicate numbers
+    # a gap left by a deleted table is closed again by renumbering
+    gone = ok(o.get('/api/devices'))['devices'][4]
+    ok(o.delete(f"/api/devices/{gone['id']}"))
+    assert '5' not in names() and len(names()) == n + 6
+    r = ok(o.post('/api/devices/renumber', {}))
+    assert r['changed'] > 0 and names() == [str(i) for i in range(1, n + 7)]
+    # only names change: every session still points at an existing table and no history was lost
+    assert db(env).execute('SELECT COUNT(*) FROM game_sessions').fetchone()[0] == sessions_before
+    live = {d['id'] for d in ok(o.get('/api/devices'))['devices']}
+    assert all(r[0] in live or r[1] == 'ended' for r in db(env).execute('SELECT device_id,status FROM game_sessions'))
+    # optional word before the number, and back to bare numbers
+    ok(o.post('/api/devices/renumber', {'prefix': 'طاولة'}))
+    assert names()[0] == 'طاولة 1' and names()[-1] == f'طاولة {n + 6}'
+    ok(o.post('/api/devices/renumber', {}))
+    assert names()[0] == '1'
+    assert [x['id'] for x in ok(o.get('/api/devices'))['devices']] == [x['id'] for x in sorted(ok(o.get('/api/devices'))['devices'], key=lambda d: int(d['name']))]
+
+
+# ---------------------------------------------------------------- roles: employee orders, cashier pays, only the manager cancels (with a reason)
+def test_employee_only_orders_cashier_also_pays_and_only_the_manager_cancels_with_a_reason(env):
+    from ivar import core
+    core._hits.clear()
+    o = V['o']
+    water = V['pep']
+    eid, emp = staff(env, 'Role Plain Employee', role='employee')
+    cid, cash = staff(env, 'Role Plain Cashier')
+    assert ok(emp.get('/api/me'))['user']['role_label'] == 'موظف' and ok(cash.get('/api/me'))['user']['role_label'] == 'كاشير'
+    users = {u['full_name']: u for u in ok(o.get('/api/users'))['users']}
+    assert users['Role Plain Employee']['role_label'] == 'موظف' and users['Role Plain Cashier']['role_label'] == 'كاشير'
+    # the employee orders for the customer: adding is fine, adding the same thing again just raises the quantity
+    oid = ok(emp.post('/api/orders', {}))['id']
+    ok(emp.post(f'/api/orders/{oid}/items', {'product_id': water, 'qty': 1}))
+    ok(emp.post(f'/api/orders/{oid}/items', {'product_id': water, 'qty': 2}))        # the customer asked for one, the employee added two more
+    it = ok(emp.get(f'/api/orders/{oid}'))['order']['items'][0]
+    assert it['qty'] == 3
+    ok(emp.patch(f"/api/orders/{oid}/items/{it['id']}", {'qty': 4}))                  # raising is fine
+    # ... but he cannot take anything off, cannot cancel, cannot discount and cannot take money
+    assert emp.patch(f"/api/orders/{oid}/items/{it['id']}", {'qty': 1}).status_code == 403
+    assert emp.patch(f"/api/orders/{oid}/items/{it['id']}", {'qty': 1, 'reason': 'غلطة'}).status_code == 403     # a reason does not unlock it
+    assert emp.delete(f"/api/orders/{oid}/items/{it['id']}").status_code == 403
+    assert emp.delete(f"/api/orders/{oid}/items/{it['id']}?reason=غلطة").status_code == 403
+    assert emp.post(f'/api/orders/{oid}/cancel', {'reason': 'غلطة'}).status_code == 403
+    assert emp.post(f'/api/orders/{oid}/discount', {'amount': 100, 'reason': 'x'}).status_code == 403
+    assert emp.post(f'/api/orders/{oid}/pay', {'payments': [{'method': 'cash', 'amount': 4000}]}).status_code == 403
+    assert emp.post('/api/register/open', {'opening_amount': 0}).status_code == 403
+    assert ok(emp.get(f'/api/orders/{oid}'))['order']['items'][0]['qty'] == 4
+    # the cashier can add and take payment, but cannot cancel anything either
+    ok(cash.post(f'/api/orders/{oid}/items', {'product_id': water, 'qty': 1}))
+    assert cash.patch(f"/api/orders/{oid}/items/{it['id']}", {'qty': 1, 'reason': 'غلطة'}).status_code == 403
+    assert cash.delete(f"/api/orders/{oid}/items/{it['id']}?reason=غلطة").status_code == 403
+    assert cash.post(f'/api/orders/{oid}/cancel', {'reason': 'غلطة'}).status_code == 403
+    assert cash.post(f'/api/orders/{oid}/cancel-decision', {'approve': True}).status_code == 403
+    # the manager (here the owner) enters the account and removes the extra water: a reason is mandatory
+    assert o.patch(f"/api/orders/{oid}/items/{it['id']}", {'qty': 1}).status_code == 400
+    assert o.delete(f"/api/orders/{oid}/items/{it['id']}").status_code == 400
+    assert o.delete(f"/api/orders/{oid}/items/{it['id']}?reason=%20%20").status_code == 400
+    ok(o.patch(f"/api/orders/{oid}/items/{it['id']}", {'qty': 1, 'reason': 'الزبون طلب وحدة بس'}))
+    assert ok(o.get(f'/api/orders/{oid}'))['order']['subtotal'] == 1000
+    ok(o.delete(f"/api/orders/{oid}/items/{it['id']}?reason=طلب مكرر"))
+    assert ok(o.get(f'/api/orders/{oid}'))['order']['items'] == []
+    log = [a for a in ok(o.get('/api/audit?limit=60'))['log'] if a['entity_id'] == str(oid)]
+    assert {(a['action'], a['reason']) for a in log} >= {('order_item_qty', 'الزبون طلب وحدة بس'), ('order_item_remove', 'طلب مكرر')}
+    # cancelling the whole invoice: only the manager, reason required
+    assert o.post(f'/api/orders/{oid}/cancel', {}).status_code == 400
+    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'الزبون راح'}))
+    assert ok(o.get(f'/api/orders/{oid}'))['order']['status'] == 'cancelled'
+    # the cashier takes payment normally
+    ok(cash.post('/api/register/open', {'opening_amount': 0}))
+    assert sell(cash, [(water, 2)], [{'method': 'cash', 'amount': 2000}])
+    ok(cash.post('/api/register/close', {'counted_amount': 2000}))
+
+
+def test_new_manager_can_take_payment_and_cancel_only_if_the_owner_granted_it(env):
+    o = V['o']
+    j = ok(o.post('/api/users', {'role': 'manager', 'full_name': 'Role Manager Test', 'email': 'role.mgr@example.com'}))
+    m = Client(env)
+    ok(m.post('/api/password/reset', {'token': j['setup_link'].rsplit('/', 1)[1], 'new_password': 'Mgr-Role-12345'}))
+    ok(m.login('role.mgr@example.com', 'Mgr-Role-12345'))
+    uid = j['id']
+    assert ok(o.get(f'/api/users/{uid}/permissions'))['perms'].get('checkout') == ['create', 'view']             # starts with payment, nothing else
+    ok(o.put(f'/api/users/{uid}/permissions', {'perms': {'pos': ['view', 'create'], 'checkout': ['view', 'create']}}))
+    oid = ok(m.post('/api/orders', {}))['id']
+    ok(m.post(f'/api/orders/{oid}/items', {'product_id': V['pep'], 'qty': 2}))
+    iid = ok(m.get(f'/api/orders/{oid}'))['order']['items'][0]['id']
+    assert m.delete(f'/api/orders/{oid}/items/{iid}?reason=غلطة').status_code == 403                            # no «approve» yet
+    ok(o.put(f'/api/users/{uid}/permissions', {'perms': {'pos': ['view', 'create', 'approve'], 'checkout': ['view', 'create']}}))
+    assert m.delete(f'/api/orders/{oid}/items/{iid}').status_code == 400
+    ok(m.delete(f'/api/orders/{oid}/items/{iid}?reason=غلطة'))
+    ok(m.post(f'/api/orders/{oid}/cancel', {'reason': 'ألغاه المدير'}))
+    ok(o.put(f'/api/users/{uid}/permissions', {'perms': {'pos': ['view', 'create', 'approve']}}))                  # payment taken away again
+    oid2 = ok(m.post('/api/orders', {}))['id']
+    ok(m.post(f'/api/orders/{oid2}/items', {'product_id': V['pep'], 'qty': 1}))
+    assert m.post(f'/api/orders/{oid2}/pay', {'payments': [{'method': 'cash', 'amount': 1000}]}).status_code == 403
+    V['role_mgr'] = uid
+
+
+def test_games_section_pick_the_game_on_the_running_session(env):
+    o = V['o']
+    eid, emp = staff(env, 'Game Pick Employee', role='employee')
+    gid = ok(o.post('/api/games', {'name': 'FIFA 26 اختبار', 'platform': 'ps5'}))['id']
+    g2 = ok(o.post('/api/games', {'name': 'Fortnite اختبار', 'platform': 'pc'}))['id']
+    assert emp.post('/api/games', {'name': 'x', 'platform': 'pc'}).status_code == 403                             # adding games is the manager's job
+    names = {x['name'] for x in ok(emp.get('/api/games'))['games']}
+    assert {'FIFA 26 اختبار', 'Fortnite اختبار'} <= names                                                           # ... but the employee sees them in the section
+    dev = ok(o.post('/api/devices', {'name': 'اختبار ألعاب 1', 'kind': 'ps5', 'hourly_rate': 5000}))['id']
+    sid = ok(emp.post('/api/sessions', {'device_id': dev}))['id']
+    assert ok(emp.get(f'/api/devices/{dev}/table'))['session']['game_name'] is None
+    assert ok(emp.patch(f'/api/sessions/{sid}', {'game_id': gid}))['game_name'] == 'FIFA 26 اختبار'
+    assert ok(emp.get(f'/api/devices/{dev}/table'))['session']['game_name'] == 'FIFA 26 اختبار'
+    ok(emp.patch(f'/api/sessions/{sid}', {'game_id': g2}))
+    assert ok(emp.get(f'/api/devices/{dev}/table'))['session']['game_name'] == 'Fortnite اختبار'
+    assert emp.patch(f'/api/sessions/{sid}', {'game_id': 99999}).status_code == 404
+    ok(emp.patch(f'/api/sessions/{sid}', {'game_id': None}))                                                        # clear it
+    assert ok(emp.get(f'/api/devices/{dev}/table'))['session']['game_name'] is None
+    ok(o.patch(f'/api/games/{g2}', {'active': False}))
+    assert emp.patch(f'/api/sessions/{sid}', {'game_id': g2}).status_code == 404                                    # a removed game cannot be picked
+    ok(emp.post(f'/api/sessions/{sid}/stop'))
+    assert emp.patch(f'/api/sessions/{sid}', {'game_id': gid}).status_code == 400                                   # the session already ended
+
+
+# ---------------------------------------------------------------- delete a staff account for good
+def test_delete_user_permanently_keeps_history_and_frees_name_and_email(env):
+    from ivar import core
+    core._hits.clear()
+    o = V['o']
+    slug = ok(o.get('/api/me'))['slug']
+    uid, c = staff(env, 'Gone Soon Cashier')
+    ok(c.post('/api/register/open', {'opening_amount': 0}))
+    oid = sell(c, [(V['pep'], 1)], [{'method': 'cash', 'amount': 1000}])
+    pw = {'password': V['opw']}
+    assert V['e'].post(f'/api/users/{uid}/delete', pw).status_code == 403                                         # staff cannot delete accounts
+    r_ = o.post(f'/api/users/{uid}/delete', pw)
+    assert r_.status_code == 400, r_.get_data(as_text=True)                                                         # he still has an open register
+    ok(c.post('/api/register/close', {'counted_amount': 1000}))
+    assert o.post(f'/api/users/{uid}/delete', {}).status_code == 403                                                # the owner's own password is required
+    assert o.post(f'/api/users/{uid}/delete', {'password': 'wrong-pass'}).status_code == 403
+    me = ok(o.get('/api/me'))['user']['id']
+    assert o.post(f'/api/users/{me}/delete', pw).status_code == 403                                                 # not your own account
+    dev = [u for u in ok(o.get('/api/users'))['users'] if u['role'] == 'developer_super_admin'][0]['id']
+    assert o.post(f'/api/users/{dev}/delete', pw).status_code == 403                                                # the developer account is permanent
+    assert o.post('/api/users/99999/delete', pw).status_code == 404
+    ok(o.post(f'/api/users/{uid}/delete', {**pw, 'reason': 'ترك العمل'}))
+    assert uid not in [u['id'] for u in ok(o.get('/api/users'))['users']]
+    assert c.get('/api/me').status_code == 401                                                                      # his open phone is signed out at once
+    assert V['pub'].post('/api/login', {'identifier': 'gone soon cashier', 'password': 'Work-Pass-5678', 'lounge': slug}).status_code == 401
+    assert o.post(f'/api/users/{uid}/delete', pw).status_code == 404                                                # already gone
+    assert ok(o.get(f'/api/orders/{oid}'))['order']['cashier'] == 'Gone Soon Cashier'                              # the old invoice still says who served
+    last = [a for a in ok(o.get('/api/audit?limit=20'))['log'] if a['action'] == 'user_delete'][0]
+    assert last['entity_id'] == str(uid) and last['reason'] == 'ترك العمل' and 'Work-Pass' not in (last['old_json'] or '') + (last['new_json'] or '')
+    from ivar.core import migrate  # noqa: F401  (the row is a tombstone, the credentials are gone)
+    row = db(env).execute('SELECT status,email,phone,name_norm,deleted_at,password_hash FROM users WHERE id=?', (uid,)).fetchone()
+    assert row[0] == 'archived' and row[1] is None and row[2] is None and row[3].startswith('~deleted~') and row[4]
+    assert db(env).execute('SELECT COUNT(*) FROM user_permissions WHERE user_id=?', (uid,)).fetchone()[0] == 0
+    # the same name can be hired again without any confusion at login, and a deleted manager's e-mail can be reused
+    uid2, c2 = staff(env, 'Gone Soon Cashier')
+    assert uid2 != uid and ok(c2.get('/api/me'))['user']['id'] == uid2
+    j = ok(o.post('/api/users', {'role': 'manager', 'full_name': 'Mail Reuse Manager', 'email': 'reuse.mgr@example.com'}))
+    ok(o.post(f"/api/users/{j['id']}/delete", pw))
+    ok(o.post('/api/users', {'role': 'manager', 'full_name': 'Mail Reuse Manager Two', 'email': 'reuse.mgr@example.com'}))

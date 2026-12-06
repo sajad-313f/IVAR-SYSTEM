@@ -58,7 +58,7 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
   async function loadReg() { reg = (await GET('/api/register')).register; drawHead(); }
   function drawHead() {
     clear(head);
-    if (!reg) head.append(h('div', {class: 'note'}, 'الصندوق مغلق. افتح الصندوق لاستلام الدفعات. ', can('pos', 'create') ? btn('فتح الصندوق', () => openForm('فتح الصندوق', [{name: 'opening_amount', label: 'الرصيد الافتتاحي (نقداً)', type: 'number', value: 0}], async v => { await POST('/api/register/open', v); loadReg(); }), 'sm pri') : null));
+    if (!reg) head.append(h('div', {class: 'note'}, 'الصندوق مغلق. افتح الصندوق لاستلام الدفعات. ', can('checkout', 'create') ? btn('فتح الصندوق', () => openForm('فتح الصندوق', [{name: 'opening_amount', label: 'الرصيد الافتتاحي (نقداً)', type: 'number', value: 0}], async v => { await POST('/api/register/open', v); loadReg(); }), 'sm pri') : null));
     else head.append(h('div', {class: 'card row sb'}, h('div', {}, h('b', {}, 'الصندوق مفتوح'), h('div', {class: 'small muted'}, `نقد متوقع: ${money(reg.expected)} • مبيعات: ${money(reg.all_sales)}` + (reg.till_out ? ` • مأخوذ من الدخل: ${money(reg.till_out)}` : ''))),
       btn('إغلاق الصندوق', () => openForm('إغلاق الصندوق', [{name: 'counted_amount', label: `النقد المعدود فعلياً بالدرج (المتوقع ${money(reg.expected)})`, type: 'number', required: true}, {name: 'note', label: 'ملاحظة (اختياري)'}],
         async v => {
@@ -93,7 +93,7 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
       o.customer_name ? h('p', {class: 'muted'}, 'العميل: ' + o.customer_name) : null, o.note ? h('p', {class: 'muted small'}, o.note) : null,
       o.live_sessions.length ? h('div', {class: 'note'}, 'توجد جلسة لعب جارية مرتبطة بالطلب. أنهِها من صفحة الصالة قبل الدفع.') : null,
       h('div', {class: 'card'}, table([{t: 'البند', f: r => h('span', {}, r.name, r.sent_batch ? h('span', {class: 'small muted'}, ' ✓ أُرسل') : null)}, {t: 'الكمية', f: r => num(r.qty, 2)}, {t: 'السعر', f: r => money(r.price)}, {t: 'المجموع', f: r => money(r.qty * r.price)},
-        {t: '', f: r => editable && r.kind !== 'session' ? btn('✕', () => act(async () => { await DEL(`/api/orders/${id}/items/${r.id}`); load(); }), 'sm') : ''}], o.items, 'لا توجد بنود'),
+        {t: '', f: r => editable && r.kind !== 'session' ? (can('pos', 'approve') ? btn('✕', () => openForm(`إلغاء «${r.name}» من الفاتورة`, [{name: 'reason', label: 'السبب (إلزامي)', required: true}], async v => { await DEL(`/api/orders/${id}/items/${r.id}?reason=` + encodeURIComponent(v.reason)); toast('أُلغي الصنف', 'ok'); load(); }, 'إلغاء الصنف'), 'sm bad') : h('span', {class: 'muted', title: 'الإلغاء من المدير فقط'}, '🔒')) : ''}], o.items, 'لا توجد بنود'),
         h('div', {class: 'row sb'}, h('span', {}, 'المجموع'), h('b', {}, money(o.subtotal))),
         o.discount ? h('div', {class: 'row sb'}, h('span', {}, 'الخصم' + (o.discount_reason ? ` (${o.discount_reason})` : '')), h('b', {}, '- ' + money(o.discount))) : null,
         o.points_discount ? h('div', {class: 'row sb'}, h('span', {}, `استبدال نقاط (${o.points_used} نقطة)`), h('b', {}, '- ' + money(o.points_discount))) : null,
@@ -104,14 +104,15 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
     const acts = h('div', {class: 'row'});
     if (editable) {
       acts.append(btn('إرسال للتحضير', () => act(async () => { const r = await POST(`/api/orders/${id}/send`); toast(r.jobs ? `أُرسلت ${r.jobs} تذكرة` : r.message, 'ok'); load(); }), 'sp'),
-        btn('خصم', () => openForm('خصم', [{name: 'amount', label: 'مبلغ الخصم', type: 'number', required: true, value: o.discount}, {name: 'reason', label: 'السبب', required: true}], async v => { await POST(`/api/orders/${id}/discount`, v); load(); }), 'sp'),
-        o.customer_id && can('pos', 'create') ? btn('⭐ نقاط', async () => {
+        can('checkout', 'create') ? btn('خصم', () => openForm('خصم', [{name: 'amount', label: 'مبلغ الخصم', type: 'number', required: true, value: o.discount}, {name: 'reason', label: 'السبب', required: true}], async v => { await POST(`/api/orders/${id}/discount`, v); load(); }), 'sp') : null,
+        o.customer_id && can('checkout', 'create') ? btn('⭐ نقاط', async () => {
           const c = (await GET('/api/customers/' + o.customer_id)).customer, pv = c.point_value || 50, room = Math.max(0, Math.floor((o.subtotal - o.discount) / pv)), mx = Math.min(c.points, room);
           openForm('استبدال نقاط الولاء', [{name: 'points', label: `عدد النقاط (رصيده ${c.points} نقطة، كل نقطة = ${money(pv)}، الحد الأقصى لهذا الطلب ${mx})`, type: 'number', value: o.points_used || 0, required: true}],
             async v => { await POST(`/api/orders/${id}/redeem`, {points: v.points}); toast(v.points ? 'تم تطبيق الخصم' : 'أُلغي استبدال النقاط', 'ok'); load(); }, 'تطبيق');
         }, 'sp') : null,
         btn('عميل', async () => { const c = (await GET('/api/customers')).customers; openForm('ربط عميل', [{name: 'customer_id', label: 'العميل', type: 'select', options: c.map(x => [x.id, x.name])}], async v => { await POST(`/api/orders/${id}/customer`, v); load(); }); }, 'sp'));
-      if (o.remaining > 0) view.append(acts, btn('💵 دفع', () => p5Pay(o, () => load()), 'ok block'), btn('إلغاء الطلب', () => openForm('إلغاء الطلب', [{name: 'reason', label: 'السبب', required: true}], async v => { const r = await POST(`/api/orders/${id}/cancel`, v); toast(r.status === 'cancelled' ? 'أُلغي الطلب' : 'أُرسل طلب الإلغاء للاعتماد', 'ok'); load(); }), 'bad block'));
+      if (o.remaining > 0) view.append(acts, can('checkout', 'create') ? btn('💵 دفع', () => p5Pay(o, () => load()), 'ok block') : h('div', {class: 'note'}, 'المحاسبة وقبض المبلغ من الكاشير أو المدير.'),
+        can('pos', 'approve') ? btn('إلغاء الطلب', () => openForm('إلغاء الطلب', [{name: 'reason', label: 'سبب الإلغاء (إلزامي)', required: true}], async v => { await POST(`/api/orders/${id}/cancel`, v); toast('أُلغي الطلب', 'ok'); load(); }, 'إلغاء الطلب'), 'bad block') : h('div', {class: 'small muted'}, '🔒 إلغاء الطلب أو أي صنف منه من المدير فقط.'));
       else view.append(acts);
     }
     if (o.status === 'pending_review') view.append(h('div', {class: 'row'}, btn('قبول الطلب', () => act(async () => { await POST(`/api/orders/${id}/accept`, {accept: true}); load(); }), 'ok sp'), btn('رفض', () => act(async () => { await POST(`/api/orders/${id}/accept`, {accept: false}); load(); }), 'bad sp')));

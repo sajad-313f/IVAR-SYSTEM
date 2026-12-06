@@ -543,7 +543,7 @@ def crm_contacted():
 
 # ================================================================ loyalty redemption
 @bp.post('/orders/<int:oid>/redeem')
-@need('pos', 'create')
+@need('checkout', 'create')
 def order_redeem(oid):
     o = _order(oid, ('open',))
     if not o['customer_id']:

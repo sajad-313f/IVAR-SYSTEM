@@ -237,16 +237,26 @@ MODULES = {
     'kitchen': 'شاشة المطبخ والبار', 'bookings': 'الحجوزات', 'tournaments': 'البطولات', 'marketing': 'التسويق والعملاء',
     'cashboxes': 'الخزائن النقدية', 'imports': 'استيراد البيانات',
     'shifts': 'الدوام والمشتريات من الدخل',
+    'checkout': 'المحاسبة وقبض المبالغ',
 }
 ROLE_DEFAULTS = {
     'dashboard': {'view'}, 'sessions': {'view', 'create', 'edit'}, 'devices': {'view'},
     'pos': {'view', 'create'}, 'products': {'view'}, 'customers': {'view', 'create'},
     'kitchen': {'view', 'edit'}, 'bookings': {'view', 'create', 'edit'}, 'tournaments': {'view'},
 }
+JOBS = {'cashier': 'كاشير'}                     # an employee account can be a cashier: it may also take payment (module «checkout»)
+CASHIER_EXTRA = {'checkout': {'view', 'create'}}
 ROLES = {'owner': 'المالك', 'developer_super_admin': 'مطوّر النظام (Super Admin)', 'manager': 'مدير',
          'employee': 'موظف', 'platform_super_admin': 'مشرف المنصة'}
 STATUSES = {'active': 'نشط', 'suspended': 'موقوف مؤقتاً', 'hidden': 'مخفي',
             'archived': 'مؤرشف', 'terminated': 'منتهي العمل'}
+
+
+def role_label(u):
+    """Employee accounts show their job: موظف or كاشير."""
+    if u['role'] == 'employee' and u.get('job') in JOBS:
+        return JOBS[u['job']]
+    return ROLES.get(u['role'])
 
 
 def perms_of(user):
@@ -255,6 +265,9 @@ def perms_of(user):
     if user['role'] == 'platform_super_admin':
         return {}
     p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in ROLE_DEFAULTS.items()}
+    if user.get('perm_mode') != 'custom' and user['role'] == 'employee' and user.get('job') == 'cashier':
+        for m, a in CASHIER_EXTRA.items():
+            p.setdefault(m, set()).update(a)
     for r in qall('SELECT module,actions FROM user_permissions WHERE user_id=?', (user['id'],)):
         if r['module'] in MODULES:
             p.setdefault(r['module'], set()).update(a for a in r['actions'].split(',') if a in ACTIONS)
