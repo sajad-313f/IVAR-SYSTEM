@@ -1,6 +1,6 @@
 'use strict';
 /* Router, application shell and boot */
-const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'maintenance', 'platform', 'account'];
+const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'license', 'maintenance', 'platform', 'account'];
 const allowed = id => { const p = PAGES[id]; if (!p || p.hidden || !state.user) return false; const plat = state.user.role === 'platform_super_admin'; if (p.platform) return plat; if (plat) return id === 'account'; return !p.perm || can(p.perm[0], p.perm[1]); };
 const BOTTOM = ['home', 'lounge', 'pos'];
 const NUMARG = {order: ['pos', 'view'], table: ['sessions', 'view']};     // hidden pages opened with a numeric id: #/order/12, #/table/5
@@ -31,6 +31,7 @@ async function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/'), name = parts[0] || '', arg = parts[1];
   const root = $('#app');
   document.title = 'IVAR GAMING';
+  if (state.license && state.license.enforced && !state.license.active) return screenActivate(root, state.license);     // a sold copy waits for its activation code
   if (name === 'menu') return screenMenu(root, arg);
   if (name === 'book') return screenBook(root, arg);
   if (name === 't') return screenTournaments(root, arg, parts[2]);
@@ -56,7 +57,8 @@ async function route() {
 
 async function boot() {
   try {
-    const st = await GET('/api/status'); state.build = st.build;
+    const st = await GET('/api/status'); state.build = st.build; state.license = st.license;
+    if (st.license && st.license.enforced && !st.license.active) return route();
     if (st.needs_setup && !/^#\/(setup|menu|book|t)\b/.test(location.hash)) { location.hash = '#/setup'; }
   } catch (e) { toast(e.message, 'err'); }
   // always refresh from the server: right after a login the lounge name / slug / password rule must replace the defaults

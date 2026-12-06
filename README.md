@@ -183,3 +183,23 @@ Covered by `tests/test_venue.py` (57 tests in total, run with `python -m pytest 
 - **Shift report** (`GET /api/shifts/<id>/report`, `GET /api/shifts/report?from&to`): money block, non-cash totals, till purchases, **discounts (count, total, who made them)**, **hookah count and a full count of every item per section**, cancels/removals/returns per person, busiest hour, warnings, signature lines. Printable on 58 mm, 80 mm or A4 through the browser print dialog. **Only users granted the `shifts` module can open it** (owner/developer always; give a manager the permission with the *⚡ صلاحيات المدير الكاملة* preset in the permissions window). Each view is written to the audit log.
 - **Peak hours** (`GET /api/reports/peak`): orders/revenue/play sessions per hour in Baghdad time, best 3-hour window, busiest weekday.
 - **Printers**: add a printer once (name, paper 58/80/A4, make/model, optional IP). The default printer's paper size is used for receipts and reports; a test page checks the layout. **Limit:** printing goes through the device's print dialog (AirPrint on iPhone, or the computer's printer). Direct printing to a LAN/USB/Bluetooth thermal printer from the website needs a local print agent that is **not included**; the IP/port you enter is stored for that future step and nothing is sent to it. Not verified on a real printer.
+
+## بيع النسخ: كود التفعيل (Activation) / Selling copies
+
+**الفكرة:** كل نسخة تبيعها تنقفل بكود تفعيل يصدره برنامج خاص بك (`vendor/`). الكود يُدخل مرة واحدة ولا يُطلب بعدها أبداً، ويشتغل على **جهاز واحد** وللصالة والمالك المسجّلين فيه فقط.
+
+1. **تجهيز (مرة وحدة):** شغّل `python -m vendor` وافتح المنفذ 8800. أنشئ عبارة مرور (تكتبها أنت بنفسك، لا ترسلها بأي محادثة). يتولّد مفتاح التوقيع **مشفّراً بعبارتك** داخل `vendor_data/` (خارج Git). من «الإعدادات» اضغط *تثبيت المفتاح بالنظام*: يُكتب المفتاح **العام** في `ivar/license_pubkey.txt` (آمن للنشر، يتحقق فقط ولا يصنع أكواداً) فاعمل له Commit/Push. من هذه اللحظة أي نسخة فيها هذا الملف تنقفل حتى تُفعَّل (ومنها نسختك التجريبية: فعّلها بكود لنفسك).
+2. **بيع نسخة:** الزبون يفتح النظام فتظهر له شاشة «تفعيل النسخة» فيها **رمز الجهاز**. يرسله لك. تدخل برنامج الإصدار › *كود جديد* وتكتب اسم القاعة واسم المالك ورمز الجهاز. ترسل له الكود، يلصقه مرة وحدة. بعدها شاشة الإعداد الأول تأخذ **اسم الصالة واسم المالك من الكود** (مقفلة لا تتغيّر).
+3. **تغيير الجهاز:** الزبون يضغط (الترخيص › *نقل النظام لجهاز آخر*) فيتلغى التفعيل على جهازه القديم نهائياً ويحصل على «رمز النقل». يرسله لك مع رمز الجهاز الجديد، وتصدر له كوداً جديداً من (الزبائن › *نقل لجهاز جديد*). الكود القديم ما يشتغل أبداً.
+4. **إلغاء ترخيص:** من برنامج الإصدار › *إلغاء الترخيص* (نهائي، ما يصدر له كود جديد).
+
+**التقنية:** توقيع Ed25519 (مكتوب بلا مكتبات خارجية ومفحوص على متجهات RFC 8032)، الكود مربوط ببصمة الجهاز (`/etc/machine-id` أو ما يعادله) واسم الصالة والمالك ورقم إصدار (generation). نسخ قاعدة البيانات لجهاز ثاني لا يفتح النظام (بصمة الجهاز تختلف).
+
+**حدود صريحة (اقرأها قبل البيع):**
+- الكود مفتوح لمن يملك الـ source: من يعدّل `ivar/license.py` يشيل القفل. القفل يمنع النسخ والمشاركة العادية، ليس حماية من مبرمج. **خلّي المستودع Private قبل البيع** وانشر النظام للزبون أنت.
+- بدون إنترنت ما أكدر ألغي جهاز قديم بالقوة: الجهاز القديم يتلغى (أ) بزر «نقل» عنده، أو (ب) تلقائياً لما يتصل بسيرفر الإصدار **إذا نشرته على رابط عام** وكتبته في الإعدادات قبل إصدار الأكواد (الفحص كل 6 ساعات، وإذا انقطع الإنترنت النظام يستمر بالعمل). الفحص المباشر مكتوب ومختبر محلياً فقط، **ولم يُجرَّب على رابط عام حقيقي** لأن لا يوجد نشر عام بعد.
+- فقدان `vendor_data/` أو عبارة المرور = لا تقدر تصدر أكواد جديدة (الأكواد القديمة تبقى شغالة). حمّل «النسخة الاحتياطية» واحفظها خارج Codespace.
+- نسخ التطوير/التجربة (بدون `license_pubkey.txt`) غير مقفلة.
+- بصمة الجهاز في الحاويات (Docker/Codespaces) التي لا تملك machine-id تُحفظ بملف `.ivar-device` بجانب قاعدة البيانات.
+
+Covered by `tests/test_license.py` (15 tests: RFC vectors, forged/edited codes, one device only, restart, copied database, move/release, replaced-by-vendor check, same lounge+owner, rate limit, the vendor console) and by a real two-browser run (vendor console + customer phone).

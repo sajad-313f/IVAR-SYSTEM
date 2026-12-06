@@ -10,3 +10,6 @@ __pycache__/
 .pytest_cache/
 .env
 *.log
+
+# vendor console data: signing key (encrypted), customers ledger. NEVER commit.
+vendor_data/

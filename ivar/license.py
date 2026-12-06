@@ -1,0 +1,449 @@
+"""Activation of a copy of the system.
+
+How it works
+  * The vendor (a separate program, `vendor/`) holds a private signing key that never leaves the vendor's machine.
+    Every copy of the system only holds the matching PUBLIC key (`license_pubkey.txt`): it can check an activation code, it cannot make one.
+  * A copy shows its **device code** (a short fingerprint of the machine it runs on). The customer sends it to the vendor, who signs an
+    activation code that contains: the lounge name, the owner's name, the device code and a generation number.
+  * The code is entered once. It is stored in the database and never asked again (no expiry).
+  * It only works on the device it was made for. Moving to another device = the vendor issues a new code (generation + 1);
+    the owner presses «نقل» on the old device, which cancels the old code there for good. If the old device cannot be reached, the vendor's
+    server (optional, when the vendor has put it on a public address) tells it the code was replaced.
+  * Copies without a public key installed run unlocked (development / test copies).
+
+What this cannot do: the source code is open to whoever has it. Someone who edits this file can remove the check. The lock stops casual
+copying and sharing; it is not a defence against a programmer who holds the source, so keep the repository private when you sell.
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import sys
+import threading
+import urllib.request
+import uuid
+from datetime import timedelta
+
+from flask import Blueprint, current_app, g, jsonify, request
+
+from . import ed25519
+from .core import ApiError, audit, body, check_pw, client_ip, norm_name, now, now_dt, owner_or_dev, parse, qone, rate_limit, run
+
+bp = Blueprint('license', __name__, url_prefix='/api/license')
+HERE = os.path.dirname(os.path.abspath(__file__))
+PUBKEY_FILE = os.path.join(HERE, 'license_pubkey.txt')
+DOMAIN_CODE = b'IVAR-LICENSE-v1\n'
+DOMAIN_STATUS = b'IVAR-STATUS-v1\n'
+PREFIX = 'IVAR1'
+CHECK_EVERY = timedelta(hours=6)
+
+
+# ---------------------------------------------------------------- encoding (shared with the vendor program)
+def b64e(b):
+    return base64.urlsafe_b64encode(b).decode().rstrip('=')
+
+
+def b64d(s):
+    s = str(s).strip()
+    return base64.urlsafe_b64decode(s + '=' * (-len(s) % 4))
+
+
+def canonical(d):
+    return json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+
+
+def make_code(seed, *, lid, gen, dev, venue, owner, srv='', iat=None):
+    """Vendor side: sign an activation code."""
+    payload = {'v': 1, 'lid': lid, 'gen': int(gen), 'dev': norm_device(dev), 'venue': venue.strip(), 'owner': owner.strip(), 'iat': iat or now()}
+    if srv:
+        payload['srv'] = srv.strip().rstrip('/')
+    raw = canonical(payload)
+    return f'{PREFIX}.{b64e(raw)}.{b64e(ed25519.sign(seed, DOMAIN_CODE + raw))}'
+
+
+def clean_code(code):
+    return re.sub(r'[\s​-‏‪-‮"\'«»]+', '', str(code or ''))
+
+
+def read_code(code, pub):
+    """Check a code against the public key and return its payload. Raises ValueError with a short reason."""
+    parts = clean_code(code).split('.')
+    if len(parts) != 3 or parts[0] != PREFIX:
+        raise ValueError('format')
+    try:
+        raw, sig = b64d(parts[1]), b64d(parts[2])
+        payload = json.loads(raw.decode('utf-8'))
+    except Exception:  # noqa: BLE001
+        raise ValueError('format')
+    if not ed25519.verify(pub, DOMAIN_CODE + raw, sig):
+        raise ValueError('signature')
+    ok = (isinstance(payload, dict) and payload.get('v') == 1 and isinstance(payload.get('gen'), int) and payload['gen'] >= 1
+          and all(isinstance(payload.get(k), str) and payload[k].strip() for k in ('lid', 'dev', 'venue', 'owner', 'iat')))
+    if not ok:
+        raise ValueError('format')
+    return payload
+
+
+def norm_device(s):
+    return re.sub(r'[^0-9A-F]', '', str(s or '').upper())
+
+
+def fmt_device(hex16):
+    h = norm_device(hex16)
+    return '-'.join(h[i:i + 4] for i in range(0, len(h), 4))
+
+
+# ---------------------------------------------------------------- the vendor's public key
+_pk_cache = {}
+
+
+def _pubkey_raw():
+    env = os.environ.get('IVAR_LICENSE_PUBKEY', '').strip()
+    if env:
+        return env
+    path = os.environ.get('IVAR_LICENSE_PUBKEY_FILE') or PUBKEY_FILE
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    ck = (path, st.st_mtime_ns)
+    if _pk_cache.get('ck') != ck:
+        with open(path, encoding='utf-8') as fh:
+            txt = ''.join(l.strip() for l in fh if l.strip() and not l.lstrip().startswith('#'))
+        _pk_cache.update(ck=ck, raw=txt or None)
+    return _pk_cache['raw']
+
+
+def enforced():
+    """True when this copy has a vendor public key installed, i.e. it was sold and must be activated."""
+    return _pubkey_raw() is not None
+
+
+def pubkey():
+    raw = _pubkey_raw()
+    if raw is None:
+        return None
+    try:
+        b = bytes.fromhex(raw) if re.fullmatch(r'[0-9a-fA-F]{64}', raw) else b64d(raw)
+        return b if len(b) == 32 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# ---------------------------------------------------------------- the device
+def _raw_machine_id():
+    for f in ('/etc/machine-id', '/var/lib/dbus/machine-id'):
+        try:
+            v = open(f, encoding='ascii').read().strip()
+            if len(v) >= 16:
+                return v
+        except OSError:
+            pass
+    try:
+        if sys.platform == 'win32':
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Cryptography') as k:
+                return str(winreg.QueryValueEx(k, 'MachineGuid')[0])
+        if sys.platform == 'darwin':
+            import subprocess
+            out = subprocess.run(['ioreg', '-rd1', '-c', 'IOPlatformExpertDevice'], capture_output=True, text=True, timeout=5).stdout
+            m = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', out)
+            if m:
+                return m.group(1)
+    except Exception:  # noqa: BLE001
+        pass
+    # no machine id from the system (some containers): a random id kept beside the database
+    try:
+        base = os.path.dirname(current_app.config['DB_PATH']) or '.'
+    except RuntimeError:
+        base = '.'
+    path = os.path.join(base, '.ivar-device')
+    try:
+        return open(path, encoding='ascii').read().strip()
+    except OSError:
+        v = uuid.uuid4().hex
+        try:
+            with open(path, 'w', encoding='ascii') as fh:
+                fh.write(v)
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        return v
+
+
+_mid = {}
+
+
+def machine_id():
+    if 'v' not in _mid:
+        _mid['v'] = _raw_machine_id()
+    return _mid['v']
+
+
+def device_code():
+    """Short fingerprint of this machine. Not secret: the customer sends it to the vendor to get a code."""
+    return fmt_device(hashlib.sha256(('ivar-device-v1|' + machine_id()).encode()).hexdigest()[:16])
+
+
+# ---------------------------------------------------------------- state
+_DEFAULT = {'token': None, 'lid': None, 'gen': None, 'device': None, 'venue': None, 'owner': None, 'srv': None, 'issued_at': None, 'activated_at': None,
+            'min_gen': 0, 'released_at': None, 'revoked_at': None, 'revoked_reason': None, 'last_check_at': None, 'last_check_status': None}
+_verified = {}
+
+
+def _row():
+    return qone('SELECT * FROM license_state WHERE id=1') or dict(_DEFAULT)
+
+
+def _payload_of(token):
+    pk = pubkey()
+    if pk is None:
+        return None
+    ck = (token, pk)
+    if ck not in _verified:
+        if len(_verified) > 50:
+            _verified.clear()
+        try:
+            _verified[ck] = read_code(token, pk)
+        except ValueError:
+            _verified[ck] = None
+    return _verified[ck]
+
+
+def current():
+    """{'state': ..., 'payload': ..., 'row': ...}. States: unconfigured (no key: unlocked copy), inactive (never activated), active,
+    wrong_device (the database was copied to another machine), released (moved away on purpose), revoked (the vendor cancelled or replaced
+    this code), invalid (the stored code does not verify)."""
+    if not enforced():
+        return {'state': 'unconfigured', 'payload': None, 'row': None}
+    r = _row()
+    if r['revoked_at']:
+        return {'state': 'revoked', 'payload': None, 'row': r}
+    if not r['token']:
+        return {'state': 'released' if r['released_at'] else 'inactive', 'payload': None, 'row': r}
+    p = _payload_of(r['token'])
+    if p is None:
+        return {'state': 'invalid', 'payload': None, 'row': r}
+    if p['gen'] < (r['min_gen'] or 0):
+        return {'state': 'released', 'payload': None, 'row': r}
+    if norm_device(p['dev']) != norm_device(device_code()):
+        return {'state': 'wrong_device', 'payload': p, 'row': r}
+    return {'state': 'active', 'payload': p, 'row': r}
+
+
+STATE_TEXT = {
+    'unconfigured': 'نسخة تطوير/تجربة (غير مقفلة).',
+    'inactive': 'النسخة غير مفعّلة. أدخل كود التفعيل الذي استلمته.',
+    'active': 'النسخة مفعّلة.',
+    'wrong_device': 'هذه النسخة مفعّلة لجهاز آخر. الكود يشتغل على جهاز واحد فقط. اطلب كوداً جديداً لهذا الجهاز.',
+    'released': 'نُقلت النسخة من هذا الجهاز. للتشغيل هنا اطلب كود تفعيل جديد.',
+    'revoked': 'أُلغي كود التفعيل (استُبدل بكود جديد أو أُلغي الترخيص). اطلب كوداً جديداً.',
+    'invalid': 'كود التفعيل المخزّن غير صالح. أدخل الكود مرة ثانية.',
+}
+
+
+def summary(detail=False):
+    c = current()
+    st, p, r = c['state'], c['payload'], c['row'] or {}
+    out = {'enforced': st != 'unconfigured', 'state': st, 'active': st in ('active', 'unconfigured'), 'device_code': device_code() if st != 'unconfigured' else None,
+           'message': STATE_TEXT[st]}
+    if st == 'active':
+        out['venue'] = p['venue']
+        if not detail and not qone('SELECT 1 FROM users LIMIT 1'):
+            out['owner'] = p['owner']              # only until the account exists: the setup screen shows the registered names
+        if detail:
+            out.update(owner=p['owner'], lid=p['lid'], gen=p['gen'], issued_at=p['iat'], activated_at=r.get('activated_at'),
+                       online_check=bool(p.get('srv')), last_check_at=r.get('last_check_at'), last_check_status=r.get('last_check_status'))
+    elif st in ('wrong_device', 'revoked', 'released') and r.get('venue'):
+        out['venue'] = r['venue']
+        if st == 'released' and r.get('lid') and r.get('released_at'):
+            out['release_code'] = release_code({'lid': r['lid'], 'gen': r['gen'], 'dev': r['device']}, r['released_at'])     # shown again so it is never lost
+    return out
+
+
+def require_active():
+    """Used by first-time setup: a sold copy must be activated before the owner account is created. Returns the payload or None (unlocked copy)."""
+    c = current()
+    if c['state'] == 'unconfigured':
+        return None
+    if c['state'] != 'active':
+        raise ApiError(STATE_TEXT[c['state']], 402, license_required=True)
+    return c['payload']
+
+
+# ---------------------------------------------------------------- the gate in front of the API
+def gate():
+    if not enforced():
+        return
+    path = request.path
+    if not (path.startswith('/api/') or path.startswith('/media/')) or path == '/api/status' or path.startswith('/api/license/'):
+        return
+    c = current()
+    if c['state'] != 'active':
+        raise ApiError(STATE_TEXT[c['state']], 402, license_required=True, license_state=c['state'])
+    p = c['payload']
+    if p.get('srv') and not current_app.testing:
+        last = c['row'].get('last_check_at')
+        if not last or now_dt() - parse(last) > CHECK_EVERY:
+            _check_in_background(current_app._get_current_object())
+
+
+# ---------------------------------------------------------------- activation
+def _registered_names():
+    t = qone("SELECT name FROM tenants WHERE slug='main'") or qone('SELECT name FROM tenants ORDER BY id LIMIT 1')
+    o = qone("SELECT full_name FROM users WHERE role='owner' AND deleted_at IS NULL ORDER BY id LIMIT 1")
+    return (t['name'] if t else None), (o['full_name'] if o else None)
+
+
+def activate(code):
+    pk = pubkey()
+    if pk is None:
+        raise ApiError('هذه النسخة غير مهيّأة للتفعيل (مفتاح الترخيص غير موجود أو تالف).', 409)
+    try:
+        p = read_code(code, pk)
+    except ValueError as e:
+        raise ApiError('كود التفعيل غير صحيح أو ناقص. انسخه كاملاً كما وصلك.' if str(e) == 'format'
+                       else 'كود التفعيل غير أصلي (التوقيع لا يطابق). تأكد أنه من مزوّد النظام.', 400)
+    mine = device_code()
+    if norm_device(p['dev']) != norm_device(mine):
+        raise ApiError(f'هذا الكود مخصص لجهاز آخر. الكود يشتغل على جهاز واحد فقط. رمز هذا الجهاز: {mine}. أرسله لمزوّد النظام ليعطيك كوداً لهذا الجهاز.', 403)
+    r = _row()
+    if p['gen'] < (r['min_gen'] or 0):
+        raise ApiError('هذا الكود أُلغي لأن النظام نُقل لجهاز آخر. اطلب كوداً جديداً.', 403)
+    if r['revoked_at'] and r['gen'] is not None and p['gen'] <= r['gen']:
+        raise ApiError('هذا الكود أُلغي من مزوّد النظام. اطلب كوداً جديداً.', 403)
+    if r['token'] and not r['revoked_at']:
+        cur = _payload_of(r['token'])
+        if cur and norm_device(cur['dev']) == norm_device(mine):        # a code that is working on this very device
+            if cur['lid'] != p['lid']:
+                raise ApiError('هذه النسخة مفعّلة بترخيص آخر. انقلها أولاً (زر «نقل») ثم فعّلها من جديد.', 409)
+            if p['gen'] < cur['gen']:
+                raise ApiError('عندك كود أحدث مفعّل أصلاً.', 409)
+    venue_now, owner_now = _registered_names()          # a copy that already holds data must belong to the same lounge and owner
+    if venue_now is not None and (norm_name(venue_now) != norm_name(p['venue']) or (owner_now and norm_name(owner_now) != norm_name(p['owner']))):
+        raise ApiError(f'الكود مسجّل باسم صالة «{p["venue"]}» والمالك «{p["owner"]}»، وهذي النسخة مسجّلة باسم «{venue_now}» والمالك «{owner_now}». '
+                       'الكود لا يطابق الأسماء، راجع مزوّد النظام.', 403)
+    run('INSERT OR IGNORE INTO license_state(id) VALUES(1)')
+    run('UPDATE license_state SET token=?,lid=?,gen=?,device=?,venue=?,owner=?,srv=?,issued_at=?,activated_at=?,released_at=NULL,revoked_at=NULL,revoked_reason=NULL,'
+        'last_check_at=NULL,last_check_status=NULL WHERE id=1',
+        (clean_code(code), p['lid'], p['gen'], norm_device(p['dev']), p['venue'], p['owner'], p.get('srv'), p['iat'], now()))
+    _verified.clear()
+    if venue_now is not None:
+        audit('license_activate', 'license', p['lid'], new={'gen': p['gen'], 'venue': p['venue'], 'owner': p['owner']}, tenant_id=_tenant_id())
+    return p
+
+
+def _tenant_id():
+    t = qone("SELECT id FROM tenants WHERE slug='main'") or qone('SELECT id FROM tenants ORDER BY id LIMIT 1')
+    return t['id'] if t else None
+
+
+def release_code(p, released_at):
+    h = hashlib.sha256(f"{p['lid']}|{p['gen']}|{p['dev']}|{released_at}".encode()).hexdigest()[:8].upper()
+    return f"REL-{p['lid']}-{p['gen']}-{h}"
+
+
+# ---------------------------------------------------------------- online check (only if the vendor put a server on a public address)
+def _http_post(url, data):
+    if not url.startswith(('http://', 'https://')):
+        raise ValueError('bad url')
+    req = urllib.request.Request(url, data=json.dumps(data).encode(), headers={'Content-Type': 'application/json'}, method='POST')
+    with urllib.request.urlopen(req, timeout=8) as resp:        # nosec: the address comes from the vendor-signed code
+        return json.loads(resp.read(65536).decode('utf-8'))
+
+
+def online_check(fetch=None):
+    """Ask the vendor's server whether this code is still the current one. Only a correctly signed «revoked» / «replaced» answer locks the copy;
+    no internet, no server, a bad answer: the copy keeps working (a lounge must never be locked out by a network problem)."""
+    c = current()
+    if c['state'] != 'active':
+        return {'status': c['state']}
+    p = c['payload']
+    srv = (p.get('srv') or '').rstrip('/')
+    if not srv:
+        return {'status': 'no_server'}
+    t = now()
+    try:
+        resp = (fetch or _http_post)(srv + '/api/check', {'lid': p['lid'], 'gen': p['gen'], 'dev': p['dev']})
+        msg = DOMAIN_STATUS + canonical({'lid': resp['lid'], 'gen': int(resp['gen']), 'status': resp['status'], 'ts': resp['ts']})
+        if resp['lid'] != p['lid'] or int(resp['gen']) != p['gen'] or not ed25519.verify(pubkey(), msg, b64d(resp['sig'])):
+            raise ValueError('bad answer')
+        st = str(resp['status'])
+    except Exception:  # noqa: BLE001
+        run('UPDATE license_state SET last_check_at=?,last_check_status=? WHERE id=1', (t, 'offline'))
+        return {'status': 'offline'}
+    if st in ('revoked', 'replaced'):
+        run('UPDATE license_state SET revoked_at=?,revoked_reason=?,last_check_at=?,last_check_status=? WHERE id=1', (t, st, t, st))
+        _verified.clear()
+    else:
+        run('UPDATE license_state SET last_check_at=?,last_check_status=? WHERE id=1', (t, 'ok' if st == 'ok' else st))
+    return {'status': st}
+
+
+_checking = threading.Lock()
+
+
+def _check_in_background(app):
+    if not _checking.acquire(blocking=False):
+        return
+
+    def work():
+        try:
+            with app.app_context():
+                online_check()
+                db = g.pop('db', None)
+                if db is not None:
+                    db.commit()
+                    db.close()
+        except Exception:  # noqa: BLE001
+            app.logger.exception('license check failed')
+        finally:
+            _checking.release()
+    threading.Thread(target=work, daemon=True, name='ivar-license-check').start()
+
+
+# ---------------------------------------------------------------- API
+def _is_owner():
+    return bool(g.get('user')) and g.user['role'] in ('owner', 'developer_super_admin')
+
+
+@bp.get('/status')
+def status():
+    return jsonify(summary(detail=_is_owner()))
+
+
+@bp.post('/activate')
+def do_activate():
+    rate_limit('licact:' + client_ip(), 15, 600)
+    p = activate(body().get('code'))
+    return jsonify({'ok': True, 'venue': p['venue'], 'owner': p['owner'], 'message': 'تم تفعيل النسخة. ما يُطلب الكود مرة ثانية على هذا الجهاز.'})
+
+
+@bp.post('/release')
+@owner_or_dev
+def release():
+    """Move the system to another device: cancels this device's code for good (a newer code is needed to run here again)."""
+    rate_limit('licrel:%s' % g.user['id'], 5, 600)
+    d = body()
+    if not check_pw(str(d.get('password') or ''), g.user['password_hash']):
+        raise ApiError('كلمة مرورك غير صحيحة', 403)
+    if str(d.get('confirm') or '').strip() != 'نقل':
+        raise ApiError('اكتب كلمة «نقل» للتأكيد')
+    c = current()
+    if c['state'] != 'active':
+        raise ApiError('لا يوجد تفعيل شغّال لنقله.', 409)
+    p, t = c['payload'], now()
+    code = release_code(p, t)
+    audit('license_release', 'license', p['lid'], old={'gen': p['gen']}, new={'release_code': code})
+    run('UPDATE license_state SET token=NULL,released_at=?,min_gen=? WHERE id=1', (t, p['gen'] + 1))
+    _verified.clear()
+    return jsonify({'ok': True, 'release_code': code,
+                    'message': 'تم إلغاء التفعيل على هذا الجهاز نهائياً. أرسل «رمز النقل» لمزوّد النظام ليعطيك كوداً للجهاز الجديد.'})
+
+
+@bp.post('/check')
+@owner_or_dev
+def check_now():
+    r = online_check()
+    return jsonify({**r, 'summary': summary(detail=True)})

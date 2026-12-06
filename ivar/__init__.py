@@ -20,9 +20,10 @@ def create_app(config=None):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     core.init_app(app)
 
-    from . import auth, hr, inventory, ops, reports, system, till, venue
-    for m in (auth, ops, inventory, hr, reports, system, till, venue):
+    from . import auth, hr, inventory, license, ops, reports, system, till, venue
+    for m in (auth, ops, inventory, hr, reports, system, till, venue, license):
         app.register_blueprint(m.bp)
+    app.before_request(license.gate)      # a sold copy that is not activated answers 402 to everything except the activation endpoints
 
     log_path = os.path.join(os.path.dirname(app.config['DB_PATH']), 'app.log')
     if not app.testing:
@@ -66,7 +67,7 @@ def create_app(config=None):
     return app
 
 
-APP_VERSION = '6'
+APP_VERSION = '7'
 
 
 def _build_id():

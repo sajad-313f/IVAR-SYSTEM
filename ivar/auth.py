@@ -30,8 +30,9 @@ def base_url():
 @bp.get('/status')
 def status():
     n = qone('SELECT COUNT(*) c FROM users')['c']
+    from . import license
     return jsonify({'needs_setup': n == 0, 'smtp_configured': bool(os.environ.get('SMTP_HOST')),
-                    'setup_token_required': True, 'build': current_app.config.get('BUILD', '')})
+                    'setup_token_required': True, 'build': current_app.config.get('BUILD', ''), 'license': license.summary()})
 
 
 @bp.post('/setup')
@@ -39,18 +40,22 @@ def setup():
     """One-time first-run: creates the lounge, the Owner and (optionally) the Developer Super Admin."""
     if qone('SELECT COUNT(*) c FROM users')['c']:
         raise ApiError('تم إعداد النظام مسبقاً', 403)
+    from . import license
+    lic = license.require_active()          # a sold copy must be activated first; the lounge and owner names then come from the code
     rate_limit('setup:' + client_ip(), 10, 600)
     d = body()
     expected = os.environ.get('IVAR_SETUP_TOKEN', '')
     if not expected or not secrets.compare_digest(str(d.get('setup_token', '')), expected):
         raise ApiError('رمز الإعداد غير صحيح', 403)
     email = valid_email(d.get('owner_email'))
-    name = (d.get('owner_name') or '').strip()
+    name = (lic['owner'] if lic else d.get('owner_name') or '').strip()      # a sold copy: the owner's name is the one in the activation code
     if len(name) < 3:
         raise ApiError('اسم المالك مطلوب')
     pw = d.get('owner_password')
     validate_password(pw)
     lounge = (d.get('lounge_name') or 'IVAR GAMING').strip()[:80]
+    if lic:
+        lounge = lic['venue'].strip()[:80]
     tid = run('INSERT INTO tenants(name,slug,status,plan,created_at) VALUES(?,?,?,?,?)',
               (lounge, 'main', 'active', 'owner', now())).lastrowid
     run('INSERT INTO branches(tenant_id,name) VALUES(?,?)', (tid, 'الفرع الرئيسي'))

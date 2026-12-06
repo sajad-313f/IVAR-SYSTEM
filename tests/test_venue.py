@@ -94,7 +94,7 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     assert c.execute("SELECT name,kind,hourly_rate FROM devices").fetchall() == [('OLD-PS', 'ps5', 5000)]
     c.execute("INSERT INTO devices(tenant_id,name,kind) VALUES(1,'Table',?)", ('billiard',))     # new kind now allowed
     assert c.execute("SELECT birthday,marketing_opt_out FROM customers").fetchall() == [(None, 0)]
-    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till', '006_staff_roles'}
+    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till', '006_staff_roles', '007_license'}
     assert c.execute("SELECT device_id FROM orders WHERE number='S-OLD'").fetchall() == [(1,)]   # old session invoices are tied to their table
     assert c.execute("SELECT module,actions FROM user_permissions WHERE user_id=1").fetchall() == [('checkout', 'view,create')]   # an existing manager keeps the right to take payment
     assert c.execute('PRAGMA foreign_key_check').fetchall() == []

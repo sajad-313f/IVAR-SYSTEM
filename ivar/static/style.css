@@ -351,3 +351,8 @@ a.btn{text-decoration:none;color:var(--text)}
 .pk-b span{white-space:nowrap}
 
 .tb-k{font-size:11px;opacity:.7;white-space:nowrap}
+
+/* activation */
+.devcode{font-size:clamp(17px,5.4vw,24px);font-weight:700;letter-spacing:1px;white-space:nowrap;text-align:center;padding:14px 10px;margin:8px 0;border:1px dashed var(--line);border-radius:14px;background:var(--panel);user-select:all}
+.lic-kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}.lic-kv dt{color:var(--mute,#9aa4d6)}.lic-kv dd{margin:0;overflow-wrap:anywhere}
+.relcode{font-size:20px;font-weight:700;text-align:center;padding:12px;border:1px dashed var(--line);border-radius:14px;margin:10px 0;user-select:all}

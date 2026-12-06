@@ -21,10 +21,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class ApiError(Exception):
-    def __init__(self, msg, status=400):
+    def __init__(self, msg, status=400, **extra):
         super().__init__(msg)
         self.msg = msg
         self.status = status
+        self.extra = extra          # extra JSON fields for the client, e.g. license_required
 
 
 # ---------------------------------------------------------------- time
@@ -489,7 +490,7 @@ def init_app(app):
     migrate(app.config['DB_PATH'])
 
     PUBLIC_POST = {'/api/login', '/api/setup', '/api/password/forgot', '/api/password/reset',
-                   '/api/account/email/confirm', '/api/public/order'}
+                   '/api/account/email/confirm', '/api/public/order', '/api/license/activate'}
     ALLOWED_WHEN_MUST_CHANGE = {'/api/me', '/api/account/password', '/api/logout', '/api/status'}   # status is public info the page needs to start
 
     @app.before_request
@@ -538,7 +539,7 @@ def init_app(app):
 
     @app.errorhandler(ApiError)
     def _api_error(e):
-        return jsonify({'error': e.msg}), e.status
+        return jsonify({'error': e.msg, **e.extra}), e.status
 
     @app.errorhandler(404)
     def _nf(e):

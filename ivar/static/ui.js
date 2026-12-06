@@ -44,6 +44,7 @@ async function api(method, url, data) {
   try { j = await r.json(); } catch (e) { /* non-json */ }
   if (!r.ok) {
     if (r.status === 401 && state.user) { state.user = null; state.csrf = null; location.hash = '#/login'; }
+    if (r.status === 402 && j && j.license_required) setTimeout(() => location.reload(), 300);     // the copy lost its activation (moved / cancelled): back to the activation screen
     const err = new Error((j && j.error) || 'حدث خطأ'); err.status = r.status; throw err;
   }
   return j;
@@ -178,7 +179,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '6';   // bump with sw.js VER when the interface changes
+const UI_VER = '7';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
@@ -247,7 +248,11 @@ async function screenSetup(root) {
   const by = Object.fromEntries(fields.map(f => [f.name, f]));
   const groups = [['رمز الإعداد', ['setup_token']], ['الصالة والمالك', ['lounge_name', 'owner_name', 'owner_email', 'owner_phone', 'owner_password']], ['حساب المطوّر (اختياري، يمكن إضافته لاحقاً)', ['developer_email', 'developer_name']]];
   const form = h('form', {});
-  groups.forEach(([t, names]) => { form.append(h('div', {class: 'sec'}, t)); names.forEach(n => { const el = field(by[n]); const inp = el.querySelector('input[type=password]'); if (inp) inp.replaceWith(pwField(inp)); form.append(el); }); });
+  const L = state.license, locked = !!(L && L.enforced && L.active && L.venue);          // a sold copy: lounge and owner come from the activation code
+  if (locked) { by.lounge_name.value = L.venue; by.owner_name.value = L.owner || ''; }
+  groups.forEach(([t, names]) => { form.append(h('div', {class: 'sec'}, t)); names.forEach(n => { const el = field(by[n]); const inp = el.querySelector('input[type=password]'); if (inp) { const at = document.createComment(''); inp.replaceWith(at); at.replaceWith(pwField(inp)); }      // (the field must leave its parent before it is wrapped)
+    if (locked && (n === 'lounge_name' || n === 'owner_name')) { el.querySelector('input').readOnly = true; el.append(h('div', {class: 'small muted'}, '🔒 مسجّل بكود التفعيل ولا يتغيّر')); }
+    form.append(el); }); });
   form.append(h('div', {class: 'note'}, 'لا تُرسل كلمات المرور في المحادثات. المطوّر يضع كلمة مروره بنفسه من رابط التفعيل.'), h('button', {class: 'btn pri block', type: 'submit'}, 'إنشاء النظام'));
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -279,4 +284,29 @@ async function screenToken(root, path, token, msg) {
   clear(root).append(authShell('...'));
   const r = await act(() => POST(path, {token}));
   clear(root).append(authShell(r ? msg : 'الرابط غير صالح أو انتهت صلاحيته', btn('متابعة', () => { location.hash = '#/login'; route(); }, 'pri block')));
+}
+
+/* ---------- activation of a sold copy ---------- */
+async function copyText(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg || 'تم النسخ', 'ok'); return; } catch (e) { /* fall back to the old way */ }
+  const t = h('textarea', {style: 'position:fixed;opacity:0'}); t.value = text; document.body.append(t); t.select();
+  try { document.execCommand('copy'); toast(msg || 'تم النسخ', 'ok'); } catch (e) { toast('انسخه يدوياً', 'err'); } t.remove();
+}
+function screenActivate(root, lic) {
+  const code = h('textarea', {id: 'f_code', rows: 4, dir: 'ltr', placeholder: 'IVAR1.…', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off'});
+  const go = h('button', {class: 'btn pri block', type: 'button', id: 'actGo'}, 'تفعيل');
+  go.addEventListener('click', async () => {
+    if (!code.value.trim()) return toast('الصق كود التفعيل أولاً', 'err');
+    go.disabled = true;
+    try { const r = await POST('/api/license/activate', {code: code.value}); clear(root).append(authShell('تم التفعيل', h('p', {}, r.message), h('div', {class: 'note'}, `مسجّلة باسم: ${r.venue} — المالك: ${r.owner}`), btn('متابعة', () => { location.hash = '#/'; location.reload(); }, 'pri block'))); }
+    catch (e) { fail(e); go.disabled = false; }
+  });
+  clear(root).append(authShell('تفعيل النسخة',
+    h('div', {class: 'note', id: 'licMsg'}, lic.message || 'النسخة غير مفعّلة.'),
+    lic.release_code ? h('div', {}, h('div', {class: 'small muted'}, 'رمز النقل (أرسله لمزوّد النظام مع رمز الجهاز الجديد):'), h('div', {class: 'relcode num', id: 'relCode', dir: 'ltr'}, lic.release_code), btn('نسخ رمز النقل', () => copyText(lic.release_code), 'sm')) : null,
+    h('div', {class: 'sec'}, '١) أرسل رمز هذا الجهاز لمزوّد النظام'),
+    h('div', {class: 'devcode num', id: 'devCode', dir: 'ltr'}, lic.device_code || '—'),
+    h('div', {class: 'row'}, btn('نسخ الرمز', () => copyText(lic.device_code, 'تم نسخ رمز الجهاز'), 'sm')),
+    h('div', {class: 'sec'}, '٢) الصق كود التفعيل الذي يوصلك'), code, go,
+    h('div', {class: 'small muted', style: 'margin-top:10px'}, 'الكود يُدخل مرة واحدة فقط ولا يُطلب بعدها. يشتغل على هذا الجهاز، وللصالة والمالك المسجّلين فيه فقط.')));
 }
