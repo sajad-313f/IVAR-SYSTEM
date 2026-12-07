@@ -397,8 +397,7 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
       drawChips();
       const cSel = h('select', {}, h('option', {value: ''}, 'بدون عميل'));
       const card = h('div', {class: 'card'}, h('h3', {}, '▶ بدء جلسة لعب'), chips,
-        h('div', {style: 'margin-top:8px'}, h('label', {}, 'العميل (اختياري)'), cSel),
-        h('div', {class: 'small muted', style: 'margin:8px 0'}, pendingGame ? '🎮 اللعبة: ' + pendingGame.name + ' (غيّرها من قسم «الألعاب» تحت)' : '🎮 اللعبة: اختَرها من قسم «الألعاب» تحت (اختياري)'),
+        h('div', {style: 'margin:8px 0 12px'}, h('label', {}, 'العميل (اختياري)'), cSel),
         p4Btn('بدء الجلسة', async () => {
           const body = {device_id: Number(id)};
           if (plan.id !== '') body.plan_id = plan.id;
@@ -506,7 +505,7 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
     picker.append(h('div', {class: 'row sb'}, h('h2', {}, 'إضافة للطاولة'), manage ? h('div', {class: 'row'},
         can('products', 'create') ? btn('+ صنف جديد', () => p6ProductForm({cats, categoryId: cat, onSaved: reloadCatalog}), 'sm') : null,
         can('products', 'edit') && products.length ? btn(editItems ? '✔ تم' : '✏️ تعديل الأصناف', () => { editItems = !editItems; drawPicker(); }, 'sm' + (editItems ? ' pri' : '')) : null) : null),
-      h('div', {class: 'cat-chips'}, chip('', '🍽 الكل'), cats.map(c => chip(String(c.id), catIcon(c.name) + ' ' + c.name)), chip('__games', '🎮 الألعاب')),
+      h('div', {class: 'cat-chips'}, chip('', '🍽 الكل'), chip('__games', '🎮 الألعاب'), cats.map(c => chip(String(c.id), catIcon(c.name) + ' ' + c.name))),
       editItems ? h('div', {class: 'note small'}, 'وضع التعديل: اضغط على أي صنف لتعدّل اسمه أو سعره أو صورته. (ما يُضاف للطاولة حتى تضغط «تم»)') : null,
       search, grid);
     drawProductGrid();
@@ -515,10 +514,11 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
       clear(grid); const l = products.filter(p => (!cat || String(p.category_id) === cat) && (!q || p.name.includes(q)));
       if (!l.length) grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1;padding:10px 0'}, products.length ? 'ما في أصناف بهذا القسم.' + (can('products', 'create') ? ' اضغط «+ صنف جديد» لإضافة أول صنف.' : '') : 'لا توجد أصناف بعد.' + (can('products', 'create') ? ' اضغط «+ صنف جديد».' : '')));
       l.forEach(p => {
-        const src = prodSrc(p), cname = (cats.find(c => c.id === p.category_id) || {}).name;
-        const inner = h('span', {class: 'pr'}, h('span', {class: 'pimg'}, src ? h('img', {src, alt: '', loading: 'lazy'}) : h('span', {class: 'pic'}, catIcon(cname))), h('b', {}, p.name), h('small', {class: 'muted'}, money(p.price)));
-        if (editItems) grid.append(h('button', {type: 'button', class: 'prod editing', onclick: () => p6ProductForm({product: p, cats, onSaved: reloadCatalog})}, inner, h('span', {class: 'pe', 'aria-hidden': 'true'}, '✏️')));
-        else grid.append(p4Btn(inner, async () => addProduct(p), 'prod'));
+        const src = prodSrc(p);       // no photo → just the name and price (no placeholder icon); with a photo → the item's own picture
+        const inner = h('span', {class: 'pr'}, src ? h('span', {class: 'pimg'}, h('img', {src, alt: '', loading: 'lazy'})) : null, h('b', {}, p.name), h('small', {class: 'muted'}, money(p.price)));
+        const kls = 'prod' + (src ? '' : ' nopic');
+        if (editItems) grid.append(h('button', {type: 'button', class: kls + ' editing', onclick: () => p6ProductForm({product: p, cats, onSaved: reloadCatalog})}, inner, h('span', {class: 'pe', 'aria-hidden': 'true'}, '✏️')));
+        else grid.append(p4Btn(inner, async () => addProduct(p), kls));
       });
     }
   }

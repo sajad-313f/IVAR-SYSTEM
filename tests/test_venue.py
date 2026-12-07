@@ -1176,3 +1176,13 @@ def test_delete_user_permanently_keeps_history_and_frees_name_and_email(env):
     j = ok(o.post('/api/users', {'role': 'manager', 'full_name': 'Mail Reuse Manager', 'email': 'reuse.mgr@example.com'}))
     ok(o.post(f"/api/users/{j['id']}/delete", pw))
     ok(o.post('/api/users', {'role': 'manager', 'full_name': 'Mail Reuse Manager Two', 'email': 'reuse.mgr@example.com'}))
+
+
+# ---------------------------------------------------------------- table page: games chip first, no game line in the start panel, item tiles without placeholder icons
+def test_table_page_games_chip_next_to_all_no_game_line_and_no_placeholder_icon_on_items():
+    base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'ivar', 'static')
+    p5 = open(os.path.join(base, 'pages5.js'), encoding='utf-8').read()
+    assert "chip('', '🍽 الكل'), chip('__games', '🎮 الألعاب'), cats.map(" in p5                 # «الألعاب» sits right after «الكل», before the item sections
+    assert "'🎮 اللعبة: " not in p5 and 'غيّرها من قسم' not in p5                                    # no game line in the «بدء جلسة لعب» panel (the choice itself still works from the chip)
+    assert "catIcon(cname)" not in p5 and "' nopic'" in p5                                          # an item without a photo shows its name and price only; with a photo, its own picture
+    assert "catIcon(r.category_name)" not in open(os.path.join(base, 'pages1.js'), encoding='utf-8').read()

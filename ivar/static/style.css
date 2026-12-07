@@ -313,6 +313,7 @@ a.btn{text-decoration:none;color:var(--text)}
 .pimg{display:block;width:100%;aspect-ratio:3/2;border-radius:12px;overflow:hidden;background:linear-gradient(145deg,rgba(34,211,238,.14),rgba(139,92,246,.16) 55%,rgba(236,72,153,.14));margin-bottom:3px}
 .pimg img{display:block;width:100%;height:100%;object-fit:cover}.pic{display:grid;place-items:center;width:100%;height:100%;font-size:34px}
 .tp-products .pr b{font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.tp-products .prod.nopic{min-height:64px;align-content:center}.tp-products .prod.nopic .pr{gap:4px}.tp-products .prod.nopic .pr b{font-size:15px}
 .prod.editing{border-style:dashed;border-color:var(--acc2)}.prod .pe{position:absolute;inset-block-start:8px;inset-inline-start:8px;background:rgba(0,0,0,.55);border-radius:99px;width:28px;height:28px;display:grid;place-items:center;font-size:14px}
 .ph-box{display:flex;align-items:center;gap:12px;margin:6px 0 4px}.ph-prev{width:84px;height:64px;border-radius:12px;overflow:hidden;flex:none;display:grid;place-items:center;font-size:26px;background:var(--panel);border:1px dashed var(--line2)}
 .ph-prev img{width:100%;height:100%;object-fit:cover}.ph-btns{display:flex;gap:8px;flex-wrap:wrap}
