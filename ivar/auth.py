@@ -23,7 +23,11 @@ def public_user(u):
 
 
 def base_url():
-    return (os.environ.get('IVAR_BASE_URL') or request.host_url).rstrip('/')
+    # Prefer an explicitly configured public URL; keep the active Codespaces URL as a safe fallback.
+    # Never generate localhost links for emails sent from the hosted application.
+    public_url = (os.environ.get('IVAR_BASE_URL') or
+                  'https://organic-orbit-969px44p5r472xpvp-8000.app.github.dev')
+    return public_url.rstrip('/')
 
 
 # ---------------------------------------------------------------- setup (first run)
