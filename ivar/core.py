@@ -395,6 +395,7 @@ def send_email(to, subject, body):
     oid = cur.lastrowid
     host = os.environ.get('SMTP_HOST')
     if not host:
+        current_app.logger.error('SMTP delivery unavailable: SMTP_HOST is not set in the running server process')
         run('UPDATE email_outbox SET status=?,error=? WHERE id=?', ('unsent', 'SMTP not configured', oid))
         return False
     try:
@@ -416,6 +417,9 @@ def send_email(to, subject, body):
         run('UPDATE email_outbox SET status=? WHERE id=?', ('sent', oid))
         return True
     except Exception as e:  # noqa: BLE001
+        # Keep the real failure in the server log; the API intentionally returns a generic message.
+        # Failed HTTP requests roll back the request DB transaction, so the outbox row may not persist.
+        current_app.logger.exception('SMTP delivery failed (%s)', type(e).__name__)
         run('UPDATE email_outbox SET status=?,error=? WHERE id=?', ('failed', str(e)[:300], oid))
         return False
 
