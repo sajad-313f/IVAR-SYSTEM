@@ -150,7 +150,7 @@ page('products', {title: 'المنتجات', icon: '🍹', perm: ['products', 'v
   function edit(p) {
     const photo = p6PhotoBox(p);
     const fields = [{name: 'name', label: 'الاسم', required: true, value: p && p.name}, {name: 'price', label: 'السعر', type: 'number', required: true, value: p && p.price},
-      {name: 'category_id', label: 'القسم', type: 'select', options: [['', 'بدون قسم'], ...ca.categories.map(c => [c.id, `${catIcon(c.name)} ${c.name}`])], value: p && p.category_id}];
+      {name: 'category_id', label: 'القسم', type: 'select', options: [['', 'بدون قسم'], ...ca.categories.map(c => [c.id, c.name])], value: p && p.category_id}];
     if (showCost) fields.push({name: 'cost', label: 'الكلفة (تُحسب من الوصفة إن وُجدت)', type: 'number', value: p && p.cost});
     const recipe = p && p.recipe ? p.recipe.map(r => ({...r})) : [];
     const recBox = h('div', {});
@@ -181,7 +181,7 @@ page('products', {title: 'المنتجات', icon: '🍹', perm: ['products', 'v
   }
   const secCard = h('div', {class: 'card'}, h('div', {class: 'row sb'}, h('h3', {}, 'الأقسام'), can('products', 'create') ? btn('+ قسم', () => sectionForm(null), 'sm') : null),
     h('div', {class: 'sec-list'}, ca.categories.length ? ca.categories.map(c => h('div', {class: 'sec-row'},
-      h('span', {class: 'sec-ic'}, catIcon(c.name)), h('div', {class: 'sec-nm'}, h('b', {}, c.name), h('small', {class: 'muted'}, `${deptOf(c.department)} · ${num(c.n, 0)} صنف`)),
+      h('div', {class: 'sec-nm'}, h('b', {}, c.name), h('small', {class: 'muted'}, `${deptOf(c.department)} · ${num(c.n, 0)} صنف`)),
       can('products', 'edit') ? btn('تعديل', () => sectionForm(c), 'sm') : null,
       can('products', 'delete') ? btn('حذف', () => c.n ? toast(`بهذا القسم ${c.n} صنف. انقلها لقسم ثاني أو احذفها أولاً.`, 'err') : confirmBox(`حذف القسم «${c.name}»؟`, async () => { await act(() => DEL('/api/categories/' + c.id)); again(); }), 'sm') : null)) : h('div', {class: 'muted'}, 'لا توجد أقسام.')));
   const cols = [{t: '', f: r => prodSrc(r) ? h('span', {class: 'pthumb'}, h('img', {src: prodSrc(r), alt: '', loading: 'lazy'})) : ''}, {t: 'المنتج', k: 'name'}, {t: 'القسم', f: r => r.category_name || '—'}, {t: 'السعر', f: r => money(r.price)}];

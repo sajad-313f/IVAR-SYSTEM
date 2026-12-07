@@ -52,6 +52,11 @@ def test_boot_clients(env):
         ok(e2.login('Venue Test Staff', 'Venue-Final-5678x'))
         V['o'], V['e'], V['ename'], V['opw'] = o, e2, 'Venue Test Staff', OWNER_PW
     o = V['o']
+    uid = ok(V['e'].get('/api/me'))['user']['id']
+    c = db(env)                                   # extra pages the owner granted this one staff member (an employee has none by default)
+    for mod, acts in (('dashboard', 'view'), ('kitchen', 'view,edit'), ('bookings', 'view,create,edit'), ('tournaments', 'view'), ('customers', 'view,create')):
+        c.execute('INSERT OR REPLACE INTO user_permissions(user_id,module,actions) VALUES(?,?,?)', (uid, mod, acts))
+    c.commit(); c.close()
     V['pub'] = Client(env)
     cat = ok(o.post('/api/categories', {'name': 'مشروبات فينيو', 'department': 'mini_bar'}))['id']
     V['shake'] = ok(o.post('/api/products', {'name': 'شيك فينيو', 'price': 4000, 'cost': 1000, 'category_id': cat}))['id']
@@ -94,7 +99,7 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     assert c.execute("SELECT name,kind,hourly_rate FROM devices").fetchall() == [('OLD-PS', 'ps5', 5000)]
     c.execute("INSERT INTO devices(tenant_id,name,kind) VALUES(1,'Table',?)", ('billiard',))     # new kind now allowed
     assert c.execute("SELECT birthday,marketing_opt_out FROM customers").fetchall() == [(None, 0)]
-    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till', '006_staff_roles', '007_license'}
+    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till', '006_staff_roles', '007_license', '008_game_prices_employee_delete'}
     assert c.execute("SELECT device_id FROM orders WHERE number='S-OLD'").fetchall() == [(1,)]   # old session invoices are tied to their table
     assert c.execute("SELECT module,actions FROM user_permissions WHERE user_id=1").fetchall() == [('checkout', 'view,create')]   # an existing manager keeps the right to take payment
     assert c.execute('PRAGMA foreign_key_check').fetchall() == []
@@ -1178,11 +1183,93 @@ def test_delete_user_permanently_keeps_history_and_frees_name_and_email(env):
     ok(o.post('/api/users', {'role': 'manager', 'full_name': 'Mail Reuse Manager Two', 'email': 'reuse.mgr@example.com'}))
 
 
-# ---------------------------------------------------------------- table page: games chip first, no game line in the start panel, item tiles without placeholder icons
-def test_table_page_games_chip_next_to_all_no_game_line_and_no_placeholder_icon_on_items():
+# ---------------------------------------------------------------- table page: the screen the staff see (static checks of what the page is made of)
+def test_table_page_layout_games_first_no_start_card_no_placeholder_icons_two_big_buttons():
     base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'ivar', 'static')
-    p5 = open(os.path.join(base, 'pages5.js'), encoding='utf-8').read()
-    assert "chip('', '🍽 الكل'), chip('__games', '🎮 الألعاب'), cats.map(" in p5                 # «الألعاب» sits right after «الكل», before the item sections
-    assert "'🎮 اللعبة: " not in p5 and 'غيّرها من قسم' not in p5                                    # no game line in the «بدء جلسة لعب» panel (the choice itself still works from the chip)
-    assert "catIcon(cname)" not in p5 and "' nopic'" in p5                                          # an item without a photo shows its name and price only; with a photo, its own picture
-    assert "catIcon(r.category_name)" not in open(os.path.join(base, 'pages1.js'), encoding='utf-8').read()
+    src = {n: open(os.path.join(base, n), encoding='utf-8').read() for n in os.listdir(base) if n.endswith('.js')}
+    p5 = src['pages5.js']
+    assert "canOrder ? chip('', 'الكل') : null, chip('__games', 'الألعاب')" in p5                  # «الألعاب» sits right after «الكل», before the item sections
+    assert '▶ بدء جلسة لعب' not in p5 and "'بدء الجلسة'" not in p5                                  # the start-session card is gone: a session starts from a game's dialog
+    assert 'playDialog' in p5 and 'custom_minutes' in p5 and 'add_minutes' in p5                    # tapping a game asks for the time and the price first
+    assert not any('catIcon' in t for t in src.values())                                            # no ice / juice / hookah emoji on sections, items or forms
+    assert "' nopic'" in p5 and "on ? '✅' : '🎮'" not in p5                                                    # an item or game without a photo shows its name and price only
+    assert "'💰 تسوية الحساب'" in p5 and "'🔒 إغلاق'" in p5 and "'ok big'" in p5 and "'bad big'" in p5   # green «تسوية الحساب» + red «إغلاق»
+    assert "role === 'employee' && id === 'account'" in src['main.js']                              # employees never see «حسابي»
+
+
+def test_game_blocks_time_and_price_chosen_when_a_game_is_added(env):
+    o, e = V['o'], V['e']
+    dev = ok(o.post('/api/devices', {'name': 'BLK 1', 'kind': 'ps5', 'hourly_rate': 4000}))['id']
+    dev2 = ok(o.post('/api/devices', {'name': 'BLK 2', 'kind': 'ps5', 'hourly_rate': 4000}))['id']
+    g = ok(o.post('/api/games', {'name': 'فيفا بلك', 'platform': 'ps5', 'minutes': 15, 'price': 1500}))['id']
+    g2 = ok(o.post('/api/games', {'name': 'كيم بلك', 'platform': 'ps5'}))['id']
+    assert o.post('/api/games', {'name': 'بدون وقت', 'platform': 'ps5', 'price': 500}).status_code == 400          # a price needs its minutes
+    assert o.post('/api/games', {'name': 'سعر غلط', 'platform': 'ps5', 'minutes': 5, 'price': -1}).status_code == 400
+    row = [x for x in ok(o.get('/api/games'))['games'] if x['id'] == g][0]
+    assert (row['minutes'], row['price']) == (15, 1500)
+    ok(o.patch(f'/api/games/{g2}', {'minutes': 20, 'price': 2000}))
+    assert [x for x in ok(o.get('/api/games'))['games'] if x['id'] == g2][0]['price'] == 2000
+    ok(o.patch(f'/api/games/{g2}', {'minutes': '', 'price': ''}))                                                  # cleared again
+    assert [x for x in ok(o.get('/api/games'))['games'] if x['id'] == g2][0]['price'] is None
+
+    def sess(dv):
+        return ok(o.get(f'/api/devices/{dv}/table'))['session']
+
+    # an employee/cashier cannot type a price of his own, only minutes: the game's own price at the game's own minutes, else the table's rate
+    assert e.post('/api/sessions', {'device_id': dev, 'game_id': g, 'custom_minutes': 15, 'custom_price': 1}).status_code == 403
+    for bad in (0, -5, 601, 'abc'):
+        assert e.post('/api/sessions', {'device_id': dev, 'game_id': g, 'custom_minutes': bad}).status_code == 400, bad
+    r = ok(e.post('/api/sessions', {'device_id': dev, 'game_id': g, 'custom_minutes': 15}))
+    s = sess(dev)
+    assert (s['plan_minutes'], s['plan_price'], s['plan_name'], s['game_id'], s['rate'], s['planned_minutes']) == (15, 1500, '15 دقيقة', g, 6000, 15)
+    # another block on the running session: 20 minutes at the table's rate (4000/h → 1333 → rounded up to 1500)
+    assert e.patch(f"/api/sessions/{s['id']}", {'game_id': g2, 'add_minutes': 20, 'add_price': 1}).status_code == 403
+    out = ok(e.patch(f"/api/sessions/{s['id']}", {'game_id': g2, 'add_minutes': 20}))
+    assert (out['added_price'], out['total_minutes'], out['total_price']) == (1500, 35, 3000)
+    s = sess(dev)
+    assert (s['plan_minutes'], s['plan_price'], s['planned_minutes'], s['game_id'], s['plan_name']) == (35, 3000, 35, g2, '35 دقيقة')
+    # the manager/owner types any price
+    out = ok(o.patch(f"/api/sessions/{s['id']}", {'game_id': g2, 'add_minutes': 10, 'add_price': 999}))
+    assert (out['total_minutes'], out['total_price']) == (45, 3999)
+    ok(e.patch(f"/api/sessions/{s['id']}", {'game_id': g}))                                                        # only the game changes, nothing is charged
+    assert sess(dev)['plan_price'] == 3999 and sess(dev)['game_id'] == g
+    done = ok(e.post(f"/api/sessions/{s['id']}/stop"))
+    assert done['price'] == 3999                                                                                   # the block price covers its minutes
+    inv = ok(o.get(f"/api/orders/{r['order_id']}"))['order']
+    assert any(i['kind'] == 'session' and i['price'] == 3999 for i in inv['items'])
+    # an open-time session is billed by the clock: no fixed block can be added to it
+    ok(e.post('/api/sessions', {'device_id': dev2}))
+    s2 = sess(dev2)
+    assert e.patch(f"/api/sessions/{s2['id']}", {'game_id': g, 'add_minutes': 15}).status_code == 400
+    ok(e.patch(f"/api/sessions/{s2['id']}", {'game_id': g}))                                                       # …but its game can change
+    ok(e.post(f"/api/sessions/{s2['id']}/stop"))
+    # the owner starts a block with his own price
+    dev3 = ok(o.post('/api/devices', {'name': 'BLK 3', 'kind': 'ps5', 'hourly_rate': 4000}))['id']
+    ok(o.post('/api/sessions', {'device_id': dev3, 'custom_minutes': 10, 'custom_price': 777}))
+    assert (sess(dev3)['plan_minutes'], sess(dev3)['plan_price']) == (10, 777)
+    ok(o.post(f"/api/sessions/{sess(dev3)['id']}/stop"))
+    log = [a for a in ok(o.get('/api/audit?limit=40'))['log'] if a['action'] == 'session_game']
+    assert any('"add_price": 999' in (a['new_json'] or '') for a in log)                                          # who charged what is in the audit log
+
+
+def test_hr_employee_permanent_delete_and_cascade_from_users(env):
+    o, e = V['o'], V['e']
+    pw = {'password': V['opw']}
+    eid = ok(o.post('/api/employees', {'full_name': 'Hr Gone Person', 'phone': '07700000000', 'address': 'Baghdad', 'job_title': 'نادل', 'base_salary': 500000, 'password': 'Hr-Temp-12345'}))['id']
+    assert any(x['id'] == eid for x in ok(o.get('/api/employees'))['employees'])
+    assert e.post(f'/api/employees/{eid}/delete', pw).status_code == 403                                           # staff cannot delete
+    assert o.post(f'/api/employees/{eid}/delete', {'password': 'wrong-password-1'}).status_code == 403             # the owner's own password is required
+    assert o.post('/api/employees/99999/delete', pw).status_code == 404
+    ok(o.post(f'/api/employees/{eid}/delete', {**pw, 'reason': 'ترك العمل'}))
+    assert eid not in [x['id'] for x in ok(o.get('/api/employees?all=1'))['employees']]                           # gone from the page, hidden ones included
+    row = db(env).execute('SELECT status,phone,address,base_salary,deleted_at,user_id FROM employees WHERE id=?', (eid,)).fetchone()
+    assert row[0] == 'terminated' and row[1] is None and row[2] is None and row[3] == 0 and row[4] and row[5] is None
+    slug = ok(o.get('/api/me'))['slug']
+    assert V['pub'].post('/api/login', {'identifier': 'hr gone person', 'password': 'Hr-Temp-12345', 'lounge': slug}).status_code == 401      # his login is erased with him
+    assert o.post(f'/api/employees/{eid}/delete', pw).status_code == 400                                          # already deleted
+    # deleting the login from «المستخدمون» removes his record from «الموظفون» too
+    eid2 = ok(o.post('/api/employees', {'full_name': 'Hr Cascade Person', 'password': 'Hr-Temp-12345'}))['id']
+    uid2 = db(env).execute('SELECT user_id FROM employees WHERE id=?', (eid2,)).fetchone()[0]
+    ok(o.post(f'/api/users/{uid2}/delete', pw))
+    assert eid2 not in [x['id'] for x in ok(o.get('/api/employees?all=1'))['employees']]
+    assert any(a['action'] == 'employee_delete' for a in ok(o.get('/api/audit?limit=30'))['log'])

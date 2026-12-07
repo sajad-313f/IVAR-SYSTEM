@@ -245,6 +245,9 @@ ROLE_DEFAULTS = {
     'pos': {'view', 'create'}, 'products': {'view'}, 'customers': {'view', 'create'},
     'kitchen': {'view', 'edit'}, 'bookings': {'view', 'create', 'edit'}, 'tournaments': {'view'},
 }
+# an employee account only takes orders for the customer at the tables (and clocks in/out): no dashboard, kitchen, bookings, tournaments,
+# customers or catalogue pages. The manager can still grant more per person from «المستخدمون».
+EMPLOYEE_DEFAULTS = {'sessions': {'view', 'create', 'edit'}, 'devices': {'view'}, 'pos': {'view', 'create'}, 'products': {'view'}}
 JOBS = {'cashier': 'كاشير'}                     # an employee account can be a cashier: it may also take payment (module «checkout»)
 CASHIER_EXTRA = {'checkout': {'view', 'create'}}
 ROLES = {'owner': 'المالك', 'developer_super_admin': 'مطوّر النظام (Super Admin)', 'manager': 'مدير',
@@ -265,7 +268,8 @@ def perms_of(user):
         return {m: set(ACTIONS) for m in MODULES}
     if user['role'] == 'platform_super_admin':
         return {}
-    p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in ROLE_DEFAULTS.items()}
+    base = EMPLOYEE_DEFAULTS if user['role'] == 'employee' else ROLE_DEFAULTS
+    p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in base.items()}
     if user.get('perm_mode') != 'custom' and user['role'] == 'employee' and user.get('job') == 'cashier':
         for m, a in CASHIER_EXTRA.items():
             p.setdefault(m, set()).update(a)
@@ -332,6 +336,17 @@ def create_session(user_id):
 
 def revoke_user_sessions(user_id, except_id=None):
     run('UPDATE sessions SET revoked=1 WHERE user_id=? AND revoked=0 AND id IS NOT ?', (user_id, except_id))
+
+
+def erase_user(uid):
+    """Wipe a login for good: password, e-mail, phone, permissions, tokens and every open session. The row stays as a
+    name-only tombstone so old invoices, shift reports and the audit log still say who served the customer."""
+    run("UPDATE users SET status='archived',deleted_at=?,name_norm=?,email=NULL,email_verified=0,phone=NULL,password_hash=?,"
+        "must_change_password=0,failed_logins=0,locked_until=NULL WHERE id=?",
+        (now(), '~deleted~%d' % uid, hash_pw(secrets.token_urlsafe(32)), uid))
+    run('DELETE FROM user_permissions WHERE user_id=?', (uid,))
+    run('DELETE FROM email_tokens WHERE user_id=?', (uid,))
+    revoke_user_sessions(uid)
 
 
 def set_cookie(resp, tok):

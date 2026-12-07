@@ -6,7 +6,7 @@ from datetime import timedelta
 from flask import Blueprint, current_app, g, jsonify, make_response, request
 
 from .core import (ACTIONS, ACTION_LABELS, JOBS, MODULES, ROLES, STATUSES, role_label, ApiError, T, audit, body, check_pw,
-                   client_ip, commit, create_session, hash_pw, has, iso, login_required, make_token, norm_name,
+                   client_ip, commit, create_session, erase_user, hash_pw, has, iso, login_required, make_token, norm_name,
                    now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
                    default_paper, password_min, seed_categories, send_email, set_cookie, setting, use_token, valid_email, validate_password)
 
@@ -458,13 +458,10 @@ def users_delete(uid):
     if qone("SELECT 1 FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), uid)):
         raise ApiError('عنده صندوق مفتوح (دوام شغّال). اطلب منه يسكّر الصندوق أولاً ثم احذفه.')
     reason = (d.get('reason') or '').strip()[:200] or None
-    run("UPDATE users SET status='archived',deleted_at=?,name_norm=?,email=NULL,email_verified=0,phone=NULL,password_hash=?,"
-        "must_change_password=0,failed_logins=0,locked_until=NULL WHERE id=?",
-        (now(), '~deleted~%d' % uid, hash_pw(secrets.token_urlsafe(32)), uid))
-    run('DELETE FROM user_permissions WHERE user_id=?', (uid,))
-    run('DELETE FROM email_tokens WHERE user_id=?', (uid,))
-    run('UPDATE employees SET user_id=NULL WHERE user_id=?', (uid,))
-    revoke_user_sessions(uid)
+    erase_user(uid)
+    from .hr import erase_employee_record
+    for e in qall('SELECT id FROM employees WHERE user_id=? AND tenant_id=?', (uid, T())):     # the «الموظفون» record goes with the login
+        erase_employee_record(e['id'])
     audit('user_delete', 'user', uid, old={'full_name': u['full_name'], 'role': role_label(u), 'email': u['email']}, reason=reason)
     return jsonify({'ok': True})
 

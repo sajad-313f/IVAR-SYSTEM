@@ -112,8 +112,13 @@ page('employees', {title: 'الموظفون', icon: '🧑‍💼', perm: ['emplo
       body.append(h('h3', {}, 'رفع مستند'), kind, file, btn('رفع', async () => { if (!file.files[0]) return toast('اختر ملفاً', 'err'); const fd = new FormData(); fd.append('file', file.files[0]); fd.append('kind', kind.value); if (await act(() => POST('/api/employees/' + id + '/documents', fd), 'تم الرفع')) { m.close(); detail(id); } }, 'block'));
       body.append(h('hr'), h('div', {class: 'row'}, ['active', 'suspended', 'hidden', 'archived'].map(s => e.status !== s && e.status !== 'terminated' ? btn({active: 'تنشيط', suspended: 'إيقاف مؤقت', hidden: 'إخفاء', archived: 'أرشفة'}[s], async () => { await act(() => PATCH('/api/employees/' + id, {status: s}), 'تم'); m.close(); load(); }, 'sm') : '')));
     }
+    if (state.user.role === 'owner' || state.user.role === 'developer_super_admin') body.append(h('hr'), btn('🗑 حذف نهائي', () => delEmployee(e, m), 'bad block'), h('div', {class: 'small muted', style: 'margin-top:6px'}, 'يُمسح كل شي عنه (الهاتف والعنوان والملفات وحساب الدخول). يبقى اسمه فقط بالفواتير والحضور القديمة.'));
     if (can('employees', 'manage')) body.append(e.status === 'terminated' ? btn('إعادة تعيين', async () => { await act(() => POST(`/api/employees/${id}/rehire`), 'أُعيد التعيين'); m.close(); load(); }, 'ok block')
       : btn('إنهاء العمل', () => openForm('إنهاء العمل', [{name: 'reason', label: 'السبب', required: true}, {name: 'last_day', label: 'آخر يوم عمل', type: 'date', value: today()}], async v => { await POST(`/api/employees/${id}/terminate`, v); m.close(); load(); }), 'bad block'));
+  }
+  function delEmployee(e, m) {
+    openForm(`حذف «${e.full_name}» نهائياً`, [{name: 'password', label: 'كلمة مرورك أنت (المالك)', type: 'password', required: true, hint: 'ما يمكن التراجع عن الحذف.'}, {name: 'reason', label: 'السبب (اختياري)'}],
+      async v => { await POST(`/api/employees/${e.id}/delete`, v); toast('تم حذف الموظف', 'ok'); m.close(); load(); }, 'حذف نهائي');
   }
   all.addEventListener('change', load);
   clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الموظفون'), can('employees', 'create') ? btn('+ موظف', () => openForm('موظف جديد', [{name: 'full_name', label: 'الاسم الثلاثي', required: true}, {name: 'phone', label: 'الهاتف'}, {name: 'job_title', label: 'المنصب'}, {name: 'department', label: 'القسم'},

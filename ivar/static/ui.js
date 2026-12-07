@@ -63,7 +63,9 @@ function can(mod, action) { const p = state.user && state.user.perms[mod]; retur
 
 /* ---------- modal & forms ---------- */
 function modal(title, body, opts = {}) {
-  const close = () => { ov.remove(); if (opts.onclose) opts.onclose(); };
+  const onKey = e => { if (e.key === 'Escape' && ov === [...document.querySelectorAll('.modal')].pop()) close(); };   // Esc closes the top-most window
+  const close = () => { document.removeEventListener('keydown', onKey); ov.remove(); if (opts.onclose) opts.onclose(); };
+  document.addEventListener('keydown', onKey);
   const ov = h('div', {class: 'modal', onclick: e => { if (e.target === ov) close(); }},
     h('div', {}, h('div', {class: 'row sb'}, h('h2', {}, title), h('button', {class: 'btn sm', onclick: close}, 'إغلاق')), body));
   document.body.append(ov);
@@ -179,7 +181,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '8';   // bump with sw.js VER when the interface changes
+const UI_VER = '9';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];

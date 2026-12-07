@@ -385,6 +385,22 @@ def games_list():
     return jsonify({'games': qall('SELECT * FROM games WHERE tenant_id=? AND active=1 ORDER BY name', (T(),))})
 
 
+def _game_block(d, partial=False):
+    """Optional default block of a game: «15 دقيقة» for «1,000 د.ع». The price needs its minutes."""
+    out = {}
+    has_m, has_p = d.get('minutes') not in (None, ''), d.get('price') not in (None, '')
+    if has_p and not has_m and not (partial and d.get('minutes') is None and 'minutes' not in d):
+        raise ApiError('اكتب الوقت (بالدقائق) مع السعر')
+    if has_m or 'minutes' in d:
+        out['minutes'] = _block_minutes(d['minutes']) if has_m else None
+    if has_p or 'price' in d:
+        p = to_int(d['price'], 'السعر', 0) if has_p else None
+        if p is not None and p > 100_000_000:
+            raise ApiError('السعر كبير جداً')
+        out['price'] = p
+    return out
+
+
 @bp.post('/games')
 @need('devices', 'create')
 def games_create():
@@ -392,8 +408,10 @@ def games_create():
     name = clean(d.get('name'))
     if not name or d.get('platform') not in ('pc', 'ps5'):
         raise ApiError('اسم اللعبة والمنصة (pc/ps5) مطلوبان')
-    gid = run('INSERT INTO games(tenant_id,name,platform) VALUES(?,?,?)', (T(), name, d['platform'])).lastrowid
-    audit('game_create', 'game', gid, new={'name': name})
+    blk = _game_block(d)
+    gid = run('INSERT INTO games(tenant_id,name,platform,minutes,price) VALUES(?,?,?,?,?)',
+              (T(), name, d['platform'], blk.get('minutes'), blk.get('price'))).lastrowid
+    audit('game_create', 'game', gid, new={'name': name, **blk})
     return jsonify({'id': gid})
 
 
@@ -404,6 +422,9 @@ def games_update(gid):
     d = body()
     if clean(d.get('name')):
         run('UPDATE games SET name=? WHERE id=?', (clean(d['name']), gid))
+    blk = _game_block(d, partial=True)
+    for k, v in blk.items():
+        run(f'UPDATE games SET {k}=? WHERE id=?', (v, gid))
     if d.get('active') is False:
         run('UPDATE games SET active=0 WHERE id=?', (gid,))
     audit('game_update', 'game', gid, new=d)
@@ -449,6 +470,31 @@ def new_order(source='cashier', customer_id=None, status='open', note=None):
                (T(), num, customer_id, g.user['id'], status, source, note, now())).lastrowid
 
 
+def _block_minutes(v):
+    m = to_int(v, 'المدة بالدقائق', 1)
+    if m > 600:
+        raise ApiError('المدة كبيرة جداً (الحد الأقصى 600 دقيقة)')
+    return m
+
+
+def _block_price(dev, minutes, given, game=None):
+    """Price of a time block typed on the spot (e.g. a game for 15 minutes). The manager/owner (pos.approve) may type any
+    price. For everybody else the price is the game's own price when the minutes are the game's own minutes, otherwise the
+    table's hourly rate for those minutes (rounded up to the billing step), so an employee cannot under-charge."""
+    step = max(1, to_int(setting('billing_rounding') or 250, 'التقريب', 1))
+    auto = int(math.ceil(dev['hourly_rate'] * minutes / 60 / step) * step)
+    own_price = game['price'] if game and game.get('price') is not None and game.get('minutes') == minutes else None
+    base = own_price if own_price is not None else auto
+    if given is None or given == '':
+        return base
+    price = to_int(given, 'السعر', 0)
+    if price > 100_000_000:
+        raise ApiError('السعر كبير جداً')
+    if price not in (auto, base) and not has('pos', 'approve'):
+        raise ApiError('تحديد السعر يدوياً للمدير فقط', 403)
+    return price
+
+
 @bp.post('/sessions')
 @need('sessions', 'create')
 def session_start():
@@ -464,15 +510,20 @@ def session_start():
     if r:
         run("UPDATE reservations SET status='used' WHERE id=?", (r['id'],))
     planned = to_int(d['planned_minutes'], 'المدة', 1) if d.get('planned_minutes') else None
-    plan, rate, pm, pp = None, dev['hourly_rate'], None, None
+    plan, rate, pm, pp, pname = None, dev['hourly_rate'], None, None, None
     if d.get('plan_id'):
         plan = own('price_plans', d['plan_id'], 'الباقة')
+        pname = plan['name']
         if plan['kind'] != dev['kind']:
             raise ApiError('هذه الباقة لا تخص هذا النوع من الأجهزة')
         if plan['minutes']:        # fixed block: the clock counts down; overtime continues at the block's own per-minute rate
             planned, pm, pp, rate = plan['minutes'], plan['minutes'], plan['price'], int(round(plan['price'] * 60 / plan['minutes']))
         else:                       # open time billed by the clock at the plan's hourly price
             rate = plan['price']
+    elif d.get('custom_minutes') not in (None, ''):     # a block typed on the spot when a game is added: «15 دقيقة» (+ price)
+        m = _block_minutes(d['custom_minutes'])
+        pp = _block_price(dev, m, d.get('custom_price'), game)
+        planned, pm, rate, pname = m, m, int(round(pp * 60 / m)), f'{m} دقيقة'
     o = _open_table_order(dev['id'])   # the table may already have an invoice (drinks ordered first): the game joins it
     if o and o['status'] != 'open':
         raise ApiError('على الطاولة طلب بانتظار قرار الإلغاء')
@@ -487,8 +538,8 @@ def session_start():
               'rate,controller,accessories,note,plan_id,plan_name,plan_minutes,plan_price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
               (T(), dev['id'], cust['id'] if cust else None, game['id'] if game else None, g.user['id'], oid, now(),
                planned, rate, clean(d.get('controller'), 40), clean(d.get('accessories'), 120),
-               clean(d.get('note'), 200), plan['id'] if plan else None, plan['name'] if plan else None, pm, pp)).lastrowid
-    audit('session_start', 'session', sid, new={'device': dev['name'], 'rate': rate, 'plan': plan['name'] if plan else None, 'plan_price': pp})
+               clean(d.get('note'), 200), plan['id'] if plan else None, pname, pm, pp)).lastrowid
+    audit('session_start', 'session', sid, new={'device': dev['name'], 'rate': rate, 'plan': pname, 'plan_price': pp, 'game': game['name'] if game else None, 'custom_block': bool(not plan and pm)})
     return jsonify({'id': sid, 'order_id': oid})
 
 
@@ -589,14 +640,27 @@ def session_stop(sid):
 @bp.patch('/sessions/<int:sid>')
 @need('sessions', 'edit')
 def session_set_game(sid):
-    """Pick (or clear) the game being played on a running session: the «الألعاب» section of the table screen."""
+    """Pick (or clear) the game being played on a running session: the «الألعاب» section of the table screen.
+    With add_minutes (+ add_price) it also adds another block of time to a fixed-time session: the block grows, the price grows."""
     s = _active_session(sid)
     d = body()
     gid = d.get('game_id')
     game = own('games', gid, 'اللعبة', 'AND active=1') if gid else None
-    run('UPDATE game_sessions SET game_id=? WHERE id=?', (game['id'] if game else None, sid))
-    audit('session_game', 'session', sid, old={'game_id': s['game_id']}, new={'game_id': game['id'] if game else None, 'game': game['name'] if game else None})
-    return jsonify({'ok': True, 'game_name': game['name'] if game else None})
+    out = {'ok': True, 'game_name': game['name'] if game else None}
+    sets, args, new = ['game_id=?'], [game['id'] if game else None], {'game_id': game['id'] if game else None, 'game': game['name'] if game else None}
+    if d.get('add_minutes') not in (None, ''):
+        if not s['plan_minutes']:
+            raise ApiError('الجلسة شغّالة بوقت مفتوح (تُحسب بالساعة)، فما يصير تضيف لها وقتاً بسعر ثابت. اترك الوقت فارغاً لتغيير اللعبة فقط')
+        m = _block_minutes(d['add_minutes'])
+        price = _block_price(own('devices', s['device_id'], 'الجهاز'), m, d.get('add_price'), game)
+        tot_min, tot_price = s['plan_minutes'] + m, (s['plan_price'] or 0) + price
+        sets += ['planned_minutes=?', 'plan_minutes=?', 'plan_price=?', 'rate=?', 'plan_name=?', 'extensions=extensions+1']
+        args += [(s['planned_minutes'] or s['plan_minutes']) + m, tot_min, tot_price, int(round(tot_price * 60 / tot_min)), f'{tot_min} دقيقة']
+        new.update(add_minutes=m, add_price=price, total_minutes=tot_min, total_price=tot_price)
+        out.update(added_minutes=m, added_price=price, total_minutes=tot_min, total_price=tot_price)
+    run(f"UPDATE game_sessions SET {','.join(sets)} WHERE id=?", (*args, sid))
+    audit('session_game', 'session', sid, old={'game_id': s['game_id'], 'plan_minutes': s['plan_minutes'], 'plan_price': s['plan_price']}, new=new)
+    return jsonify(out)
 
 
 @bp.get('/sessions')

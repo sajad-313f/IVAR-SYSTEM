@@ -122,8 +122,9 @@ def test_employee_three_part_login_and_isolated_permissions(env):
         assert e2.get(url).status_code == 403, url
     assert e2.get('/api/devices').status_code == 200
     assert e2.post('/api/users', {'role': 'manager', 'full_name': 'X Y Z', 'email': 'x@x.com'}).status_code == 403
-    d = ok(e2.get('/api/dashboard'))
-    assert 'today' not in d                      # no financial data on the employee dashboard
+    for url in ('/api/dashboard', '/api/kitchen', '/api/bookings', '/api/tournaments', '/api/customers'):        # an employee only takes orders at the tables
+        assert e2.get(url).status_code == 403, url
+    assert e2.get('/api/products').status_code == 200 and e2.get('/api/devices').status_code == 200            # …so the item picker and the tables still load
 
 
 def test_manager_permissions_are_set_by_owner_and_enforced_server_side(env):

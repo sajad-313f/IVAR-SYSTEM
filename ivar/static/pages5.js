@@ -344,11 +344,12 @@ page('plans', {title: 'الأسعار والباقات', icon: '💲', perm: ['d
 
 /* ====================================================================== the table screen */
 page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view'], hidden: true, async render(root, id) {
-  let tb = null, products = [], cats = [], cat = '', q = '', fetchedAt = Date.now(), gameSig = '', plan = null, custs = null, games = null, pendingGame = null;
+  let tb = null, products = [], cats = [], cat = '', q = '', fetchedAt = Date.now(), gameSig = '', custs = null, games = null, lastGameMin = 15;
   const head = h('div'), gameBox = h('div'), billBox = h('div'), picker = h('div'), bar = h('div', {class: 'tp-bar'});
   const canOrder = can('pos', 'create');            // order for the customer (employee, cashier, manager)
   const canPay = can('checkout', 'create');         // take payment, give a discount (cashier, manager)
   const canCancel = can('pos', 'approve');          // cancel an item or an invoice: the manager only, always with a reason
+  const canPlay = can('sessions', 'create') || can('sessions', 'edit');     // start / extend a session from the «الألعاب» section
 
   async function load() {
     tb = await GET(`/api/devices/${id}/table`); fetchedAt = Date.now();
@@ -387,32 +388,7 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
       gameBox.append(h('div', {class: 'card'}, h('b', {}, 'الطاولة معطّلة أو في الصيانة.'), can('devices', 'edit') ? btn('إعادتها للخدمة', () => act(async () => { await PATCH('/api/devices/' + id, {status: 'available'}); await load(); }), 'ok block') : null));
       return;
     }
-    if (!s) {
-      if (!can('sessions', 'create')) return;
-      const choices = tb.plans.length ? tb.plans : [{id: '', name: 'وقت مفتوح', minutes: null, price: d.hourly_rate}];
-      if (!plan || !choices.some(p => String(p.id) === String(plan.id))) plan = choices.find(p => !p.minutes) || choices[0];
-      const chips = h('div', {class: 'pl-chips'});
-      const drawChips = () => { clear(chips).append(choices.map(p => h('button', {type: 'button', class: 'pl-chip' + (String(plan.id) === String(p.id) ? ' on' : ''), 'aria-pressed': String(String(plan.id) === String(p.id)), onclick: () => { plan = p; drawChips(); }},
-        h('b', {}, p.name), h('small', {}, p5PlanTime(p)), h('span', {class: 'num'}, p5PlanPrice(p))))); };
-      drawChips();
-      const cSel = h('select', {}, h('option', {value: ''}, 'بدون عميل'));
-      const card = h('div', {class: 'card'}, h('h3', {}, '▶ بدء جلسة لعب'), chips,
-        h('div', {style: 'margin:8px 0 12px'}, h('label', {}, 'العميل (اختياري)'), cSel),
-        p4Btn('بدء الجلسة', async () => {
-          const body = {device_id: Number(id)};
-          if (plan.id !== '') body.plan_id = plan.id;
-          if (cSel.value) body.customer_id = Number(cSel.value);
-          if (pendingGame) body.game_id = pendingGame.id;
-          await POST('/api/sessions', body); pendingGame = null; toast('بدأت الجلسة', 'ok'); gameSig = ''; await load();
-        }, 'ok block big'));
-      gameBox.append(card);
-      try {
-        if (!custs && can('customers', 'view')) custs = (await GET('/api/customers')).customers;
-        if (!games) games = (await GET('/api/games')).games;
-      } catch (e) { /* optional lists */ }
-      (custs || []).forEach(c => cSel.append(h('option', {value: c.id}, c.name + (c.phone ? ' - ' + c.phone : ''))));
-      return;
-    }
+    if (!s) return;          // idle table: a session starts from the «الألعاب» section (pick the game, then the time and the price)
     const timer = h('b', {class: 'num tp-timer', 'data-t': 1}, dur(s.seconds));
     const left = s.remaining_seconds != null ? h('div', {class: 'small', 'data-r': 1}, 'المتبقي ' + dur(s.remaining_seconds)) : null;
     gameBox.append(h('div', {class: 'card tp-game'}, h('div', {class: 'row sb'}, timer, h('div', {class: 'small muted'}, s.status === 'paused' ? '⏸ متوقفة مؤقتاً' : '▶ شغّالة')),
@@ -457,7 +433,7 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
     const unsent = o.items.some(i => i.kind === 'product' && i.sent_batch == null);
     billBox.append(h('div', {class: 'row'},
       canPay ? btn('خصم', () => openForm('خصم', [{name: 'amount', label: 'مبلغ الخصم', type: 'number', required: true, value: o.discount}, {name: 'reason', label: 'السبب', required: true, value: o.discount_reason || ''}], async v => { await POST(`/api/orders/${o.id}/discount`, v); await load(); }), 'sp') : null,
-      btn('عميل', async () => { const c = custs || (await GET('/api/customers')).customers; custs = c; openForm('ربط عميل', [{name: 'customer_id', label: 'العميل', type: 'select', options: c.map(x => [x.id, x.name])}], async v => { await POST(`/api/orders/${o.id}/customer`, v); await load(); }); }, 'sp'),
+      can('customers', 'view') ? btn('عميل', async () => { const c = custs || (await GET('/api/customers')).customers; custs = c; openForm('ربط عميل', [{name: 'customer_id', label: 'العميل', type: 'select', options: c.map(x => [x.id, x.name])}], async v => { await POST(`/api/orders/${o.id}/customer`, v); await load(); }); }, 'sp') : null,
       o.customer_id && canPay ? btn('⭐ نقاط', async () => {
         const c = (await GET('/api/customers/' + o.customer_id)).customer, pv = c.point_value || 50, room = Math.max(0, Math.floor((o.subtotal - o.discount) / pv)), mx = Math.min(c.points, room);
         openForm('استبدال نقاط الولاء', [{name: 'points', label: `عدد النقاط (رصيده ${c.points}، كل نقطة = ${money(pv)}، الحد الأقصى ${mx})`, type: 'number', value: o.points_used || 0, required: true}],
@@ -467,8 +443,9 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
       btn('🧾 معاينة الفاتورة', () => p5ShowReceipt({...o, device_name: tb.device.name, subtotal: sub, total: o.amount}, {preview: true}), 'sp'),
       canCancel ? btn('إلغاء الفاتورة', () => openForm('إلغاء الفاتورة', [{name: 'reason', label: 'سبب الإلغاء (إلزامي)', required: true}], async v => { await POST(`/api/orders/${o.id}/cancel`, v); toast('أُلغيت الفاتورة', 'ok'); await load(); }, 'إلغاء الفاتورة'), 'sp bad') : null));
     if (!canCancel) billBox.append(h('div', {class: 'small muted', style: 'margin-top:6px'}, '🔒 إلغاء أي صنف أو الفاتورة يكون من المدير فقط، بسبب مكتوب.'));
-    if (canPay) bar.append(p4Btn('💵 تسوية الحساب وإغلاق الطاولة', settle, 'ok block big'));
-    else bar.append(h('div', {class: 'note'}, 'المحاسبة وقبض المبلغ من الكاشير أو المدير. هنا تضيف طلبات الزبون فقط.'));
+    const closeBtn = p4Btn('🔒 إغلاق', closeTable, 'bad big');
+    if (canPay) bar.append(h('div', {class: 'tp-act'}, p4Btn('💰 تسوية الحساب', settle, 'ok big'), closeBtn), h('div', {class: 'small muted', style: 'margin-top:6px'}, '«إغلاق» يحفظ الطلبات على الطاولة ويرجعك للطاولات. «تسوية الحساب» يقبض المبلغ ويقفل الفاتورة.'));
+    else bar.append(h('div', {class: 'tp-act one'}, closeBtn), h('div', {class: 'small muted', style: 'margin-top:6px'}, '«إغلاق» يحفظ كل ما أضفته على الطاولة ويرجعك للطاولات. المحاسبة من الكاشير أو المدير.'));
   }
   async function changeQty(i, qty) {
     const url = `/api/orders/${tb.order.id}/items/${i.id}`;
@@ -478,6 +455,7 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
     openForm(gone ? `إلغاء «${i.name}» من الفاتورة` : `تخفيض «${i.name}» إلى ${num(qty, 2)}`, [{name: 'reason', label: 'السبب (إلزامي)', required: true}],
       async v => { if (gone) await DEL(url + '?reason=' + encodeURIComponent(v.reason)); else await PATCH(url, {qty, reason: v.reason}); toast(gone ? 'أُلغي الصنف' : 'تم التخفيض', 'ok'); await load(); }, gone ? 'إلغاء الصنف' : 'تخفيض');
   }
+  function closeTable() { toast('انحفظت الطلبات على الطاولة', 'ok'); location.hash = '#/lounge'; }
   async function settle() {
     await load();
     if (!tb.order) throw new Error('لا توجد فاتورة على هذه الطاولة');
@@ -497,16 +475,18 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
   async function reloadCatalog() { const [pp, cc] = await Promise.all([GET('/api/products'), GET('/api/categories')]); products = pp.products; cats = cc.categories; drawPicker(); }
   function drawPicker() {
     clear(picker);
-    if (!canOrder) return;
-    const chip = (k, l) => h('button', {type: 'button', class: 'cat-chip' + (cat === k ? ' on' : ''), onclick: () => { cat = k; drawPicker(); }}, l);
+    if (!canOrder && !canPlay) return;
+    const chip = (k, l) => h('button', {type: 'button', class: 'cat-chip' + (cat === k ? ' on' : ''), onclick: () => { cat = k; editItems = false; drawPicker(); }}, l);
     const search = h('input', {type: 'search', placeholder: 'بحث عن صنف', value: q, 'aria-label': 'بحث عن صنف', oninput: e => { q = e.target.value; drawProductGrid(); }});
     const grid = h('div', {class: 'tp-products', id: 'tpgrid'});
-    const manage = can('products', 'create') || can('products', 'edit');
+    const inGames = cat === '__games';
+    const manage = inGames ? (can('devices', 'create') || can('devices', 'edit')) : (can('products', 'create') || can('products', 'edit'));
+    const canEditNow = inGames ? can('devices', 'edit') && games && games.length : can('products', 'edit') && products.length;
     picker.append(h('div', {class: 'row sb'}, h('h2', {}, 'إضافة للطاولة'), manage ? h('div', {class: 'row'},
-        can('products', 'create') ? btn('+ صنف جديد', () => p6ProductForm({cats, categoryId: cat, onSaved: reloadCatalog}), 'sm') : null,
-        can('products', 'edit') && products.length ? btn(editItems ? '✔ تم' : '✏️ تعديل الأصناف', () => { editItems = !editItems; drawPicker(); }, 'sm' + (editItems ? ' pri' : '')) : null) : null),
-      h('div', {class: 'cat-chips'}, chip('', '🍽 الكل'), chip('__games', '🎮 الألعاب'), cats.map(c => chip(String(c.id), catIcon(c.name) + ' ' + c.name))),
-      editItems ? h('div', {class: 'note small'}, 'وضع التعديل: اضغط على أي صنف لتعدّل اسمه أو سعره أو صورته. (ما يُضاف للطاولة حتى تضغط «تم»)') : null,
+        inGames ? (can('devices', 'create') ? btn('+ لعبة جديدة', () => gameForm(null), 'sm') : null) : (can('products', 'create') ? btn('+ صنف جديد', () => p6ProductForm({cats, categoryId: cat, onSaved: reloadCatalog}), 'sm') : null),
+        canEditNow ? btn(editItems ? '✔ تم' : (inGames ? '✏️ تعديل الألعاب' : '✏️ تعديل الأصناف'), () => { editItems = !editItems; drawPicker(); }, 'sm' + (editItems ? ' pri' : '')) : null) : null),
+      h('div', {class: 'cat-chips'}, canOrder ? chip('', 'الكل') : null, chip('__games', 'الألعاب'), canOrder ? cats.map(c => chip(String(c.id), c.name)) : null),
+      editItems ? h('div', {class: 'note small'}, (cat === '__games' ? 'وضع التعديل: اضغط على أي لعبة لتعدّل اسمها أو وقتها أو سعرها أو تحذفها. (ما تُضاف للطاولة حتى تضغط «تم»)' : 'وضع التعديل: اضغط على أي صنف لتعدّل اسمه أو سعره أو صورته. (ما يُضاف للطاولة حتى تضغط «تم»)')) : null,
       search, grid);
     drawProductGrid();
     function drawProductGrid() {
@@ -522,29 +502,97 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
       });
     }
   }
-  /* the «الألعاب» section: pick the game for this table next to the other sections */
+  /* the «الألعاب» section: a tile is the game's name and price. Tapping it asks for the time and the price, then adds it to the table */
+  const gameLine = g => g.price != null ? money(g.price) + (g.minutes ? ' • ' + g.minutes + ' د' : '') : (g.minutes ? g.minutes + ' د' : (g.platform === 'pc' ? 'كمبيوتر' : 'PS5'));
+  async function reloadGames() { try { games = (await GET('/api/games')).games; } catch (e) { games = []; } }
   async function drawGames() {
     const grid = document.getElementById('tpgrid'); if (!grid) return;
-    if (!games) { try { games = (await GET('/api/games')).games; } catch (e) { games = []; } }
+    if (!games) await reloadGames();
     clear(grid);
-    const s = tb && tb.session, kind = tb && tb.device.kind;
+    const s = tb && tb.session, kind = tb && tb.device.kind, canStart = !s && can('sessions', 'create');
     const mine = games.filter(g => g.platform === kind), list = mine.length ? mine : games;
-    const cur = s ? s.game_id : (pendingGame && pendingGame.id);
-    if (can('devices', 'create')) grid.append(h('button', {type: 'button', class: 'prod', onclick: addGame}, h('span', {class: 'pr'}, h('span', {class: 'pimg'}, h('span', {class: 'pic'}, '➕')), h('b', {}, 'لعبة جديدة'), h('small', {class: 'muted'}, 'تُضاف للقائمة'))));
-    if (!list.length) grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1;padding:10px 0'}, 'ما في ألعاب بعد.' + (can('devices', 'create') ? ' اضغط «لعبة جديدة» لإضافة أول لعبة.' : ' اطلب من المدير يضيفها.')));
+    if (canStart) grid.append(h('div', {class: 'note small', style: 'grid-column:1/-1'}, 'الطاولة فاضية. اختر لعبة وحدّد الوقت والسعر حتى تبدأ الجلسة.'));
+    if (canStart && !editItems) grid.append(p4Btn(h('span', {class: 'pr'}, h('b', {}, 'بدء بدون لعبة'), h('small', {class: 'muted'}, 'وقت وسعر')), async () => playDialog(null), 'prod nopic'));
+    if (!list.length) grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1;padding:10px 0'}, 'ما في ألعاب بعد.' + (can('devices', 'create') ? ' اضغط «+ لعبة جديدة» لإضافة أول لعبة.' : ' اطلب من المدير يضيفها.')));
     list.forEach(g => {
-      const on = cur === g.id;
-      grid.append(p4Btn(h('span', {class: 'pr'}, h('span', {class: 'pimg'}, h('span', {class: 'pic'}, on ? '✅' : '🎮')), h('b', {}, g.name), h('small', {class: 'muted'}, on ? 'مختارة — اضغط لإلغائها' : (g.platform === 'pc' ? 'كمبيوتر' : 'PS5'))),
-        async () => {
-          const s = tb && tb.session, on = (s ? s.game_id : (pendingGame && pendingGame.id)) === g.id;      // read the live state: the session may have started after this grid was drawn
-          if (s) { await PATCH('/api/sessions/' + s.id, {game_id: on ? null : g.id}); toast(on ? 'أُزيلت اللعبة' : 'اللعبة: ' + g.name, 'ok'); gameSig = ''; await load(); }
-          else { pendingGame = on ? null : g; toast(pendingGame ? `اخترت «${g.name}» — تُسجّل عند بدء الجلسة` : 'أُزيلت اللعبة', 'ok'); gameSig = ''; drawGame(); drawGames(); }
-        }, 'prod' + (on ? ' on' : '')));
+      const inner = h('span', {class: 'pr'}, h('b', {}, g.name), h('small', {class: 'muted'}, gameLine(g)));
+      if (editItems) grid.append(h('button', {type: 'button', class: 'prod nopic editing', onclick: () => gameForm(g)}, inner, h('span', {class: 'pe', 'aria-hidden': 'true'}, '✏️')));
+      else grid.append(p4Btn(inner, async () => playDialog(g), 'prod nopic' + (s && s.game_id === g.id ? ' on' : '')));
     });
   }
-  function addGame() {
-    openForm('إضافة لعبة', [{name: 'name', label: 'اسم اللعبة', required: true}, {name: 'platform', label: 'المنصة', type: 'select', options: [['ps5', 'PS5'], ['pc', 'كمبيوتر']], value: tb && tb.device.kind === 'pc' ? 'pc' : 'ps5'}],
-      async v => { await POST('/api/games', v); games = null; toast('تمت إضافة اللعبة', 'ok'); drawGames(); });
+  async function playDialog(g) {
+    const s = tb && tb.session;            // read the live state: the session may have started after this grid was drawn
+    const d = tb.device, canPrice = can('pos', 'approve');
+    if (s && !can('sessions', 'edit')) return toast('ما عندك صلاحية تعدّل الجلسة', 'err');
+    if (!s && !can('sessions', 'create')) return toast('ما عندك صلاحية تبدأ جلسة', 'err');
+    if (s && !s.plan_minutes) {            // open time is billed by the clock: only the game can change
+      if (!g) return;
+      await PATCH('/api/sessions/' + s.id, {game_id: g.id}); toast('اللعبة: ' + g.name, 'ok'); gameSig = ''; return load();
+    }
+    if (!s && !custs && can('customers', 'view')) { try { custs = (await GET('/api/customers')).customers; } catch (e) { /* optional */ } }
+    const est = m => Math.ceil(d.hourly_rate * m / 60 / 250) * 250;          // only a hint: the server applies the real billing step
+    const ownPrice = m => g && g.price != null && g.minutes === m ? g.price : null;
+    const plans = s ? [] : (tb.plans || []);
+    const choices = s ? [] : (plans.some(p => !p.minutes) ? plans : [{id: '', name: 'وقت مفتوح', minutes: null, price: d.hourly_rate}, ...plans]);
+    let selPlan = null, priceTouched = false;
+    const startMin = g && g.minutes ? g.minutes : (s ? '' : lastGameMin);
+    const fields = [{name: 'minutes', label: s ? 'وقت إضافي (دقائق)' : 'الوقت (دقائق)', type: 'number', value: startMin, placeholder: s ? 'فارغ = تغيير اللعبة فقط' : 'فارغ = وقت مفتوح'}];
+    if (canPrice) fields.push({name: 'price', label: 'السعر (د.ع)', type: 'number', value: g && g.price != null && g.minutes === startMin ? g.price : '', placeholder: 'فارغ = السعر التلقائي'});
+    if (!s && custs && custs.length) fields.push({name: 'customer_id', label: 'العميل (اختياري)', type: 'select', options: [['', 'بدون عميل'], ...custs.map(c => [c.id, c.name + (c.phone ? ' - ' + c.phone : '')])]});
+    const hint = h('div', {class: 'small muted', style: 'margin-top:8px'});
+    const chips = choices.length ? h('div', {class: 'pl-chips', style: 'margin-bottom:10px'}) : null;
+    const m = openForm(g ? g.name : 'بدء جلسة', fields, async v => {
+      const mins = v.minutes != null ? Math.round(v.minutes) : null;
+      if (mins != null && mins < 1) throw new Error('الوقت لازم يكون دقيقة وحدة أو أكثر');
+      if (s) {
+        const body = {game_id: g.id};
+        if (mins) { body.add_minutes = mins; if (canPrice && v.price != null) body.add_price = v.price; }
+        const r = await PATCH('/api/sessions/' + s.id, body);
+        toast(mins ? `أُضيفت ${mins} دقيقة بسعر ${money(r.added_price)}` : 'اللعبة: ' + g.name, 'ok');
+      } else {
+        const body = {device_id: Number(id)};
+        if (g) body.game_id = g.id;
+        if (v.customer_id) body.customer_id = Number(v.customer_id);
+        if (selPlan) { if (selPlan.id !== '') body.plan_id = selPlan.id; }
+        else if (mins) { body.custom_minutes = mins; if (canPrice && v.price != null) body.custom_price = v.price; lastGameMin = mins; }
+        await POST('/api/sessions', body);
+        toast('بدأت الجلسة', 'ok');
+      }
+      gameSig = ''; await load();
+    }, 'إضافة للطاولة');
+    const form = m.el.querySelector('form'), mi = form.elements.minutes, pr = form.elements.price;
+    const drawHint = () => {
+      const n = mi.value === '' ? null : Math.round(Number(mi.value));
+      const typed = pr && pr.value !== '' ? Number(pr.value) : null, own = n > 0 ? ownPrice(n) : null;
+      const price = n > 0 ? (typed != null ? money(typed) : own != null ? money(own) : '≈ ' + money(est(n)) + (canPrice ? ' (تلقائي)' : ' (حسب سعر الطاولة)')) : '';
+      hint.textContent = selPlan ? `${selPlan.name}: ${p5PlanTime(selPlan)} • ${p5PlanPrice(selPlan)}`
+        : s ? (n > 0 ? `يُضاف ${n} دقيقة، السعر ${price}` : 'تغيير اللعبة فقط بدون وقت إضافي')
+        : n > 0 ? `${n} دقيقة، السعر ${price}` : `وقت مفتوح: يُحسب بالساعة (${money(d.hourly_rate)} / ساعة)`;
+    };
+    const drawChips = () => { if (chips) clear(chips).append(choices.map(p => h('button', {type: 'button', class: 'pl-chip' + (selPlan && String(selPlan.id) === String(p.id) ? ' on' : ''), 'aria-pressed': String(!!selPlan && String(selPlan.id) === String(p.id)),
+      onclick: () => { selPlan = p; priceTouched = false; mi.value = p.minutes || ''; if (pr) pr.value = ''; drawChips(); drawHint(); }}, h('b', {}, p.name), h('small', {}, p5PlanTime(p)), h('span', {class: 'num'}, p5PlanPrice(p))))); };
+    if (pr) pr.addEventListener('input', () => { priceTouched = true; selPlan = null; drawChips(); drawHint(); });
+    mi.addEventListener('input', () => {
+      selPlan = null;
+      if (pr && !priceTouched) { const n = mi.value === '' ? null : Math.round(Number(mi.value)), op = n > 0 ? ownPrice(n) : null; pr.value = op != null ? op : ''; }
+      drawChips(); drawHint();
+    });
+    if (chips) form.insertBefore(chips, form.firstChild);
+    form.insertBefore(hint, form.querySelector('button[type=submit]'));
+    drawChips(); drawHint();
+  }
+  /* add / edit a game: its name, the platform, and (optionally) its usual time and price, which its tile shows */
+  function gameForm(g) {
+    const m = openForm(g ? 'تعديل اللعبة' : 'لعبة جديدة', [{name: 'name', label: 'اسم اللعبة', required: true, value: g && g.name},
+      ...(g ? [] : [{name: 'platform', label: 'المنصة', type: 'select', options: [['ps5', 'PS5'], ['pc', 'كمبيوتر']], value: tb && tb.device.kind === 'pc' ? 'pc' : 'ps5'}]),
+      {name: 'minutes', label: 'الوقت المعتاد (دقائق، اختياري)', type: 'number', value: g && g.minutes != null ? g.minutes : '', keepEmpty: true},
+      {name: 'price', label: 'السعر المعتاد (د.ع، اختياري)', type: 'number', value: g && g.price != null ? g.price : '', keepEmpty: true, hint: 'إذا كتبت السعر، اكتب الوقت أيضاً. تكدر تغيّرهم عند الإضافة للطاولة.'}],
+      async v => {
+        if (g) await PATCH('/api/games/' + g.id, v); else await POST('/api/games', v);
+        toast('تم الحفظ', 'ok'); gameSig = ''; await reloadGames(); drawPicker();
+      });
+    if (g && can('devices', 'edit')) m.el.querySelector('form').append(btn('حذف اللعبة', () => confirmBox(`حذف «${g.name}» من القائمة؟ الجلسات القديمة تبقى بالسجل.`,
+      async () => { await PATCH('/api/games/' + g.id, {active: false}); toast('تم الحذف', 'ok'); m.close(); editItems = false; await reloadGames(); drawPicker(); }), 'bad block'));
   }
   async function addProduct(p) {
     let oid = tb.order && tb.order.id;
@@ -563,7 +611,10 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
   clear(root).append(head, gameBox, billBox, bar, picker);
   try {
     if (can('products', 'view')) { const [p, c] = await Promise.all([GET('/api/products'), GET('/api/categories')]); products = p.products; cats = c.categories; }
-    await load(); drawPicker();
+    if (canPlay) await reloadGames();
+    await load();
+    if (canPlay && (!canOrder || (!tb.session && can('sessions', 'create')))) cat = '__games';
+    drawPicker();
   } catch (e) { fail(e); clear(root).append(h('div', {class: 'note'}, e.message), h('a', {href: '#/lounge', class: 'btn'}, '→ الطاولات')); return; }
   live(tick, 1000); live(() => load().catch(() => {}), 6000);
 }});

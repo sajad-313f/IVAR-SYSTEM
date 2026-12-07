@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, g, jsonify, request, send_from_directory
 
-from .core import (ApiError, STATUSES, T, TZ, audit, body, day_range, hash_pw, has, iso, local_now, need, norm_name, now,
+from .core import (ApiError, STATUSES, T, TZ, audit, body, check_pw, day_range, erase_user, hash_pw, has, iso, local_now, need, norm_name, now, owner_or_dev, rate_limit,
                    now_dt, own, parse, qall, qone, revoke_user_sessions, run, setting, to_int, to_num, today_local,
                    validate_password)
 from .ops import active_seconds, clean
@@ -21,7 +21,7 @@ def _emp(eid):
 @bp.get('/employees')
 @need('employees', 'view')
 def emp_list():
-    rows = qall('SELECT e.*,u.email login_email FROM employees e LEFT JOIN users u ON u.id=e.user_id WHERE e.tenant_id=? ORDER BY e.id', (T(),))
+    rows = qall('SELECT e.*,u.email login_email FROM employees e LEFT JOIN users u ON u.id=e.user_id WHERE e.tenant_id=? AND e.deleted_at IS NULL ORDER BY e.id', (T(),))
     show = request.args.get('all') == '1'
     sal = has('payroll', 'view')
     out = []
@@ -127,6 +127,50 @@ def emp_terminate(eid):
         run("UPDATE users SET status='terminated' WHERE id=?", (e['user_id'],))
         revoke_user_sessions(e['user_id'])
     audit('employee_terminate', 'employee', eid, reason=reason)
+    return jsonify({'ok': True})
+
+
+def erase_employee_record(eid):
+    """Erase what is personal in an HR record (phone, address, notes, photo, uploaded files, salary). The row stays as a
+    name-only tombstone, ended and hidden, so old payroll, attendance and invoices keep their history."""
+    for d in qall('SELECT stored_name FROM employee_documents WHERE employee_id=?', (eid,)):
+        try:
+            os.remove(os.path.join(_doc_dir(), os.path.basename(d['stored_name'])))
+        except OSError:
+            pass
+    run('DELETE FROM employee_documents WHERE employee_id=?', (eid,))
+    run("UPDATE employees SET status='terminated',deleted_at=?,phone=NULL,address=NULL,notes=NULL,photo=NULL,base_salary=0,"
+        "job_title=NULL,department=NULL,contract_type=NULL WHERE id=?", (now(), eid))
+    run('UPDATE employment_periods SET ended_on=COALESCE(ended_on,?),end_reason=COALESCE(end_reason,?) WHERE employee_id=?',
+        (today_local(), 'حذف نهائي', eid))
+
+
+@bp.post('/employees/<int:eid>/delete')
+@owner_or_dev
+def emp_delete(eid):
+    """Remove an employee for good (the «الموظفون» page). Needs the owner's own password. The login that belongs to him, if any,
+    is erased too; his name stays on old invoices, attendance and payroll, nothing else about him does."""
+    rate_limit('edel:%s' % g.user['id'], 10, 600)
+    e = _emp(eid)
+    if e.get('deleted_at'):
+        raise ApiError('هذا الموظف محذوف مسبقاً')
+    d = body()
+    if not check_pw(str(d.get('password') or ''), g.user['password_hash']):
+        raise ApiError('كلمة مرورك غير صحيحة', 403)
+    uid = e['user_id']
+    if uid:
+        u = qone('SELECT id,role FROM users WHERE id=? AND tenant_id=?', (uid, T()))
+        if u and uid == g.user['id']:
+            raise ApiError('ما تقدر تحذف حسابك أنت', 403)
+        if u and u['role'] in ('owner', 'developer_super_admin', 'platform_super_admin'):
+            raise ApiError('حساب المالك أو مطوّر النظام لا يُحذف', 403)
+        if qone("SELECT 1 FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), uid)):
+            raise ApiError('عنده صندوق مفتوح (دوام شغّال). اطلب منه يسكّر الصندوق أولاً ثم احذفه.')
+        erase_user(uid)
+    reason = clean(d.get('reason'), 200)
+    erase_employee_record(eid)
+    run('UPDATE employees SET user_id=NULL WHERE id=?', (eid,))
+    audit('employee_delete', 'employee', eid, old={'full_name': e['full_name'], 'job_title': e['job_title']}, reason=reason)
     return jsonify({'ok': True})
 
 
@@ -291,7 +335,7 @@ def att_summary():
                 "SUM(a.kind='present') present,SUM(a.kind='absent') absent,SUM(a.kind='leave') leave,"
                 "COALESCE(SUM(a.late_minutes),0) late,COALESCE(SUM(a.overtime_minutes),0) overtime "
                 "FROM employees e LEFT JOIN attendance a ON a.employee_id=e.id AND substr(a.work_date,1,7)=? "
-                "WHERE e.tenant_id=? AND e.status IN ('active','suspended') GROUP BY e.id ORDER BY e.full_name", (month, T()))
+                "WHERE e.tenant_id=? AND e.deleted_at IS NULL AND e.status IN ('active','suspended') GROUP BY e.id ORDER BY e.full_name", (month, T()))
     return jsonify({'month': month, 'summary': rows})
 
 
