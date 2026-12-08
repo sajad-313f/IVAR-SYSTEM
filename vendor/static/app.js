@@ -1,6 +1,8 @@
 'use strict';
 const app = document.getElementById('app'), outBtn = document.getElementById('out'), toastEl = document.getElementById('toast');
 let tab = 'issue', toastT;
+const VENDOR_PREFIX = '/api/vendor-console';
+const MAIN_CSRF = new URLSearchParams(location.search).get('csrf') || '';
 const h = (tag, attrs, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); }
@@ -10,7 +12,10 @@ const h = (tag, attrs, ...kids) => {
 const clear = e => { while (e.firstChild) e.firstChild.remove(); return e; };
 function toast(msg, err) { toastEl.textContent = msg; toastEl.className = 'on' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(() => { toastEl.className = ''; }, 4500); }
 async function api(method, url, data) {
-  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-Vendor': '1' }, body: method === 'GET' ? undefined : JSON.stringify(data || {}), credentials: 'same-origin' });
+  if (url.startsWith('/api/')) url = VENDOR_PREFIX + url;
+  const headers = { 'Content-Type': 'application/json', 'X-Vendor': '1' };
+  if (MAIN_CSRF) headers['X-CSRF-Token'] = MAIN_CSRF;
+  const r = await fetch(url, { method, headers, body: method === 'GET' ? undefined : JSON.stringify(data || {}), credentials: 'same-origin' });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.error || 'خطأ'); e.status = r.status; throw e; }
   return j;
@@ -132,7 +137,7 @@ function settingsView(box, st) {
       field('الرابط العام', srv), h('button', { class: 'block', onclick: () => act(() => api('POST', '/api/settings', { srv: srv.value }), 'انحفظ') }, 'حفظ')),
     h('div', { class: 'card' }, h('h2', {}, 'نسخة احتياطية'),
       h('p', { class: 'muted small' }, 'ملف مضغوط فيه المفتاح (مشفّر) وسجل الزبائن. احفظه بمكان آمن خارج Codespace. بدونه، إذا انمسح المجلد ما تكدر تصدر أكواد.'),
-      h('a', { href: '/api/backup' }, h('button', { class: 'sec' }, 'تحميل النسخة الاحتياطية'))));
+      h('a', { href: VENDOR_PREFIX + '/api/backup' }, h('button', { class: 'sec' }, 'تحميل النسخة الاحتياطية'))));
 }
 
 outBtn.addEventListener('click', async () => { await api('POST', '/api/logout'); start(); });

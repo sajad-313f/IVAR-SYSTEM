@@ -20,9 +20,12 @@ def create_app(config=None):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     core.init_app(app)
 
-    from . import auth, hr, inventory, license, ops, reports, system, till, venue
-    for m in (auth, ops, inventory, hr, reports, system, till, venue, license):
+    from . import auth, hr, inventory, license, ops, reports, system, till, venue, vendor_console
+    for m in (auth, ops, inventory, hr, reports, system, till, venue, license, vendor_console):
         app.register_blueprint(m.bp)
+    # Embed the existing vendor issuer against its existing vendor_data database/key.
+    from vendor.app import create_vendor_app
+    app.config['IVAR_VENDOR_APP'] = create_vendor_app().test_client
     app.before_request(license.gate)      # a sold copy that is not activated answers 402 to everything except the activation endpoints
 
     log_path = os.path.join(os.path.dirname(app.config['DB_PATH']), 'app.log')

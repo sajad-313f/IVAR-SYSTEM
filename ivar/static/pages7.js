@@ -1,15 +1,14 @@
 'use strict';
 
-/* IVAR vendor code issuing — the vendor console remains the single source of truth. */
+/* Embedded IVAR vendor code issuer — same vendor database and signing key, served inside IVAR. */
 page('code_issuer', {title: 'إصدار أكواد التفعيل للزبائن', icon: '🔑', perm: ['settings', 'configure'], async render(root) {
-  const vendorUrl = 'https://organic-orbit-969px44p5r472xpvp-8800.app.github.dev/';
   clear(root).append(
     h('h1', {}, 'إصدار أكواد التفعيل للزبائن'),
-    h('div', {class: 'card'},
-      h('h3', {}, 'لوحة إصدار الأكواد المركزية'),
-      h('p', {class: 'muted'}, 'إصدار الأكواد وإدارة الزبائن وسجل التفعيل تتم من موقع IVAR المستقل فقط. هذه الصفحة تفتح نفس اللوحة؛ لا توجد قاعدة أكواد ثانية داخل IVAR GAMING.'),
-      h('div', {class: 'note'}, 'سجّل الدخول بعبارة مرور لوحة الأكواد. لا تنشئ مفتاح توقيع جديداً من هنا ولا تشارك عبارة المرور مع أي شخص.'),
-      h('a', {href: vendorUrl, target: '_blank', rel: 'noopener noreferrer', class: 'btn pri block', style: 'text-decoration:none;text-align:center'}, 'فتح موقع إصدار أكواد التفعيل')
-    )
+    h('p', {class: 'muted'}, 'أنشئ الأكواد وأدر الزبائن والتراخيص وسجل التفعيل من هنا مباشرة، دون مغادرة IVAR GAMING.'),
+    h('iframe', {
+      src: '/api/vendor-console/?csrf=' + encodeURIComponent(state.csrf || ''),
+      title: 'لوحة إصدار أكواد التفعيل',
+      style: 'display:block;width:100%;min-height:980px;border:1px solid var(--line);border-radius:14px;background:#070b1d'
+    })
   );
 }});
