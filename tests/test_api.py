@@ -738,6 +738,22 @@ def test_tenant_isolation_idor(env):
     ipad_active = ok(o2.post('/api/license/customer/activate', {
         'challenge_id': ipad_challenge['challenge_id'], 'signature': ipad_signature, 'device_label': 'iPad Secure Enclave'}))
     assert ipad_active['status'] == 'active'
+    # The iPad key must also sign ordinary authenticated API requests.
+    env.config['TESTING'] = False
+    try:
+        ipad_timestamp = str(int(__import__('time').time() * 1000))
+        ipad_nonce = 'abcdef0123456789abcdef0123456789'
+        ipad_api_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/products\\n\\n' + ipad_timestamp + '\\n' + ipad_nonce).encode()
+        ipad_headers = {
+            'X-IVAR-Device-Algorithm': 'ES256',
+            'X-IVAR-Device-Public-Key': b64(ipad_public),
+            'X-IVAR-Device-Signature': b64(ipad_key.sign(ipad_api_message, ec.ECDSA(hashes.SHA256()))),
+            'X-IVAR-Device-Timestamp': ipad_timestamp,
+            'X-IVAR-Device-Nonce': ipad_nonce,
+        }
+        assert o2.get('/api/products', headers=ipad_headers).status_code == 200
+    finally:
+        env.config['TESTING'] = True
     conn = sqlite3.connect(env.config['DB_PATH'])
     assert conn.execute('SELECT active_algorithm FROM tenant_licenses WHERE tenant_id=?', (tid,)).fetchone()[0] == 'ES256'
     conn.close()
