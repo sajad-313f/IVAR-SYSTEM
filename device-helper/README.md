@@ -38,9 +38,13 @@ The helper binds only to 127.0.0.1:38471. It exposes:
 
 The service does not collect serial numbers, MAC addresses, files, or browsing data. It does not expose a reset/delete-key endpoint. If the OS credential vault is reset or the OS is reinstalled, issue a replacement activation code through the platform console.
 
+## Build packages
+
+The repository workflow **Build IVAR Device Helper** packages standalone binaries for Windows, macOS and Linux. After its GitHub Actions run succeeds, download the matching `ivar-device-helper-*` artifact from the workflow run. These are unsigned preview binaries; the operating system may show a security warning until a trusted code-signing identity is configured. The helper still requires the exact allowed origin to be configured before launch.
+
 ## Important platform status
 
-This desktop helper is a development preview, not yet a signed installer or background service. iPhone/iPad require a separate native iOS companion using Keychain/Secure Enclave and an associated-domain handoff; a desktop localhost daemon cannot run on iOS. Do not treat browser-only fingerprinting as equivalent device binding.
+This is a development preview, not yet a signed installer or background service. iPhone/iPad require the separate native iOS companion using Keychain/Secure Enclave; a desktop localhost daemon cannot run on iOS. The iOS project currently has a simulator build check only; a real-device signed distribution build and iPad testing are still required. Do not treat browser-only fingerprinting as equivalent device binding.
 
 ## Activation and daily use
 
