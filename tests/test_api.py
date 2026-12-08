@@ -1,5 +1,6 @@
 """End-to-end API tests: they run in order and share one database (see conftest.py)."""
 import io
+import hashlib
 import sqlite3
 from datetime import timedelta
 
@@ -698,7 +699,7 @@ def test_tenant_isolation_idor(env):
         assert o2.get('/api/reports/summary').status_code == 403
         timestamp = str(int(__import__('time').time() * 1000))
         nonce = '0123456789abcdef0123456789abcdef'
-        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + timestamp + '\\n' + nonce).encode()
+        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + timestamp + '\\n' + nonce + '\\n' + hashlib.sha256(bytes()).hexdigest()).encode()
         headers = {
             'X-IVAR-Device-Public-Key': b64(public),
             'X-IVAR-Device-Signature': b64(key.sign(message)),
@@ -713,7 +714,7 @@ def test_tenant_isolation_idor(env):
         ok(browser_two.login('o2@example.com', 'Second-Pass-123'))
         browser_timestamp = str(int(__import__('time').time() * 1000))
         browser_nonce = '11112222333344445555666677778888'
-        browser_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + browser_timestamp + '\\n' + browser_nonce).encode()
+        browser_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + browser_timestamp + '\\n' + browser_nonce + '\\n' + hashlib.sha256(bytes()).hexdigest()).encode()
         browser_headers = {
             'X-IVAR-Device-Public-Key': b64(public),
             'X-IVAR-Device-Signature': b64(key.sign(browser_message)),
@@ -725,7 +726,7 @@ def test_tenant_isolation_idor(env):
         other_public = other_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         timestamp2 = str(int(__import__('time').time() * 1000))
         nonce2 = 'fedcba9876543210fedcba9876543210'
-        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
+        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + timestamp2 + '\\n' + nonce2 + '\\n' + hashlib.sha256(bytes()).hexdigest()).encode()
         other_headers = {
             'X-IVAR-Device-Public-Key': b64(other_public),
             'X-IVAR-Device-Signature': b64(other_key.sign(msg2)),
@@ -764,7 +765,7 @@ def test_tenant_isolation_idor(env):
     try:
         old_timestamp = str(int(__import__('time').time() * 1000))
         old_nonce = '99998888777766665555444433332222'
-        old_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + old_timestamp + '\\n' + old_nonce).encode()
+        old_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + old_timestamp + '\\n' + old_nonce + '\\n' + hashlib.sha256(bytes()).hexdigest()).encode()
         old_headers = {
             'X-IVAR-Device-Public-Key': b64(public),
             'X-IVAR-Device-Signature': b64(key.sign(old_message)),
@@ -779,7 +780,7 @@ def test_tenant_isolation_idor(env):
     try:
         ipad_timestamp = str(int(__import__('time').time() * 1000))
         ipad_nonce = 'abcdef0123456789abcdef0123456789'
-        ipad_api_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + ipad_timestamp + '\\n' + ipad_nonce).encode()
+        ipad_api_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + ipad_timestamp + '\\n' + ipad_nonce + '\\n' + hashlib.sha256(bytes()).hexdigest()).encode()
         ipad_headers = {
             'X-IVAR-Device-Algorithm': 'ES256',
             'X-IVAR-Device-Public-Key': b64(ipad_public),
