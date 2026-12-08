@@ -31,7 +31,7 @@ function drawShell() {
   clear(root);
   const menu = ORDER.filter(allowed), raw = location.hash.split('/')[1], cur = NAVOF[raw] || raw;
   const link = id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, iconTile(PAGES[id].icon), h('span', {}, PAGES[id].title));
-  const side = h('nav', {class: 'side'}, brandEl(state.business), h('div', {class: 'muted small', style: 'margin:0 8px 12px'}, 'نظام IVAR GAMING'), menu.map(link), h('div', {class: 'muted small', style: 'margin:14px 8px'}, versionText()));
+  const side = h('nav', {class: 'side'}, brandEl('IVAR GAMING'), h('div', {class: 'muted small', style: 'margin:0 8px 12px'}, 'نظام IVAR GAMING'), menu.map(link), h('div', {class: 'muted small', style: 'margin:14px 8px'}, versionText()));
   const bottom = h('div', {class: 'bottom'}, BOTTOM.filter(allowed).map(id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, h('span', {class: 'ic'}, PAGES[id].icon), h('span', {}, PAGES[id].title))),
     h('a', {onclick: () => { const m = modal('القائمة', h('div', {}, h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title))), h('div', {class: 'small muted', style: 'text-align:center;margin-top:14px'}, versionText()))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
   const main = h('main', {id: 'main'});
