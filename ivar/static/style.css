@@ -524,10 +524,24 @@ a.btn{text-decoration:none;color:var(--text)}
 }
 
 
-/* Always-visible electric energy: steady lightning with a very gentle glow movement. */
+/* Atmospheric lightning: branching sky flashes around the welcome text and on the laptop. */
 .home-gaming-hero:before{
   opacity:.34;
   animation:homeElectricGlow 5s ease-in-out infinite alternate;
+}
+.home-greeting{isolation:isolate;padding:14px 8px;overflow:visible}
+.home-greeting:before{
+  content:"";position:absolute;z-index:-1;inset:-24px -12px;border-radius:24px;
+  background:radial-gradient(ellipse at 48% 48%,rgba(35,139,255,.22),rgba(80,75,190,.11) 42%,transparent 72%);
+  filter:blur(8px);pointer-events:none;animation:skyCloudGlow 5.2s ease-in-out infinite alternate;
+}
+.home-greeting:after{
+  content:"";position:absolute;z-index:0;pointer-events:none;
+  top:-20px;inset-inline-end:8%;width:54px;height:150px;opacity:0;
+  background:linear-gradient(180deg,#fff 0%,#b9efff 34%,#60bfff 68%,#9a8bff 100%);
+  clip-path:polygon(57% 0,82% 0,67% 28%,96% 28%,37% 67%,49% 45%,16% 45%);
+  filter:drop-shadow(0 0 5px #9be8ff) drop-shadow(0 0 15px rgba(63,145,255,.95)) drop-shadow(0 0 27px rgba(151,112,255,.7));
+  animation:welcomeLightning 4.7s linear infinite;
 }
 .laptop-screen:before{
   opacity:.38;
@@ -535,11 +549,11 @@ a.btn{text-decoration:none;color:var(--text)}
 }
 .laptop-screen:after{
   content:"";position:absolute;z-index:2;right:13%;top:12%;width:28px;height:76%;
-  opacity:.76;pointer-events:none;
-  background:linear-gradient(180deg,#d9f7ff 0%,#7dd3fc 42%,#818cf8 100%);
+  opacity:.8;pointer-events:none;
+  background:linear-gradient(180deg,#fff 0%,#b9efff 24%,#7dd3fc 55%,#818cf8 100%);
   clip-path:polygon(56% 0,100% 0,67% 39%,91% 39%,23% 100%,40% 53%,10% 53%);
-  filter:drop-shadow(0 0 5px rgba(56,189,248,.9)) drop-shadow(0 0 13px rgba(129,140,248,.55));
-  animation:homeLightningSteady 3.8s ease-in-out infinite alternate;
+  filter:drop-shadow(0 0 6px rgba(56,189,248,.95)) drop-shadow(0 0 15px rgba(129,140,248,.7));
+  animation:laptopLightningStrike 3.6s steps(1,end) infinite;
 }
 @keyframes homeElectricGlow{
   from{opacity:.28;filter:blur(8px)}
@@ -549,21 +563,24 @@ a.btn{text-decoration:none;color:var(--text)}
   from{opacity:.32;filter:blur(8px)}
   to{opacity:.46;filter:blur(10px)}
 }
-@keyframes homeLightningSteady{
-  from{
-    opacity:.76;
-    transform:translate3d(-3px,2px,0) skewX(-4deg) scaleY(.96);
-    filter:drop-shadow(0 0 5px rgba(56,189,248,.9)) drop-shadow(0 0 11px rgba(129,140,248,.5));
-  }
-  to{
-    opacity:.96;
-    transform:translate3d(3px,-2px,0) skewX(4deg) scaleY(1.04);
-    filter:drop-shadow(0 0 8px rgba(56,189,248,1)) drop-shadow(0 0 17px rgba(129,140,248,.75));
-  }
+@keyframes skyCloudGlow{
+  from{opacity:.55;transform:scale(.96)}
+  to{opacity:1;transform:scale(1.04)}
+}
+@keyframes welcomeLightning{
+  0%,17%,19%,21%,53%,55%,100%{opacity:0;transform:translate3d(0,-9px,0) scaleY(.82)}
+  18%,20%,54%{opacity:1;transform:translate3d(-3px,5px,0) scaleY(1.08)}
+  18.5%,20.5%,54.5%{opacity:.28}
+}
+@keyframes laptopLightningStrike{
+  0%,23%,25%,27%,61%,63%,100%{opacity:.42;transform:translate3d(0,2px,0) skewX(-3deg) scaleY(.94)}
+  24%,26%,62%{opacity:1;transform:translate3d(3px,-2px,0) skewX(5deg) scaleY(1.05)}
+  24.5%,26.5%,62.5%{opacity:.58;transform:translate3d(-2px,1px,0) skewX(-2deg) scaleY(1)}
 }
 @media(prefers-reduced-motion:reduce){
-  .home-gaming-hero:before,.laptop-screen:before,.laptop-screen:after{animation:none}
-  .home-gaming-hero:before{opacity:.34}
-  .laptop-screen:before{opacity:.38}
-  .laptop-screen:after{opacity:.76}
+  .home-gaming-hero:before{animation:homeElectricGlow 5s ease-in-out infinite alternate!important}
+  .home-greeting:before{animation:skyCloudGlow 5.2s ease-in-out infinite alternate!important}
+  .home-greeting:after{animation:welcomeLightning 4.7s linear infinite!important}
+  .laptop-screen:before{animation:laptopElectricGlow 4.5s ease-in-out infinite alternate!important}
+  .laptop-screen:after{animation:laptopLightningStrike 3.6s steps(1,end) infinite!important}
 }
