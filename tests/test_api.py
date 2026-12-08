@@ -131,6 +131,17 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     assert sj['user']['must_change_password'] is False
     assert sj['user']['role_label'] == 'موظف'
     assert staff.get('/api/devices').status_code == 200
+    # Employees can create an order from a table, but cannot close the game session or cancel the bill.
+    staff_test_device = ok(o.post('/api/devices', {'name': 'Staff Permission Test Table', 'kind': 'pc'}))['id']
+    table_order = ok(staff.post(f'/api/devices/{staff_test_device}/order'))
+    assert staff.post(f'/api/orders/{table_order["id"]}/cancel', {'reason': 'test'}).status_code == 403
+    session = ok(o.post('/api/sessions', {'device_id': staff_test_device}))
+    test_game = ok(o.post('/api/games', {'name': 'Staff Permission Test Game', 'platform': 'pc'}))['id']
+    assert staff.patch(f'/api/sessions/{session["id"]}', {'game_id': test_game}).status_code == 200
+    assert staff.patch(f'/api/sessions/{session["id"]}', {'game_id': test_game, 'add_minutes': 10}).status_code == 403
+    assert staff.post(f'/api/sessions/{session["id"]}/stop').status_code == 403
+    ok(o.post(f'/api/sessions/{session["id"]}/stop'))
+    ok(o.post(f'/api/orders/{table_order["id"]}/cancel', {'reason': 'test cleanup'}))
     assert staff.get('/api/account/sessions').status_code == 403
     assert staff.get('/api/register').status_code == 403
     assert staff.post('/api/orders').status_code == 403  # employee accounts open orders only from a table
@@ -140,6 +151,10 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     e2 = Client(env)
     ok(e2.login('Ahmed Ali Kareem', 'Emp-Pass-5678'))
     assert e2.get('/api/me').get_json()['user']['role_label'] == 'كاشير'
+    # Cashiers can end a table session; employee accounts cannot.
+    cash_session = ok(e2.post('/api/sessions', {'device_id': staff_test_device}))
+    ok(e2.post(f'/api/sessions/{cash_session["id"]}/stop'))
+    ok(o.post(f'/api/orders/{cash_session["order_id"]}/cancel', {'reason': 'test cleanup'}))
     S['emp'] = e2
     for url in ('/api/users', '/api/employees', '/api/payroll', '/api/reports/summary', '/api/audit', '/api/suppliers',
                 '/api/maintenance/diagnostics', '/api/settings'):
