@@ -518,9 +518,14 @@ def test_tenant_isolation_idor(env):
     assert pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': {'products': False}}).status_code == 400
     feature_profile = {key: True for key in MODULES}
     feature_profile['products'] = False
+    feature_profile['bookings'] = False
+    feature_profile['tournaments'] = False
     ok(pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': feature_profile}))
     assert o2.get('/api/products').status_code == 403
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
+    assert o2.get('/api/public/booking-info?lounge=second').status_code == 403
+    assert o2.get('/api/public/tournaments?lounge=second').status_code == 403
+    assert o2.post('/api/public/order', {'lounge': 'second', 'items': []}).status_code == 403
     assert o2.get(f'/api/orders/{S["paid_order"]}').status_code == 404
     assert o2.get(f'/api/customers/{S["cust"]}').status_code == 404
     assert o2.post(f'/api/orders/{S["paid_order"]}/items', {'product_id': S['mojito']}).status_code == 404
