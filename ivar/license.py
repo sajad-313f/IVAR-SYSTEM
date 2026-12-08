@@ -424,7 +424,10 @@ def _check_in_background(app):
 
 # ---------------------------------------------------------------- API
 def _is_owner():
-    return bool(g.get('user')) and g.user['role'] in ('owner', 'developer_super_admin')
+    if not g.get('user'):
+        return False
+    return (g.user['role'] in ('owner', 'developer_super_admin')
+            or bool(qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],))))
 
 
 @bp.get('/status')
