@@ -7,7 +7,7 @@ from flask import Blueprint, current_app, g, jsonify, make_response, request
 
 from .core import (ACTIONS, ACTION_LABELS, JOBS, MODULES, ROLES, STATUSES, role_label, ApiError, T, audit, body, check_pw,
                    client_ip, commit, create_session, erase_user, hash_pw, has, iso, is_platform_operator, login_required, make_token, norm_name,
-                   now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
+                   now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run, feature_enabled,
                    default_paper, password_min, seed_categories, send_email, send_link_email, set_cookie, setting, use_token, valid_email, validate_password)
 
 bp = Blueprint('auth', __name__, url_prefix='/api')
