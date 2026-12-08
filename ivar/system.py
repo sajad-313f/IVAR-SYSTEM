@@ -339,6 +339,8 @@ def tenants_create():
     trial = iso(now_dt() + timedelta(days=14)) if plan == 'trial' else None
     tid = run('INSERT INTO tenants(name,slug,status,plan,max_devices,trial_ends,created_at) VALUES(?,?,?,?,?,?,?)',
               (name, slug, 'active', plan, mx, trial, now())).lastrowid
+    run('INSERT INTO tenant_licenses(tenant_id,status,generation,created_at,updated_at) VALUES(?,?,?,?,?)',
+        (tid, 'unissued', 0, now(), now()))
     run('INSERT INTO branches(tenant_id,name) VALUES(?,?)', (tid, 'الفرع الرئيسي'))
     run('INSERT INTO warehouses(tenant_id,name) VALUES(?,?)', (tid, 'المخزن الرئيسي'))
     seed_categories(tid)
