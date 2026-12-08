@@ -265,7 +265,7 @@ def platform_only(f):
     def w(*a, **k):
         if not g.get('user'):
             raise ApiError('يجب تسجيل الدخول', 401)
-        if g.user['role'] != 'platform_super_admin':
+        if g.user['role'] != 'platform_super_admin' and not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
             raise ApiError('لمشرف المنصة فقط', 403)
         return f(*a, **k)
     return w
