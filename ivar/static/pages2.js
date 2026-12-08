@@ -47,6 +47,7 @@ page('inventory', {title: 'المخزون', icon: '📦', perm: ['inventory', 'v
 /* ---------------- purchasing + suppliers ---------------- */
 page('purchasing', {title: 'المشتريات والموردون', icon: '🚚', perm: ['purchasing', 'view'], async render(root, _a, tab = 'purchases') {
   const body = h('div', {}), reload = t => PAGES.purchasing.render(root, null, t);
+  if (tab === 'suppliers' && !can('suppliers', 'view')) tab = 'purchases';
   const sup = can('suppliers', 'view') ? (await GET('/api/suppliers')).suppliers : [];
   async function draw() {
     clear(body);
@@ -85,9 +86,9 @@ page('purchasing', {title: 'المشتريات والموردون', icon: '🚚'
     const m = openForm('فاتورة شراء', head, async v => { v.items = lines; await POST('/api/purchases', v); toast('سُجّلت الفاتورة. المخزون يزيد عند الاستلام.', 'ok'); reload('purchases'); });
     m.el.querySelector('form').insertBefore(box, m.el.querySelector('form button[type=submit]'));
   }
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'المشتريات'), h('div', {class: 'row'}, can('purchasing', 'create') ? btn('+ فاتورة شراء', newPurchase, 'sm pri') : '',
+  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'المشتريات'), h('div', {class: 'row'}, can('purchasing', 'create') && can('suppliers', 'view') ? btn('+ فاتورة شراء', newPurchase, 'sm pri') : '',
     can('suppliers', 'create') ? btn('+ مورد', () => openForm('مورد جديد', [{name: 'name', label: 'الاسم', required: true}, {name: 'phone', label: 'الهاتف'}, {name: 'notes', label: 'ملاحظات'}], async v => { await POST('/api/suppliers', v); reload('suppliers'); }), 'sm') : '')),
-    tabs([['purchases', 'الفواتير'], ['suppliers', 'الموردون']], tab, reload), body);
+    tabs([['purchases', 'الفواتير'], ...(can('suppliers', 'view') ? [['suppliers', 'الموردون']] : [])], tab, reload), body);
   await draw();
 }});
 
