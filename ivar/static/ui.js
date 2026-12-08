@@ -191,17 +191,29 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '25';   // bump with sw.js VER when the interface changes
+const UI_VER = '26';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
 function authShell(title, ...body) {
   const loginArtwork = h('section', {class: 'home-gaming-hero login-home-hero'},
+    h('div', {class: 'login-energy-orb login-energy-orb-one', 'aria-hidden': 'true'}),
+    h('div', {class: 'login-energy-orb login-energy-orb-two', 'aria-hidden': 'true'}),
     h('div', {class: 'lounge-laptop'},
       h('div', {class: 'laptop-screen'},
         h('span', {class: 'laptop-screen-tag'}, 'صالة ألعاب'),
         h('strong', {class: 'laptop-hall-name'}, state.business || 'IVAR GAMING')),
       h('div', {class: 'laptop-base'})));
+  loginArtwork.addEventListener('pointerdown', event => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const bounds = loginArtwork.getBoundingClientRect();
+    const ripple = document.createElement('span');
+    ripple.className = 'login-water-ripple';
+    ripple.style.left = (event.clientX - bounds.left) + 'px';
+    ripple.style.top = (event.clientY - bounds.top) + 'px';
+    loginArtwork.appendChild(ripple);
+    ripple.addEventListener('animationend', () => ripple.remove(), {once: true});
+  }, {passive: true});
   return h('div', {class: 'auth'},
     h('div', {class: 'auth-hero'}, brandEl(state.business || 'IVAR GAMING'), loginArtwork,
       h('h2', {}, 'أدِر صالتك من شاشة واحدة'),
