@@ -51,7 +51,7 @@ This is a development preview, not yet a signed installer or background service.
 1. Install and start this helper on the customer's Windows/macOS/Linux computer before opening IVAR.
 2. Set `IVAR_DEVICE_ALLOWED_ORIGINS` to the exact HTTPS origin that the customer uses for IVAR. The helper refuses browser requests from other origins.
 3. Sign in as the customer owner. If the platform operator has issued an activation code, open **الترخيص**, enter the code, and activate. The helper signs the one-time activation challenge.
-4. After activation, every authenticated API request is signed by the same device key. A copied login cookie on another computer is not enough to access business data.
+4. After activation, every authenticated API request is signed by the same device key. The signature covers the HTTP method, path, query, timestamp, one-time nonce and SHA-256 of the exact request body, so changing the request body invalidates the proof. A copied login cookie on another computer is not enough to access business data.
 5. If the customer moves to a different computer, the platform operator issues a replacement code. The old device key is revoked and the same tenant database remains intact.
 
 The helper is required on every desktop browser that accesses an activated tenant. The same helper key is shared by the OS account across Chrome, Safari, Firefox and other browsers on that computer. Do not copy the keychain entry or the helper's private key to another device.
