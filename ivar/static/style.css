@@ -524,25 +524,27 @@ a.btn{text-decoration:none;color:var(--text)}
 }
 
 
-/* Atmospheric lightning: branching sky flashes around the welcome text and on the laptop. */
+/* Natural sky-style lightning: long branching electric lines, not a lightning-bolt icon. */
 .home-gaming-hero:before{
   opacity:.34;
   animation:homeElectricGlow 5s ease-in-out infinite alternate;
 }
 .home-greeting{isolation:isolate;padding:14px 8px;overflow:visible}
 .home-greeting:before{
-  content:"";position:absolute;z-index:-1;inset:-24px -12px;border-radius:24px;
+  content:"";position:absolute;z-index:0;inset:-24px -12px;border-radius:24px;
   background:radial-gradient(ellipse at 48% 48%,rgba(35,139,255,.22),rgba(80,75,190,.11) 42%,transparent 72%);
   filter:blur(8px);pointer-events:none;animation:skyCloudGlow 5.2s ease-in-out infinite alternate;
 }
 .home-greeting:after{
   content:"";position:absolute;z-index:0;pointer-events:none;
-  top:-20px;inset-inline-end:8%;width:54px;height:150px;opacity:0;
-  background:linear-gradient(180deg,#fff 0%,#b9efff 34%,#60bfff 68%,#9a8bff 100%);
-  clip-path:polygon(57% 0,82% 0,67% 28%,96% 28%,37% 67%,49% 45%,16% 45%);
-  filter:drop-shadow(0 0 5px #9be8ff) drop-shadow(0 0 15px rgba(63,145,255,.95)) drop-shadow(0 0 27px rgba(151,112,255,.7));
-  animation:welcomeLightning 4.7s linear infinite;
+  width:min(230px,90%);height:155px;top:-24px;left:50%;transform:translateX(-50%);
+  opacity:0;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 230 155'%3E%3Cg fill='none' stroke='%23d8f5ff' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='2.8' d='M125 -5 L111 20 L124 28 L91 54 L104 60 L72 91 L83 97 L51 143'/%3E%3Cpath stroke-width='1.8' d='M91 54 L70 48 L57 63 L39 65 M104 60 L128 57 L140 73 L159 77 M72 91 L49 88 L34 104 M83 97 L104 105 L113 124'/%3E%3Cpath stroke-width='1.5' d='M181 -8 L169 16 L181 23 L160 43 L171 50 L151 72'/%3E%3C/g%3E%3Cg fill='none' stroke='%2378cfff' stroke-linecap='round' stroke-linejoin='round' opacity='.85'%3E%3Cpath stroke-width='5' d='M125 -5 L111 20 L124 28 L91 54 L104 60 L72 91 L83 97 L51 143'/%3E%3Cpath stroke-width='3' d='M91 54 L70 48 L57 63 L39 65 M104 60 L128 57 L140 73 L159 77 M72 91 L49 88 L34 104'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:center;background-size:contain;
+  filter:drop-shadow(0 0 4px rgba(160,225,255,.95)) drop-shadow(0 0 12px rgba(50,145,255,.85)) drop-shadow(0 0 24px rgba(139,105,255,.55));
+  animation:welcomeSkyStrike 5.4s linear infinite;
 }
+.home-greeting-kicker,.home-greeting h1{position:relative;z-index:1}
 .laptop-screen:before{
   opacity:.38;
   animation:laptopElectricGlow 4.5s ease-in-out infinite alternate;
@@ -567,10 +569,11 @@ a.btn{text-decoration:none;color:var(--text)}
   from{opacity:.55;transform:scale(.96)}
   to{opacity:1;transform:scale(1.04)}
 }
-@keyframes welcomeLightning{
-  0%,17%,19%,21%,53%,55%,100%{opacity:0;transform:translate3d(0,-9px,0) scaleY(.82)}
-  18%,20%,54%{opacity:1;transform:translate3d(-3px,5px,0) scaleY(1.08)}
-  18.5%,20.5%,54.5%{opacity:.28}
+@keyframes welcomeSkyStrike{
+  0%,16%,18%,20%,51%,53%,100%{opacity:0;filter:brightness(1)}
+  16.5%,18.5%,52%{opacity:1;filter:brightness(1.5)}
+  17%,19%,52.5%{opacity:.22;filter:brightness(1.9)}
+  17.5%,19.5%,53%{opacity:.88;filter:brightness(1.25)}
 }
 @keyframes laptopLightningStrike{
   0%,23%,25%,27%,61%,63%,100%{opacity:.42;transform:translate3d(0,2px,0) skewX(-3deg) scaleY(.94)}
@@ -580,7 +583,7 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(prefers-reduced-motion:reduce){
   .home-gaming-hero:before{animation:homeElectricGlow 5s ease-in-out infinite alternate!important}
   .home-greeting:before{animation:skyCloudGlow 5.2s ease-in-out infinite alternate!important}
-  .home-greeting:after{animation:welcomeLightning 4.7s linear infinite!important}
+  .home-greeting:after{animation:welcomeSkyStrike 5.4s linear infinite!important}
   .laptop-screen:before{animation:laptopElectricGlow 4.5s ease-in-out infinite alternate!important}
   .laptop-screen:after{animation:laptopLightningStrike 3.6s steps(1,end) infinite!important}
 }
