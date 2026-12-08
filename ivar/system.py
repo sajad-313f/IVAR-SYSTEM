@@ -1,4 +1,5 @@
 """Business assistant (rule-based, reads real data), system maintenance/backups, platform (SaaS) admin."""
+import base64
 import hashlib
 import os
 import re
@@ -8,7 +9,7 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 
-from .core import (ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, send_link_email, now, now_dt,
+from .core import (ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, login_required, send_link_email, now, now_dt,
                    own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS, MODULES)
 from .hr import performance_data, period_range
 from .inventory import items_list
@@ -531,3 +532,127 @@ def tenant_license_restore(tid):
     run('UPDATE tenant_licenses SET status=?,updated_at=? WHERE tenant_id=?', (status, now(), tid))
     audit('tenant_license_restore', 'tenant', tid, old={'status': lic['status']}, new={'status': status}, tenant_id=None)
     return jsonify({'ok': True, 'status': status})
+
+
+# ================================================================ customer-side device proof
+def _customer_license_actor():
+    if not g.get('user') or g.user.get('role') not in ('owner', 'developer_super_admin'):
+        raise ApiError('تفعيل الترخيص متاح لمالك الصالة فقط', 403)
+    if qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)) or getattr(g, 'preview_tenant_id', None):
+        raise ApiError('لا يمكن تفعيل ترخيص زبون من حساب إدارة المنصة أو وضع المعاينة', 403)
+    if not T():
+        raise ApiError('حساب الصالة غير مرتبط بقاعدة بيانات', 403)
+    return T()
+
+
+def _license_b64(value, expected=None):
+    try:
+        raw = base64.urlsafe_b64decode(str(value) + '=' * (-len(str(value)) % 4))
+    except Exception:
+        raise ApiError('بيانات إثبات الجهاز غير صالحة')
+    if expected is not None and len(raw) != expected:
+        raise ApiError('طول بيانات إثبات الجهاز غير صالح')
+    return raw
+
+
+@bp.get('/license/customer/status')
+@login_required
+def customer_license_status():
+    tid = _customer_license_actor()
+    lic = _tenant_license_row(tid)
+    if not lic:
+        return jsonify({'status': 'unissued', 'active': False, 'device_limit': 1})
+    if lic['status'] == 'active':
+        run('UPDATE tenant_licenses SET last_seen_at=?,updated_at=? WHERE tenant_id=?', (now(), now(), tid))
+    return jsonify({'status': lic['status'], 'active': lic['status'] == 'active',
+                    'generation': lic['generation'], 'activated_at': lic['activated_at'],
+                    'last_seen_at': lic['last_seen_at'], 'device_limit': 1})
+
+
+@bp.post('/license/customer/challenge')
+@login_required
+def customer_license_challenge():
+    """Start activation by proving possession of a private key held by the local companion app."""
+    tid = _customer_license_actor()
+    rate_limit('tenant-license-challenge:' + str(tid) + ':' + client_ip(), 8, 300)
+    d = body()
+    code = str(d.get('activation_code') or '').strip()
+    if len(code) < 24 or len(code) > 160:
+        raise ApiError('كود التفعيل غير صالح', 400)
+    try:
+        pub = _license_b64(d.get('public_key'), 32)
+    except ApiError:
+        raise
+    public_key = base64.urlsafe_b64encode(pub).decode().rstrip('=')
+    lic = _tenant_license_row(tid)
+    if not lic or lic['status'] != 'pending':
+        raise ApiError('لا يوجد ترخيص بانتظار التفعيل لهذه الصالة', 409)
+    digest = hashlib.sha256(code.encode('utf-8')).hexdigest()
+    code_row = qone('SELECT * FROM tenant_license_codes WHERE tenant_id=? AND generation=? AND code_hash=? '
+                    'AND consumed_at IS NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)',
+                    (tid, lic['generation'], digest, now()))
+    if not code_row:
+        rate_limit('tenant-license-invalid:' + str(tid) + ':' + client_ip(), 8, 300)
+        raise ApiError('كود التفعيل غير صحيح أو مستبدل أو مستخدم مسبقاً', 403)
+    challenge_id = secrets.token_urlsafe(24)
+    nonce = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
+    expires = iso(now_dt() + timedelta(minutes=3))
+    run('DELETE FROM tenant_license_challenges WHERE expires_at<=? OR used_at IS NOT NULL', (now(),))
+    run('INSERT INTO tenant_license_challenges(challenge_id,tenant_id,generation,code_hash,public_key,nonce,expires_at,created_at) '
+        'VALUES(?,?,?,?,?,?,?,?)',
+        (challenge_id, tid, lic['generation'], digest, public_key, nonce, expires, now()))
+    # Domain-separated, tenant- and generation-bound message. The helper signs these exact bytes.
+    message = (b'IVAR-TENANT-DEVICE-v1\\n' + challenge_id.encode() + b'\\n' + nonce.encode() +
+               b'\\n' + str(tid).encode() + b'\\n' + str(lic['generation']).encode() + b'\\n' + public_key.encode())
+    return jsonify({'challenge_id': challenge_id,
+                    'signing_message': base64.urlsafe_b64encode(message).decode().rstrip('='),
+                    'expires_in_seconds': 180, 'generation': lic['generation']})
+
+
+@bp.post('/license/customer/activate')
+@login_required
+def customer_license_activate():
+    """Consume the activation code only after a valid Ed25519 signature from the local device helper."""
+    tid = _customer_license_actor()
+    d = body()
+    challenge_id = str(d.get('challenge_id') or '')
+    signature = _license_b64(d.get('signature'), 64)
+    challenge = qone('SELECT * FROM tenant_license_challenges WHERE challenge_id=? AND tenant_id=?',
+                     (challenge_id, tid))
+    if not challenge or challenge['used_at'] or challenge['expires_at'] <= now():
+        raise ApiError('انتهت صلاحية طلب إثبات الجهاز. أعد المحاولة.', 409)
+    lic = _tenant_license_row(tid)
+    if not lic or lic['status'] != 'pending' or lic['generation'] != challenge['generation']:
+        raise ApiError('تم استبدال كود التفعيل. اطلب أحدث كود من مزوّد النظام.', 409)
+    code_row = qone('SELECT * FROM tenant_license_codes WHERE tenant_id=? AND generation=? AND code_hash=? '
+                    'AND consumed_at IS NULL AND revoked_at IS NULL',
+                    (tid, challenge['generation'], challenge['code_hash']))
+    if not code_row:
+        raise ApiError('كود التفعيل لم يعد صالحاً', 409)
+    message = (b'IVAR-TENANT-DEVICE-v1\\n' + challenge_id.encode() + b'\\n' + challenge['nonce'].encode() +
+               b'\\n' + str(tid).encode() + b'\\n' + str(challenge['generation']).encode() +
+               b'\\n' + challenge['public_key'].encode())
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        pub = _license_b64(challenge['public_key'], 32)
+        Ed25519PublicKey.from_public_bytes(pub).verify(signature, message)
+    except ApiError:
+        raise
+    except Exception:
+        raise ApiError('تعذّر التحقق من توقيع مساعد الجهاز. لم يتم تفعيل الترخيص.', 403)
+    t = now()
+    consumed = run('UPDATE tenant_license_codes SET consumed_at=? WHERE id=? AND consumed_at IS NULL AND revoked_at IS NULL',
+                   (t, code_row['id']))
+    if consumed.rowcount != 1:
+        raise ApiError('تم استخدام كود التفعيل بالفعل', 409)
+    device_id = hashlib.sha256(pub).hexdigest()
+    changed = run("UPDATE tenant_licenses SET status='active',active_device_id=?,active_device_label=?,activated_at=?,last_seen_at=?,updated_at=? "
+                  "WHERE tenant_id=? AND generation=? AND status='pending'",
+                  (device_id, str(d.get('device_label') or 'الجهاز المفعّل')[:80], t, t, t, tid, challenge['generation']))
+    if changed.rowcount != 1:
+        raise ApiError('تغيّرت حالة الترخيص أثناء التفعيل. أعد المحاولة.', 409)
+    run('UPDATE tenant_license_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL', (t, challenge_id))
+    audit('tenant_license_activated', 'tenant', tid,
+          new={'generation': challenge['generation'], 'device_id': device_id[:12]}, tenant_id=tid)
+    return jsonify({'ok': True, 'status': 'active', 'generation': challenge['generation'],
+                    'device_limit': 1, 'message': 'تم تفعيل الصالة على هذا الجهاز. بيانات الصالة لم تتغير.'})
