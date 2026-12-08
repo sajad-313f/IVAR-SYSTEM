@@ -191,7 +191,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '27';   // bump with sw.js VER when the interface changes
+const UI_VER = '28';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
@@ -204,23 +204,24 @@ function authShell(title, ...body) {
         h('span', {class: 'laptop-screen-tag'}, 'صالة ألعاب'),
         h('strong', {class: 'laptop-hall-name'}, state.business || 'IVAR GAMING')),
       h('div', {class: 'laptop-base'})));
-  loginArtwork.addEventListener('pointerdown', event => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const bounds = loginArtwork.getBoundingClientRect();
-    const ripple = document.createElement('span');
-    ripple.className = 'login-water-ripple';
-    ripple.style.left = (event.clientX - bounds.left) + 'px';
-    ripple.style.top = (event.clientY - bounds.top) + 'px';
-    for (let wave = 0; wave < 3; wave++) ripple.appendChild(document.createElement('i'));
-    loginArtwork.appendChild(ripple);
-    ripple.addEventListener('animationend', () => ripple.remove(), {once: true});
-  }, {passive: true});
-  return h('div', {class: 'auth'},
+  const authScreen = h('div', {class: 'auth login-water-stage'},
     h('div', {class: 'auth-hero'}, brandEl(state.business || 'IVAR GAMING'), loginArtwork,
       h('h2', {}, 'أدِر صالتك من شاشة واحدة'),
       h('p', {}, 'الجلسات والكاشير والمخزون والموظفون والتقارير بمكان واحد، بأرقام حقيقية وصلاحيات دقيقة.'),
       h('div', {class: 'chips'}, FEATURES.map(f => h('span', {class: 'chip'}, f)))),
     h('div', {class: 'auth-panel'}, h('div', {class: 'auth-card'}, h('h1', {}, title), body), h('div', {class: 'small muted', style: 'text-align:center;margin-top:12px;direction:rtl'}, versionText())));
+  authScreen.addEventListener('pointerdown', event => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const bounds = authScreen.getBoundingClientRect();
+    const ripple = document.createElement('span');
+    ripple.className = 'login-water-ripple';
+    ripple.style.left = (event.clientX - bounds.left) + 'px';
+    ripple.style.top = (event.clientY - bounds.top + authScreen.scrollTop) + 'px';
+    for (let wave = 0; wave < 3; wave++) ripple.appendChild(document.createElement('i'));
+    authScreen.appendChild(ripple);
+    ripple.addEventListener('animationend', () => ripple.remove(), {once: true});
+  }, {passive: true});
+  return authScreen;
 }
 function pwField(input) {
   const b = h('button', {type: 'button', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; b.textContent = input.type === 'password' ? 'إظهار' : 'إخفاء'; }}, 'إظهار');
