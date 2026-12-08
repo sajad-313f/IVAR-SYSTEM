@@ -661,6 +661,22 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/users').get_json()['users'][0]['email'] == 'o2@example.com' and len(o2.get('/api/users').get_json()['users']) == 1
     assert o2.get('/api/reports/summary').get_json()['gross_sales'] == 0
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
+    # Per-customer licensing is isolated and only the platform operator can manage it.
+    info = ok(pa.get(f'/api/platform/tenants/{tid}/license'))
+    assert info['license'] is None
+    issued = ok(pa.post(f'/api/platform/tenants/{tid}/license/issue', {}))
+    assert issued['generation'] == 1 and issued['activation_code'].startswith('IVG-')
+    assert pa.get(f'/api/platform/tenants/{tid}/license')['license']['status'] == 'pending'
+    # Simulate a completed activation to verify that a device replacement requires explicit confirmation.
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    conn.execute("UPDATE tenant_licenses SET status='active',active_device_id='device-A' WHERE tenant_id=?", (tid,))
+    conn.commit()
+    conn.close()
+    assert pa.post(f'/api/platform/tenants/{tid}/license/issue', {}).status_code == 409
+    replacement = ok(pa.post(f'/api/platform/tenants/{tid}/license/issue', {'replace_device': True}))
+    assert replacement['generation'] == 2 and replacement['activation_code'] != issued['activation_code']
+    assert o2.get(f'/api/platform/tenants/{tid}/license').status_code == 403
+    assert pa.get(f'/api/platform/tenants/{ok(pa.get("/api/me"))["user"]["tenant_id"]}/license').status_code == 403
     # suspension locks the tenant out immediately
     tid = [x for x in ok(pa.get('/api/platform/tenants'))['tenants'] if x['slug'] == 'second'][0]['id']
     ok(pa.post(f'/api/platform/tenants/{tid}/suspend'))
