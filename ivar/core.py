@@ -325,6 +325,13 @@ def owner_or_dev(f):
             raise ApiError('يجب تسجيل الدخول', 401)
         if g.user['role'] not in ('owner', 'developer_super_admin'):
             raise ApiError('هذا الإجراء للمالك أو مطوّر النظام فقط', 403)
+        # Owner-only endpoints still obey the customer-wide module visibility switches.
+        path = request.path
+        module = ('users' if path.startswith('/api/users') else
+                  'employees' if path.startswith('/api/employees') else
+                  'license' if path.startswith('/api/license') else None)
+        if module and not has(module, 'view'):
+            raise ApiError('هذه الميزة غير متاحة في نسخة الصالة', 403)
         return f(*a, **k)
     return w
 
