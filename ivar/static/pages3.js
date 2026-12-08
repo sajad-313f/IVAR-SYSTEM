@@ -218,7 +218,7 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
               h('p', {}, 'الإصدار رقم ' + issued.generation + '. احفظ الكود وسلمه لمالك الصالة. يظهر كاملاً الآن فقط.'),
               h('div', {class: 'num', dir: 'ltr', style: 'word-break:break-all;padding:14px;background:var(--panel);border-radius:10px'}, issued.activation_code),
               btn('نسخ كود التفعيل', () => copyText(issued.activation_code, 'تم نسخ كود التفعيل'), 'pri block'),
-              h('p', {class: 'small muted'}, 'ملاحظة: إصدار الكود الإداري جاهز، أما ربطه ببصمة الجهاز والتحقق من المساعد المحلي فسيُفعّل بعد إكمال مكوّن الجهاز.')));
+              h('p', {class: 'small muted'}, 'الكود يُستخدم مرة واحدة. على الكمبيوتر شغّل IVAR Device Helper، وعلى iPad افتح النسخة من تطبيق IVAR Device. عند إصدار كود استبدال يتوقف الجهاز السابق فوراً، وتبقى بيانات الصالة نفسها محفوظة.')));
             PAGES.platform.render(root);
           }, 'pri block');
           const controls = h('div', {class: 'card'}, h('h3', {}, 'ترخيص ' + r.name),
