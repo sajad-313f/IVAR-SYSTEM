@@ -28,12 +28,11 @@ def test_setup_requires_token_and_creates_owner_and_developer(env):
     S['dev_token'] = j['developer_link'].rsplit('/', 1)[1]
     assert c.post('/api/setup', {**data, 'setup_token': SETUP_TOKEN}).status_code == 403  # one-time only
     assert ok(c.get('/api/status'))['needs_setup'] is False
-    # Fresh setup registers exactly the first owner as the platform operator.
+    # The original owner and first developer are both system operators.
     conn = sqlite3.connect(env.config['DB_PATH'])
-    owner_id = conn.execute("SELECT id FROM users WHERE email='owner@example.com'").fetchone()[0]
-    assert conn.execute("SELECT 1 FROM platform_operators WHERE user_id=?", (owner_id,)).fetchone()
-    developer_id = conn.execute("SELECT id FROM users WHERE email='dev@example.com'").fetchone()[0]
-    assert conn.execute("SELECT 1 FROM platform_operators WHERE user_id=?", (developer_id,)).fetchone() is None
+    for email in ('owner@example.com', 'dev@example.com'):
+        user_id = conn.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()[0]
+        assert conn.execute("SELECT 1 FROM platform_operators WHERE user_id=?", (user_id,)).fetchone()
     conn.close()
 
 
@@ -43,6 +42,8 @@ def test_developer_sets_own_password_and_has_full_access(env):
     assert c.post('/api/password/reset', {'token': S['dev_token'], 'new_password': DEV_PW}).status_code == 400  # single use
     j = ok(c.login('dev@example.com', DEV_PW))
     assert j['user']['role'] == 'developer_super_admin'
+    assert j['user']['is_platform_operator'] is True
+    assert c.get('/api/platform/tenants').status_code == 200
     assert j['user']['email_verified'] is False   # a hand-delivered link must never count as email verification
     perms = j['user']['perms']
     assert set(perms) >= {'users', 'maintenance', 'payroll', 'audit'}
