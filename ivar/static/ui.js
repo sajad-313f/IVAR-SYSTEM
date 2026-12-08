@@ -86,7 +86,7 @@ async function deviceProofHeaders(method, url, bodyHash) {
     const timestamp = String(Date.now());
     const nonce = (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join(''));
     const message = 'IVAR-API-REQUEST-v1\\n' + method.toUpperCase() + '\\n' + target.pathname + '\\n' +
-      target.search.replace(/^\\?/, '') + '\\n' + timestamp + '\\n' + nonce + '\\n' + bodyHash;
+      target.search.replace(/^\?/, '') + '\\n' + timestamp + '\\n' + nonce + '\\n' + bodyHash;
     const signature = await signWithDevice(b64url(new TextEncoder().encode(message)));
     return {'X-IVAR-Device-Algorithm':localDeviceIdentity.algorithm || 'Ed25519',
       'X-IVAR-Device-Public-Key':localDeviceIdentity.public_key, 'X-IVAR-Device-Signature':signature,
@@ -96,7 +96,6 @@ async function deviceProofHeaders(method, url, bodyHash) {
 async function api(method, url, data) {
   const o = {method, headers: {}, credentials: 'same-origin'};
   if (state.csrf) o.headers['X-CSRF-Token'] = state.csrf;
-  if (state.deviceProofRequired) Object.assign(o.headers, await deviceProofHeaders(method, url));
   const previewToken = sessionStorage.getItem('ivar_preview_token');
   if (previewToken) o.headers['X-IVAR-Preview'] = previewToken;
   if (data instanceof FormData) o.body = data;
