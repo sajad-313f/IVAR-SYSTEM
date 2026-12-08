@@ -120,7 +120,9 @@ async function api(method, url, data) {
     if (r.status === 401 && state.user) { state.user = null; state.csrf = null; location.hash = '#/login'; }
     if (r.status === 402 && j && j.license_required) setTimeout(() => location.reload(), 300);     // legacy installation-wide license
     if (r.status === 402 && j && j.tenant_license_required && state.user) { location.hash = '#/license'; setTimeout(() => { if (typeof route === 'function') route(); }, 0); }
-    const err = new Error((j && j.error) || 'حدث خطأ'); err.status = r.status; throw err;
+    const err = new Error((j && j.error) || 'حدث خطأ'); err.status = r.status;
+    if (j && typeof j === 'object') Object.assign(err, j);
+    throw err;
   }
   return j;
 }
