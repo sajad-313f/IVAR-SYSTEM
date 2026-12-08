@@ -725,6 +725,22 @@ def test_tenant_isolation_idor(env):
     assert new_device_code['generation'] == 3
     assert o2.get('/api/license/customer/status').get_json()['status'] == 'pending'
     assert o2.get(f'/api/platform/tenants/{tid}/license').status_code == 403
+    # iPad companion uses a Secure Enclave P-256 (ES256) key rather than desktop Ed25519.
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    ipad_key = ec.generate_private_key(ec.SECP256R1())
+    ipad_public = ipad_key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    ipad_challenge = ok(o2.post('/api/license/customer/challenge', {
+        'activation_code': new_device_code['activation_code'], 'public_key': b64(ipad_public), 'algorithm': 'ES256'}))
+    ipad_message = base64.urlsafe_b64decode(ipad_challenge['signing_message'] + '=' * (-len(ipad_challenge['signing_message']) % 4))
+    ipad_signature = b64(ipad_key.sign(ipad_message, ec.ECDSA(hashes.SHA256())))
+    ipad_active = ok(o2.post('/api/license/customer/activate', {
+        'challenge_id': ipad_challenge['challenge_id'], 'signature': ipad_signature, 'device_label': 'iPad Secure Enclave'}))
+    assert ipad_active['status'] == 'active'
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    assert conn.execute('SELECT active_algorithm FROM tenant_licenses WHERE tenant_id=?', (tid,)).fetchone()[0] == 'ES256'
+    conn.close()
     # suspension locks the tenant out immediately
     ok(pa.post(f'/api/platform/tenants/{tid}/suspend'))
     assert o2.get('/api/products').status_code == 401
