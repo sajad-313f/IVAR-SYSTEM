@@ -249,7 +249,7 @@ ROLE_DEFAULTS = {
 }
 # an employee account only takes orders for the customer at the tables (and clocks in/out): no dashboard, kitchen, bookings, tournaments,
 # customers or catalogue management. Employee and cashier permissions are fixed by account type.
-EMPLOYEE_DEFAULTS = {'sessions': {'view', 'create', 'edit'}, 'devices': {'view'}, 'pos': {'view', 'create'}, 'products': {'view'}}
+EMPLOYEE_DEFAULTS = {'sessions': {'view', 'create'}, 'devices': {'view'}, 'pos': {'view', 'create'}, 'products': {'view'}}
 JOBS = {'employee': 'موظف', 'cashier': 'كاشير'}
 CASHIER_EXTRA = {'checkout': {'view', 'create'}}
 ROLES = {'owner': 'المالك', 'developer_super_admin': 'مطوّر النظام (Super Admin)', 'manager': 'مدير',
