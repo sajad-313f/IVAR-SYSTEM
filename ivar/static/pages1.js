@@ -15,7 +15,7 @@ page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view
      h('div', {class: 'home-greeting'}, h('span', {class: 'home-greeting-kicker'}, 'مرحباً بك'), h('h1', {}, first)),
      h('div', {class: 'lounge-laptop'},
        h('div', {class: 'laptop-screen'},
-         h('span', {class: 'laptop-screen-tag'}, 'GAMING LOUNGE'),
+         h('span', {class: 'laptop-screen-tag'}, 'صالة ألعاب'),
          h('strong', {class: 'laptop-hall-name'}, state.business),
          h('span', {class: 'laptop-screen-date'}, p4DateLong(today()))),
        h('div', {class: 'laptop-base'})))];
