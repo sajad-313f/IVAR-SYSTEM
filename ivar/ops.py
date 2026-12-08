@@ -643,12 +643,17 @@ def session_stop(sid):
 
 
 @bp.patch('/sessions/<int:sid>')
-@need('sessions', 'edit')
+@need('sessions', 'view')
 def session_set_game(sid):
     """Pick (or clear) the game being played on a running session: the «الألعاب» section of the table screen.
     With add_minutes (+ add_price) it also adds another block of time to a fixed-time session: the block grows, the price grows."""
     s = _active_session(sid)
     d = body()
+    if g.user['role'] == 'employee' and g.user.get('job') != 'cashier':
+        if 'game_id' not in d or not set(d).issubset({'game_id', 'add_minutes'}) or 'add_price' in d:
+            raise ApiError('الموظف يستطيع اختيار اللعبة وإضافة وقت بالسعر المحسوب تلقائياً فقط', 403)
+    elif not has('sessions', 'edit'):
+        raise ApiError('غير مسموح بتعديل الجلسة', 403)
     gid = d.get('game_id')
     game = own('games', gid, 'اللعبة', 'AND active=1') if gid else None
     out = {'ok': True, 'game_name': game['name'] if game else None}

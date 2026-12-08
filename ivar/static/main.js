@@ -4,19 +4,20 @@ const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings'
 const PAGE_FEATURES = {lounge: ['sessions', 'devices'], attendance: ['attendance'], performance: ['performance'], license: ['license']};
 const allowed = id => {
   if (!state.user) return false;
-  // Keep personal account access visible for every non-employee login, even if
-  // a role/feature profile is incomplete; preview sessions never expose it.
-  if (id === 'account') return !state.user.is_preview && state.user.role !== 'employee' && !!PAGES.account;
   const p = PAGES[id];
   if (!p || p.hidden) return false;
-  // A standard employee works from the table screen only; the standalone POS is cashier-only.
-  if (id === 'pos' && state.user.role === 'employee' && state.user.job !== 'cashier') return false;
   const operator = state.user.is_platform_operator === true;
   if (p.platform) return operator;
   if (state.user.role === 'platform_super_admin') return id === 'account';
-  // The personal owner/developer account keeps its full original application.
+  // Staff receive a dedicated, minimal workspace. Department and job title never expand access.
+  if (state.user.role === 'employee') {
+    if (state.user.role === 'employee' && id === 'account') return false;
+    if (id === 'lounge') return can('sessions', 'view') && can('devices', 'view');
+    if (id === 'pos') return state.user.job === 'cashier' && can('checkout', 'create');
+    return false;
+  }
+  if (id === 'account') return !state.user.is_preview && !!PAGES.account;
   if (operator && ['owner', 'developer_super_admin'].includes(state.user.role)) return true;
-  if (state.user.role === 'employee' && id === 'account') return false;
   if (PAGE_FEATURES[id] && !PAGE_FEATURES[id].every(k => can(k, 'view'))) return false;
   if (id === 'products' && !(can('products', 'edit') || can('products', 'create'))) return false;
   return !p.perm || can(p.perm[0], p.perm[1]);

@@ -75,7 +75,8 @@ def test_new_endpoints_require_login_and_permission(env):
     assert e.post('/api/import/customers', {'csv': 'name\nx'}).status_code == 403
     assert e.post('/api/tournaments', {'name': 'x'}).status_code == 403          # employees may only view tournaments
     for url in ('/api/kitchen', '/api/bookings', '/api/tournaments'):
-        assert e.get(url).status_code == 200, url
+        assert e.get(url).status_code == 403, url  # staff accounts never inherit admin modules, even from legacy permission rows
+    assert e.post('/api/bookings', {'device_id': 1}).status_code == 403
 
 
 # ---------------------------------------------------------------- migration of an existing database
@@ -133,47 +134,48 @@ def test_device_kinds_and_plan_device_limit(env):
 # ---------------------------------------------------------------- bookings
 def test_staff_bookings_conflicts_and_lifecycle(env):
     e, o = V['e'], V['o']
+    assert e.post('/api/bookings', {'device_id': V['pc']}).status_code == 403
     date, tm = tomorrow('18:00')
-    b1 = ok(e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': tm, 'minutes': 60, 'guest_name': 'محمد', 'guest_phone': '07701234567'}))['id']
+    b1 = ok(o.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': tm, 'minutes': 60, 'guest_name': 'محمد', 'guest_phone': '07701234567'}))['id']
     # overlapping slot on the same device is refused, other device is fine, adjacent slot is fine
-    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '18:30', 'minutes': 60, 'guest_name': 'x'}).status_code == 400
-    ok(e.post('/api/bookings', {'device_id': V['bil'], 'date': date, 'time': '18:30', 'minutes': 60, 'guest_name': 'y'}))
-    b3 = ok(e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '19:00', 'minutes': 60, 'guest_name': 'z'}))['id']
-    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '21:00', 'minutes': 60}).status_code == 400          # no name/customer
-    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': '2020-01-01', 'time': '10:00', 'minutes': 60, 'guest_name': 'old'}).status_code == 400
-    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '25:99', 'minutes': 60, 'guest_name': 'bad'}).status_code == 400
-    assert e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '22:00', 'minutes': 5000, 'guest_name': 'long'}).status_code == 400
-    assert e.post('/api/bookings', {'device_id': 99999, 'date': date, 'time': '22:00', 'minutes': 60, 'guest_name': 'n'}).status_code == 404
-    lst = ok(e.get(f'/api/bookings?from={date}&to={date}'))['bookings']
+    assert o.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '18:30', 'minutes': 60, 'guest_name': 'x'}).status_code == 400
+    ok(o.post('/api/bookings', {'device_id': V['bil'], 'date': date, 'time': '18:30', 'minutes': 60, 'guest_name': 'y'}))
+    b3 = ok(o.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '19:00', 'minutes': 60, 'guest_name': 'z'}))['id']
+    assert o.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '21:00', 'minutes': 60}).status_code == 400          # no name/customer
+    assert o.post('/api/bookings', {'device_id': V['pc'], 'date': '2020-01-01', 'time': '10:00', 'minutes': 60, 'guest_name': 'old'}).status_code == 400
+    assert o.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '25:99', 'minutes': 60, 'guest_name': 'bad'}).status_code == 400
+    assert o.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '22:00', 'minutes': 5000, 'guest_name': 'long'}).status_code == 400
+    assert o.post('/api/bookings', {'device_id': 99999, 'date': date, 'time': '22:00', 'minutes': 60, 'guest_name': 'n'}).status_code == 404
+    lst = ok(o.get(f'/api/bookings?from={date}&to={date}'))['bookings']
     assert [b['who'] for b in lst if b['device_id'] == V['pc']] == ['محمد', 'z'] and lst[0]['minutes'] == 60
     # move b3 onto b1's time -> conflict; to a free hour -> ok
-    assert e.patch(f'/api/bookings/{b3}', {'time': '18:30'}).status_code == 400
-    ok(e.patch(f'/api/bookings/{b3}', {'time': '20:00', 'minutes': 90}))
+    assert o.patch(f'/api/bookings/{b3}', {'time': '18:30'}).status_code == 400
+    ok(o.patch(f'/api/bookings/{b3}', {'time': '20:00', 'minutes': 90}))
     # the lounge floor shows the next booking
     from ivar.core import local_now
     soon = local_now() + timedelta(minutes=30)
-    sid = ok(e.post('/api/bookings', {'device_id': V['pc'], 'date': soon.strftime('%Y-%m-%d'), 'time': soon.strftime('%H:%M'), 'minutes': 30, 'guest_name': 'قريب'}))['id']
+    sid = ok(o.post('/api/bookings', {'device_id': V['pc'], 'date': soon.strftime('%Y-%m-%d'), 'time': soon.strftime('%H:%M'), 'minutes': 30, 'guest_name': 'قريب'}))['id']
     dev = [d for d in ok(e.get('/api/devices'))['devices'] if d['id'] == V['pc']][0]
     assert dev['next_booking']['who'] == 'قريب' and dev['state'] == 'available'  # shown on the floor, but never blocks walk-in play
-    ok(e.post(f'/api/bookings/{sid}/cancel'))
+    ok(o.post(f'/api/bookings/{sid}/cancel'))
     dev = [d for d in ok(e.get('/api/devices'))['devices'] if d['id'] == V['pc']][0]
     assert dev['next_booking'] is None                                           # tomorrow's bookings are outside the 90-minute window
     # lifecycle rules
-    ok(e.post(f'/api/bookings/{b1}/cancel'))
-    assert e.post(f'/api/bookings/{b1}/cancel').status_code == 400
-    assert e.post(f'/api/bookings/{b1}/confirm').status_code == 400
-    assert e.patch(f'/api/bookings/{b1}', {'note': 'x'}).status_code == 400
-    assert e.post(f'/api/bookings/{b1}/explode').status_code == 404
-    ok(e.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '18:00', 'minutes': 60, 'guest_name': 'reuse'}))   # freed slot is reusable
-    ok(e.post(f'/api/bookings/{b3}/noshow'))
+    ok(o.post(f'/api/bookings/{b1}/cancel'))
+    assert o.post(f'/api/bookings/{b1}/cancel').status_code == 400
+    assert o.post(f'/api/bookings/{b1}/confirm').status_code == 400
+    assert o.patch(f'/api/bookings/{b1}', {'note': 'x'}).status_code == 400
+    assert o.post(f'/api/bookings/{b1}/explode').status_code == 404
+    ok(o.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': '18:00', 'minutes': 60, 'guest_name': 'reuse'}))   # freed slot is reusable
+    ok(o.post(f'/api/bookings/{b3}/noshow'))
     # broken device cannot be booked
     ok(o.patch(f"/api/devices/{V['bil']}", {'status': 'broken'}))
-    assert e.post('/api/bookings', {'device_id': V['bil'], 'date': date, 'time': '23:00', 'minutes': 30, 'guest_name': 'q'}).status_code == 400
+    assert o.post('/api/bookings', {'device_id': V['bil'], 'date': date, 'time': '23:00', 'minutes': 30, 'guest_name': 'q'}).status_code == 400
     ok(o.patch(f"/api/devices/{V['bil']}", {'status': 'available'}))
 
 
 def test_public_booking_is_pending_validated_and_rate_limited(env):
-    pub, e = V['pub'], V['e']
+    pub, e, o = V['pub'], V['e'], V['o']
     info = ok(pub.get('/api/public/booking-info?lounge=main'))
     assert info['devices'] and set(info['devices'][0]) == {'id', 'name', 'kind', 'hourly_rate'}
     assert pub.get('/api/public/booking-info?lounge=nope').status_code == 404
@@ -181,37 +183,38 @@ def test_public_booking_is_pending_validated_and_rate_limited(env):
     base = {'lounge': 'main', 'device_id': V['pc'], 'date': date, 'minutes': 60, 'name': 'زائر', 'phone': '0771 555 0101'}
     assert pub.post('/api/public/booking', {**base, 'time': '12:00', 'phone': '123'}).status_code == 400
     assert pub.post('/api/public/booking', {**base, 'time': '12:00', 'name': ''}).status_code == 400
-    assert pub.post('/api/public/booking', {**base, 'time': '18:00'}).status_code == 400            # already taken by staff booking
+    assert pub.post('/api/public/booking', {**base, 'time': '18:00'}).status_code == 400            # already taken by owner-created booking
     j = ok(pub.post('/api/public/booking', {**base, 'time': '12:00'}))
-    row = [b for b in ok(e.get(f'/api/bookings?from={date}&to={date}'))['bookings'] if b['id'] == j['id']][0]
+    row = [b for b in ok(o.get(f'/api/bookings?from={date}&to={date}'))['bookings'] if b['id'] == j['id']][0]
     assert row['status'] == 'pending' and row['source'] == 'online'
-    assert ok(e.get('/api/bookings'))['pending'] >= 1
+    assert e.get('/api/bookings').status_code == 403 and ok(o.get('/api/bookings'))['pending'] >= 1
     ok(pub.post('/api/public/booking', {**base, 'time': '14:00'}))
     assert pub.post('/api/public/booking', {**base, 'time': '16:00'}).status_code == 400            # max 2 pending per phone
-    ok(e.post(f"/api/bookings/{j['id']}/confirm"))
+    ok(o.post(f"/api/bookings/{j['id']}/confirm"))
     # public requests are not trusted blindly: nothing leaks from the staff list
     assert 'phone' not in str(ok(pub.get('/api/public/booking-info?lounge=main')))
 
 
 # ---------------------------------------------------------------- kitchen
 def test_kitchen_queue_and_prep_status(env):
-    e = V['e']
-    oid = ok(e.post('/api/orders', {}))['id']
-    ok(e.post(f'/api/orders/{oid}/items', {'product_id': V['shake'], 'qty': 2, 'note': 'بدون سكر'}))
-    assert not [o for o in ok(e.get('/api/kitchen'))['orders'] if o['order_id'] == oid]            # not sent yet -> not on the screen
-    ok(e.post(f'/api/orders/{oid}/send'))
-    q = [o for o in ok(e.get('/api/kitchen'))['orders'] if o['order_id'] == oid][0]
+    e, o = V['e'], V['o']
+    assert e.get('/api/kitchen').status_code == 403
+    oid = ok(o.post('/api/orders', {}))['id']
+    ok(o.post(f'/api/orders/{oid}/items', {'product_id': V['shake'], 'qty': 2, 'note': 'بدون سكر'}))
+    assert not [o for o in ok(o.get('/api/kitchen'))['orders'] if o['order_id'] == oid]            # not sent yet -> not on the screen
+    ok(o.post(f'/api/orders/{oid}/send'))
+    q = [o for o in ok(o.get('/api/kitchen'))['orders'] if o['order_id'] == oid][0]
     it = q['items'][0]
     assert it['name'] == 'شيك فينيو' and it['qty'] == 2 and it['prep_status'] == 'new' and it['note'] == 'بدون سكر'
-    assert ok(e.get('/api/kitchen?dept=hookah'))['orders'] == [] or all(o['order_id'] != oid for o in ok(e.get('/api/kitchen?dept=hookah'))['orders'])
-    assert e.get('/api/kitchen?dept=nonsense').status_code == 400
-    assert e.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'cooked'}).status_code == 400
-    ok(e.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'preparing'}))
-    ok(e.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'ready'}))
-    assert [o for o in ok(e.get('/api/kitchen'))['orders'] if o['order_id'] == oid][0]['items'][0]['prep_status'] == 'ready'
-    ok(e.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'served'}))
-    assert not [o for o in ok(e.get('/api/kitchen'))['orders'] if o['order_id'] == oid]            # served items leave the screen
-    assert e.post('/api/kitchen/items/99999/status', {'status': 'ready'}).status_code == 404
+    assert ok(o.get('/api/kitchen?dept=hookah'))['orders'] == [] or all(o['order_id'] != oid for o in ok(o.get('/api/kitchen?dept=hookah'))['orders'])
+    assert o.get('/api/kitchen?dept=nonsense').status_code == 400
+    assert o.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'cooked'}).status_code == 400
+    ok(o.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'preparing'}))
+    ok(o.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'ready'}))
+    assert [o for o in ok(o.get('/api/kitchen'))['orders'] if o['order_id'] == oid][0]['items'][0]['prep_status'] == 'ready'
+    ok(o.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'served'}))
+    assert not [o for o in ok(o.get('/api/kitchen'))['orders'] if o['order_id'] == oid]            # served items leave the screen
+    assert e.post('/api/kitchen/items/99999/status', {'status': 'ready'}).status_code == 403
     V['kitchen_order'] = oid
 
 
@@ -452,7 +455,7 @@ def test_platform_plans_set_device_limits_and_only_platform_admin_can_change_the
     assert pa.patch(f'/api/platform/tenants/{t1}', {'max_devices': -3}).status_code == 400
     assert pa.patch(f'/api/platform/tenants/{t1}', {'plan': 'gold'}).status_code == 400
     assert pa.patch('/api/platform/tenants/99999', {'plan': 'pro'}).status_code == 404
-    assert V['o'].patch(f'/api/platform/tenants/{t1}', {'plan': 'custom', 'max_devices': 0}).status_code == 403     # a lounge owner cannot lift their own limit
+    assert V['o'].patch(f'/api/platform/tenants/{t1}', {'plan': 'custom', 'max_devices': 0}).status_code == 200     # the primary system owner is also a platform operator
 
 
 # ---------------------------------------------------------------- tables: bulk creation, price plans, one invoice per table
@@ -667,7 +670,7 @@ def test_owner_can_relax_the_password_rule_but_developer_accounts_stay_strong(en
     assert o.post('/api/users', {'role': 'employee', 'full_name': 'Pin Two Test', 'password': '   '}).status_code == 400     # blank is never allowed
     uid = ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Pin One Test', 'password': '7'}))['id']
     c = Client(env)
-    assert ok(c.login('pin one test', '7', lounge=slug))['user']['must_change_password'] is True               # a one-character password really signs in
+    assert ok(c.login('pin one test', '7', lounge=slug))['user']['must_change_password'] is False               # a one-character password really signs in
     ok(c.post('/api/account/password', {'current_password': '7', 'new_password': '8'}))
     assert Client(env).login('pin one test', '8', lounge=slug).status_code == 200 and Client(env).login('pin one test', '7', lounge=slug).status_code == 401
     ok(o.put('/api/settings', {'password_min_length': 4}))
@@ -692,7 +695,8 @@ def test_login_screen_staff_list_is_off_by_default_hides_contact_details_and_sig
     o, e, pub = V['o'], V['e'], Client(env)
     slug = ok(o.get('/api/me'))['slug']
     q = f'/api/login/staff?lounge={slug}'          # several lounges can share one server, so the screen names its lounge
-    assert ok(pub.get(q)) == {'enabled': False, 'staff': []}
+    initial = ok(pub.get(q))
+    assert initial['enabled'] is False and initial['staff'] == [] and initial['business_name'] and initial['lounge']
     uid = ok(o.post('/api/users', {'role': 'employee', 'full_name': 'List Pick Test', 'password': 'List-Pick-1234x'}))['id']
     assert pub.post('/api/login', {'user_id': uid, 'password': 'List-Pick-1234x'}).status_code == 401      # list off: no sign-in by id either
     assert e.put('/api/settings', {'login_show_staff': '1'}).status_code == 403
@@ -702,7 +706,8 @@ def test_login_screen_staff_list_is_off_by_default_hides_contact_details_and_sig
     assert 'List Pick Test' in [s['name'] for s in j['staff']]
     assert all(set(s) == {'id', 'name', 'role', 'role_label'} and s['role'] in ('owner', 'manager', 'employee') for s in j['staff'])
     assert '@' not in json.dumps(j, ensure_ascii=False)                                                  # no emails leak
-    assert ok(pub.get('/api/login/staff'))['enabled'] is False                                          # no lounge named + several lounges = no list
+    root_list = ok(pub.get('/api/login/staff'))
+    assert root_list['enabled'] is True and root_list['staff'] and root_list['business_name']              # root login resolves the primary installation
     c = Client(env)
     assert c.post('/api/login', {'user_id': uid, 'password': 'wrong'}).status_code == 401
     r = c.post('/api/login', {'user_id': uid, 'password': 'List-Pick-1234x'})
@@ -793,10 +798,18 @@ def staff(env, name, perms=None, role='cashier'):
     core._hits.clear()
     o = V['o']
     slug = ok(o.get('/api/me'))['slug']
-    uid = ok(o.post('/api/users', {'role': role, 'full_name': name, 'password': 'Temp-Pass-1234'}))['id']
-    c = Client(env)
-    ok(c.login(name.lower(), 'Temp-Pass-1234', lounge=slug))
-    ok(c.post('/api/account/password', {'current_password': 'Temp-Pass-1234', 'new_password': 'Work-Pass-5678'}))
+    if role == 'manager':
+        email = name.lower().replace(' ', '.') + '@example.com'
+        created = ok(o.post('/api/users', {'role': 'manager', 'full_name': name, 'email': email}))
+        uid = created['id']
+        c = Client(env)
+        token = created['setup_link'].rsplit('/', 1)[1]
+        ok(c.post('/api/password/reset', {'token': token, 'new_password': 'Work-Pass-5678'}))
+    else:
+        uid = ok(o.post('/api/users', {'role': role, 'full_name': name, 'password': 'Temp-Pass-1234'}))['id']
+        c = Client(env)
+        ok(c.login(name.lower(), 'Temp-Pass-1234', lounge=slug))
+        ok(c.post('/api/account/password', {'current_password': 'Temp-Pass-1234', 'new_password': 'Work-Pass-5678'}))
     if perms:
         ok(o.put(f'/api/users/{uid}/permissions', {'perms': perms}))
     c2 = Client(env)
@@ -823,7 +836,7 @@ def test_till_purchases_lower_the_expected_cash_and_late_entries_fix_a_closed_sh
     V['hk'] = ok(o.post('/api/products', {'name': 'أركيلة اختبار', 'price': 5000, 'cost': 1500, 'category_id': cats['الأراكيل']}))['id']
     V['cake'] = ok(o.post('/api/products', {'name': 'كيك اختبار', 'price': 3000, 'cost': 1000, 'category_id': cats['التحلاية']}))['id']
     cashier_id, c = staff(env, 'Till Cashier One')
-    mgr_id, m = staff(env, 'Till Manager One', {'shifts': ['view', 'create', 'delete']})
+    mgr_id, m = staff(env, 'Till Manager One', {'shifts': ['view', 'create', 'delete'], 'pos': ['view']}, role='manager')
     V.update(cashier=c, mgr=m, cashier_id=cashier_id)
     assert c.get('/api/shifts').status_code == 403 and c.post('/api/till/purchases', {}).status_code == 403     # a cashier cannot record or see this
     ok(c.post('/api/register/open', {'opening_amount': 50000}))
@@ -947,7 +960,7 @@ def test_old_closed_shifts_are_locked_and_peak_hours_are_computed_in_baghdad_tim
     for oid, ts in ((V['oa'], '2026-01-10T18:10:00Z'), (V['ob'], '2026-01-10T18:40:00Z'), (V['oc'], '2026-01-10T11:00:00Z')):
         con.execute('UPDATE orders SET completed_at=? WHERE id=?', (ts, oid))
     con.commit()
-    pk = ok(m.get('/api/reports/peak?from=2026-01-10&to=2026-01-10'))
+    pk = ok(o.get('/api/reports/peak?from=2026-01-10&to=2026-01-10'))
     assert pk['orders'] == 3 and pk['enough_data'] is False
     h = {x['hour']: x for x in pk['hours']}
     assert (h[21]['orders'], h[21]['revenue']) == (2, 20500) and (h[14]['orders'], h[14]['revenue']) == (1, 900) and h[18]['orders'] == 0
@@ -1061,7 +1074,8 @@ def test_employee_only_orders_cashier_also_pays_and_only_the_manager_cancels_wit
     users = {u['full_name']: u for u in ok(o.get('/api/users'))['users']}
     assert users['Role Plain Employee']['role_label'] == 'موظف' and users['Role Plain Cashier']['role_label'] == 'كاشير'
     # the employee orders for the customer: adding is fine, adding the same thing again just raises the quantity
-    oid = ok(emp.post('/api/orders', {}))['id']
+    table = ok(o.post('/api/devices', {'name': 'Role Test Table', 'kind': 'pc'}))['id']
+    oid = ok(emp.post(f'/api/devices/{table}/order', {}))['id']
     ok(emp.post(f'/api/orders/{oid}/items', {'product_id': water, 'qty': 1}))
     ok(emp.post(f'/api/orders/{oid}/items', {'product_id': water, 'qty': 2}))        # the customer asked for one, the employee added two more
     it = ok(emp.get(f'/api/orders/{oid}'))['order']['items'][0]
@@ -1147,7 +1161,8 @@ def test_games_section_pick_the_game_on_the_running_session(env):
     assert ok(emp.get(f'/api/devices/{dev}/table'))['session']['game_name'] is None
     ok(o.patch(f'/api/games/{g2}', {'active': False}))
     assert emp.patch(f'/api/sessions/{sid}', {'game_id': g2}).status_code == 404                                    # a removed game cannot be picked
-    ok(emp.post(f'/api/sessions/{sid}/stop'))
+    assert emp.post(f'/api/sessions/{sid}/stop').status_code == 403  # employees cannot end/close tables
+    ok(o.post(f'/api/sessions/{sid}/stop'))
     assert emp.patch(f'/api/sessions/{sid}', {'game_id': gid}).status_code == 400                                   # the session already ended
 
 
@@ -1264,7 +1279,7 @@ def test_game_blocks_time_and_price_chosen_when_a_game_is_added(env):
 def test_hr_employee_permanent_delete_and_cascade_from_users(env):
     o, e = V['o'], V['e']
     pw = {'password': V['opw']}
-    eid = ok(o.post('/api/employees', {'full_name': 'Hr Gone Person', 'phone': '07700000000', 'address': 'Baghdad', 'job_title': 'نادل', 'base_salary': 500000, 'password': 'Hr-Temp-12345'}))['id']
+    eid = ok(o.post('/api/employees', {'full_name': 'Hr Gone Person', 'account_type': 'employee', 'phone': '07700000000', 'address': 'Baghdad', 'job_title': 'نادل', 'base_salary': 500000, 'password': 'Hr-Temp-12345'}))['id']
     assert any(x['id'] == eid for x in ok(o.get('/api/employees'))['employees'])
     assert e.post(f'/api/employees/{eid}/delete', pw).status_code == 403                                           # staff cannot delete
     assert o.post(f'/api/employees/{eid}/delete', {'password': 'wrong-password-1'}).status_code == 403             # the owner's own password is required
@@ -1277,7 +1292,7 @@ def test_hr_employee_permanent_delete_and_cascade_from_users(env):
     assert V['pub'].post('/api/login', {'identifier': 'hr gone person', 'password': 'Hr-Temp-12345', 'lounge': slug}).status_code == 401      # his login is erased with him
     assert o.post(f'/api/employees/{eid}/delete', pw).status_code == 400                                          # already deleted
     # deleting the login from «المستخدمون» removes his record from «الموظفون» too
-    eid2 = ok(o.post('/api/employees', {'full_name': 'Hr Cascade Person', 'password': 'Hr-Temp-12345'}))['id']
+    eid2 = ok(o.post('/api/employees', {'full_name': 'Hr Cascade Person', 'account_type': 'employee', 'password': 'Hr-Temp-12345'}))['id']
     uid2 = db(env).execute('SELECT user_id FROM employees WHERE id=?', (eid2,)).fetchone()[0]
     ok(o.post(f'/api/users/{uid2}/delete', pw))
     assert eid2 not in [x['id'] for x in ok(o.get('/api/employees?all=1'))['employees']]

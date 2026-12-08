@@ -436,11 +436,11 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
     const left = s.remaining_seconds != null ? h('div', {class: 'small', 'data-r': 1}, 'المتبقي ' + dur(s.remaining_seconds)) : null;
     gameBox.append(h('div', {class: 'card tp-game'}, h('div', {class: 'row sb'}, timer, h('div', {class: 'small muted'}, s.status === 'paused' ? '⏸ متوقفة مؤقتاً' : '▶ شغّالة')),
       h('div', {class: 'muted small'}, [s.plan_name || 'وقت مفتوح', s.customer_name, s.game_name].filter(Boolean).join(' • ') + (s.plan_minutes ? '' : ' • ' + money(s.rate) + ' / ساعة')), left,
-      h('div', {class: 'row', style: 'margin-top:10px'},
+      can('sessions', 'edit') ? h('div', {class: 'row', style: 'margin-top:10px'},
         s.status === 'active' ? p4Btn('⏸ إيقاف مؤقت', async () => { await POST(`/api/sessions/${s.id}/pause`, {}); await load(); }, 'sp') : p4Btn('▶ استئناف', async () => { await POST(`/api/sessions/${s.id}/resume`, {}); await load(); }, 'sp ok'),
         btn('⏱ تمديد', () => openForm('تمديد الوقت', [{name: 'minutes', label: 'دقائق', type: 'number', required: true, value: 30}], async v => { await POST(`/api/sessions/${s.id}/extend`, v); await load(); }), 'sp'),
-        !s.plan_minutes && can('sessions', 'edit') ? btn('↔ نقل', moveSession, 'sp') : null),
-      p4Btn('⏹ إنهاء اللعب وحساب الوقت', async () => { if (await p5Confirm('إنهاء جلسة اللعب الآن وحساب وقتها؟', 'إنهاء')) { await endGame(); } }, 'bad block')));
+        !s.plan_minutes ? btn('↔ نقل', moveSession, 'sp') : null,
+        p4Btn('⏹ إنهاء اللعب وحساب الوقت', async () => { if (await p5Confirm('إنهاء جلسة اللعب الآن وحساب وقتها؟', 'إنهاء')) { await endGame(); } }, 'bad block')) : null));
   }
   async function endGame() {
     const r = await POST(`/api/sessions/${tb.session.id}/stop`, {});
@@ -595,7 +595,6 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
   async function playDialog(g) {
     const s = tb && tb.session;            // read the live state: the session may have started after this grid was drawn
     const d = tb.device, canPrice = can('pos', 'approve');
-    if (s && !can('sessions', 'edit')) return toast('ما عندك صلاحية تعدّل الجلسة', 'err');
     if (!s && !can('sessions', 'create')) return toast('ما عندك صلاحية تبدأ جلسة', 'err');
     if (s && !s.plan_minutes) {            // open time is billed by the clock: only the game can change
       if (!g) return;
