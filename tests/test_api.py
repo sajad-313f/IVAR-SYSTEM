@@ -704,7 +704,8 @@ def test_tenant_isolation_idor(env):
             'X-IVAR-Device-Timestamp': timestamp,
             'X-IVAR-Device-Nonce': nonce,
         }
-        assert o2.get('/api/reports/summary', headers=headers).status_code == 200
+        signed_response = o2.get('/api/reports/summary', headers=headers)
+        assert signed_response.status_code == 200, signed_response.get_data(as_text=True)
         assert o2.get('/api/reports/summary', headers=headers).status_code == 403  # replay rejected
         other_key = Ed25519PrivateKey.generate()
         other_public = other_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
