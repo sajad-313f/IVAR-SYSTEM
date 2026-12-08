@@ -38,9 +38,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r device-helper/requirements.txt pyinstaller
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            python -m pip install secretstorage jeepney
+          fi
+        shell: bash
       - name: Package standalone helper
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --name IVARDeviceHelper --copy-metadata keyring --collect-submodules keyring.backends --collect-all keyring --collect-all cryptography device-helper/ivar_device_helper.py
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            python -m PyInstaller --noconfirm --clean --onefile --name IVARDeviceHelper --copy-metadata keyring --collect-submodules keyring.backends --collect-all keyring --collect-all cryptography --collect-all secretstorage --collect-all jeepney device-helper/ivar_device_helper.py
+          else
+            python -m PyInstaller --noconfirm --clean --onefile --name IVARDeviceHelper --copy-metadata keyring --collect-submodules keyring.backends --collect-all keyring --collect-all cryptography device-helper/ivar_device_helper.py
+          fi
+        shell: bash
       - name: Upload helper artifact
         uses: actions/upload-artifact@v4
         with:
