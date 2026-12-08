@@ -271,6 +271,11 @@ def platform_only(f):
     return w
 
 
+def _protect_operator_tenant(tid):
+    if g.user.get('tenant_id') == tid:
+        raise ApiError('لا يمكن تعديل أو إيقاف نسختك الشخصية من لوحة الزبائن', 403)
+
+
 # Device limits per plan (0 = unlimited). The owner of a lounge cannot raise their own limit: only the platform admin can.
 PLANS = {'trial': 20, 'mini': 10, 'start': 20, 'business': 35, 'pro': 60, 'custom': 0}
 
@@ -302,6 +307,7 @@ def tenants_list():
 @bp.patch('/platform/tenants/<int:tid>')
 @platform_only
 def tenants_update(tid):
+    _protect_operator_tenant(tid)
     t = qone('SELECT * FROM tenants WHERE id=?', (tid,))
     if not t:
         raise ApiError('غير موجود', 404)
@@ -346,6 +352,7 @@ def tenants_create():
 @bp.put('/platform/tenants/<int:tid>/features')
 @platform_only
 def tenants_features_update(tid):
+    _protect_operator_tenant(tid)
     if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
         raise ApiError('غير موجود', 404)
     d = body()
@@ -366,6 +373,7 @@ def tenants_features_update(tid):
 @bp.post('/platform/tenants/<int:tid>/<action>')
 @platform_only
 def tenants_action(tid, action):
+    _protect_operator_tenant(tid)
     if action not in ('suspend', 'activate'):
         raise ApiError('إجراء غير معروف', 404)
     if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
