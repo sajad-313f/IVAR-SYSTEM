@@ -955,3 +955,19 @@ html,body{min-width:0}
 @media(prefers-reduced-motion:reduce){
   .auth.login-water-stage .auth-hero>.brand b.brand-marquee{animation:none;transform:none}
 }
+
+
+/* Match the homepage Arabic lounge label to the login-screen typography. */
+.home-gaming-hero:not(.login-home-hero) .laptop-screen-tag{
+  font-family:var(--font);
+  font-size:14px;
+  font-weight:800;
+  letter-spacing:0;
+  color:#8deaff;
+  margin-bottom:5px;
+  text-shadow:0 0 12px rgba(34,211,238,.35);
+  line-height:1.5;
+}
+@media(max-width:620px){
+  .home-gaming-hero:not(.login-home-hero) .laptop-screen-tag{font-size:14px}
+}
