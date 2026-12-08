@@ -595,11 +595,6 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
   async function playDialog(g) {
     const s = tb && tb.session;            // read the live state: the session may have started after this grid was drawn
     const d = tb.device, canPrice = can('pos', 'approve');
-    if (s && !can('sessions', 'edit')) {
-      if (!g) return toast('تعديل الجلسة متاح للكاشير فقط', 'err');
-      await PATCH('/api/sessions/' + s.id, {game_id: g.id});
-      toast('اللعبة: ' + g.name, 'ok'); gameSig = ''; return load();
-    }
     if (!s && !can('sessions', 'create')) return toast('ما عندك صلاحية تبدأ جلسة', 'err');
     if (s && !s.plan_minutes) {            // open time is billed by the clock: only the game can change
       if (!g) return;
