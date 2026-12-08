@@ -28,6 +28,13 @@ def test_setup_requires_token_and_creates_owner_and_developer(env):
     S['dev_token'] = j['developer_link'].rsplit('/', 1)[1]
     assert c.post('/api/setup', {**data, 'setup_token': SETUP_TOKEN}).status_code == 403  # one-time only
     assert ok(c.get('/api/status'))['needs_setup'] is False
+    # Fresh setup registers exactly the first owner as the platform operator.
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    owner_id = conn.execute("SELECT id FROM users WHERE email='owner@example.com'").fetchone()[0]
+    assert conn.execute("SELECT 1 FROM platform_operators WHERE user_id=?", (owner_id,)).fetchone()
+    developer_id = conn.execute("SELECT id FROM users WHERE email='dev@example.com'").fetchone()[0]
+    assert conn.execute("SELECT 1 FROM platform_operators WHERE user_id=?", (developer_id,)).fetchone() is None
+    conn.close()
 
 
 def test_developer_sets_own_password_and_has_full_access(env):
@@ -507,7 +514,13 @@ def test_tenant_isolation_idor(env):
     o2 = Client(env)
     ok(o2.post('/api/password/reset', {'token': t['setup_link'].rsplit('/', 1)[1], 'new_password': 'Second-Pass-123'}))
     ok(o2.login('o2@example.com', 'Second-Pass-123'))
-    assert o2.get('/api/products').get_json()['products'] == []
+    from ivar.core import MODULES
+    assert pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': {'products': False}}).status_code == 400
+    feature_profile = {key: True for key in MODULES}
+    feature_profile['products'] = False
+    ok(pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': feature_profile}))
+    assert o2.get('/api/products').status_code == 403
+    assert o2.get('/api/public/menu?lounge=second').status_code == 403
     assert o2.get(f'/api/orders/{S["paid_order"]}').status_code == 404
     assert o2.get(f'/api/customers/{S["cust"]}').status_code == 404
     assert o2.post(f'/api/orders/{S["paid_order"]}/items', {'product_id': S['mojito']}).status_code == 404
@@ -517,7 +530,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get(f'/api/employees/{S["eid"]}').status_code == 404
     assert o2.get('/api/users').get_json()['users'][0]['email'] == 'o2@example.com' and len(o2.get('/api/users').get_json()['users']) == 1
     assert o2.get('/api/reports/summary').get_json()['gross_sales'] == 0
-    assert o2.get('/api/public/menu?lounge=second').get_json()['products'] == []
+    assert o2.get('/api/public/menu?lounge=second').status_code == 403
     # suspension locks the tenant out immediately
     tid = [x for x in ok(pa.get('/api/platform/tenants'))['tenants'] if x['slug'] == 'second'][0]['id']
     ok(pa.post(f'/api/platform/tenants/{tid}/suspend'))
