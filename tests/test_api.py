@@ -694,6 +694,14 @@ def test_tenant_isolation_idor(env):
     activated = ok(o2.post('/api/license/customer/activate', {
         'challenge_id': challenge['challenge_id'], 'signature': signature, 'device_label': 'Test desktop'}))
     assert activated['status'] == 'active'
+    # Activation challenges are single-use and raw activation codes are never persisted.
+    assert o2.post('/api/license/customer/activate', {
+        'challenge_id': challenge['challenge_id'], 'signature': signature}).status_code == 409
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    stored_code = conn.execute('SELECT code_hash FROM tenant_license_codes WHERE tenant_id=? AND generation=2',
+                               (tid,)).fetchone()[0]
+    assert stored_code == hashlib.sha256(replacement['activation_code'].encode()).hexdigest()
+    conn.close()
     assert o2.get('/api/license/customer/status').get_json()['active'] is True
     # Bootstrap can report license state; business data requires device proof.
     env.config['TESTING'] = False
