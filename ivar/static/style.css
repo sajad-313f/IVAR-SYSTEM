@@ -401,3 +401,8 @@ a.btn{text-decoration:none;color:var(--text)}
 .tp-products .prod.on,.pl-chip.on,.pick.on,.seg.on,.dchip.on{
   box-shadow:0 0 0 1px rgba(34,211,238,.24),0 12px 26px -14px rgba(139,92,246,.55);
 }
+
+/* Keep the destructive table-selection state visually distinct from availability colors. */
+.tb.sel{
+  background:linear-gradient(160deg,rgba(251,113,133,.2),rgba(255,255,255,.03));
+}
