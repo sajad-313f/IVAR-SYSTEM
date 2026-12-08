@@ -349,10 +349,13 @@ def tenants_features_update(tid):
     if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
         raise ApiError('غير موجود', 404)
     d = body()
-    allowed = set(MODULES) | {'performance', 'license'}
+    allowed = set(MODULES)
     features = d.get('features')
-    if not isinstance(features, dict) or any(k not in allowed or not isinstance(v, bool) for k, v in features.items()):
-        raise ApiError('قائمة المميزات غير صالحة')
+    # Save one complete feature profile per customer. Partial updates could leave omitted
+    # features enabled from an older profile and contradict the administrator's selection.
+    if (not isinstance(features, dict) or set(features) != allowed
+            or any(not isinstance(v, bool) for v in features.values())):
+        raise ApiError('يجب إرسال قائمة كاملة وصحيحة بجميع مميزات النسخة')
     for key, enabled in features.items():
         run('INSERT INTO tenant_features(tenant_id,feature_key,enabled,updated_at) VALUES(?,?,?,?) '
             'ON CONFLICT(tenant_id,feature_key) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at',
