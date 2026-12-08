@@ -429,3 +429,40 @@ a.btn{text-decoration:none;color:var(--text)}
 .tb.sel{
   background:linear-gradient(160deg,rgba(251,113,133,.2),rgba(255,255,255,.03));
 }
+
+
+/* v7: order categories use a warm jewel palette, deliberately distinct from the cool item tiles. */
+.cat-chips .cat-chip{
+  border-color:rgba(245,190,112,.28);
+  background:linear-gradient(145deg,rgba(180,112,48,.23),rgba(105,65,43,.18) 62%,rgba(255,255,255,.035));
+  box-shadow:0 9px 22px -16px rgba(230,155,75,.45),inset 0 1px 0 rgba(255,255,255,.07);
+}
+.cat-chips .cat-chip::before{
+  background:rgba(245,190,112,.13);
+  color:#f2bd78;
+}
+.cat-chips .cat-chip:nth-child(4n+2){
+  background:linear-gradient(145deg,rgba(27,130,105,.25),rgba(25,83,78,.19) 62%,rgba(255,255,255,.035));
+  border-color:rgba(93,205,167,.28);
+}
+.cat-chips .cat-chip:nth-child(4n+2)::before{background:rgba(93,205,167,.14);color:#70d5ad}
+.cat-chips .cat-chip:nth-child(4n+3){
+  background:linear-gradient(145deg,rgba(178,83,64,.24),rgba(105,49,53,.19) 62%,rgba(255,255,255,.035));
+  border-color:rgba(238,139,112,.28);
+}
+.cat-chips .cat-chip:nth-child(4n+3)::before{background:rgba(238,139,112,.14);color:#f19a7c}
+.cat-chips .cat-chip:nth-child(4n){
+  background:linear-gradient(145deg,rgba(160,126,52,.25),rgba(91,77,40,.19) 62%,rgba(255,255,255,.035));
+  border-color:rgba(225,190,105,.28);
+}
+.cat-chips .cat-chip:nth-child(4n)::before{background:rgba(225,190,105,.14);color:#e6c36e}
+.cat-chips .cat-chip.on{
+  border-color:rgba(246,190,112,.75);
+  background:linear-gradient(135deg,rgba(190,119,48,.46),rgba(111,70,43,.38) 65%,rgba(255,255,255,.06));
+  color:#fff8ec;
+  box-shadow:0 0 0 2px rgba(246,190,112,.13),0 12px 26px -15px rgba(224,151,73,.55),inset 0 1px 0 rgba(255,255,255,.12);
+}
+.cat-chips .cat-chip.on::before{background:rgba(246,190,112,.24);color:#fff4df}
+@media(hover:hover){
+  .cat-chips .cat-chip:hover{border-color:rgba(246,190,112,.62);box-shadow:0 13px 26px -16px rgba(224,151,73,.38),0 10px 24px -17px rgba(0,0,0,.5)}
+}
