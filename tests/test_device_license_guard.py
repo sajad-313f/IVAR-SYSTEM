@@ -102,3 +102,19 @@ def test_active_tenant_accepts_secure_enclave_es256_proof(env, monkeypatch):
     with env.test_request_context('/api/products', method='GET', headers=headers):
         g.user = {'id': 78, 'tenant_id': 88772}
         core._tenant_license_request_guard()
+
+
+def test_unissued_tenant_is_not_locked_out_by_license_schema(env, monkeypatch):
+    """Existing customers keep working until the platform operator explicitly issues a code."""
+    def fake_qone(sql, args=()):
+        if 'platform_operators' in sql:
+            return None
+        if 'tenant_licenses' in sql:
+            return {'status': 'unissued'}
+        raise AssertionError('Unexpected query: ' + sql)
+
+    monkeypatch.setattr(core, 'qone', fake_qone)
+    monkeypatch.setitem(env.config, 'TESTING', False)
+    with env.test_request_context('/api/products', method='GET'):
+        g.user = {'id': 79, 'tenant_id': 88773}
+        assert core._tenant_license_request_guard() is None
