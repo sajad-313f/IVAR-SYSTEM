@@ -544,6 +544,7 @@ def test_tenant_isolation_idor(env):
     assert preview_me['tenant_id'] == t['id'] and 'products' not in preview_me['perms']
     assert len(ok(pa.get('/api/devices', headers=preview_headers))['devices']) == 1
     assert pa.get('/api/platform/tenants', headers=preview_headers).status_code == 403
+    assert o2.get('/api/me', headers=preview_headers).status_code == 403
     assert pa.get('/api/account/sessions', headers=preview_headers).status_code == 403
     assert pa.post('/api/products', {'name': 'Preview Write Attempt'}, headers=preview_headers).status_code == 403
     assert o2.get(f'/api/devices/{dev_id}/table').status_code == 403
@@ -581,6 +582,7 @@ def test_tenant_isolation_idor(env):
     owner_me = ok(S['owner'].get('/api/me'))['user']
     assert owner_me['is_platform_operator'] is True
     owner_tid = owner_me['tenant_id']
+    assert S['owner'].post(f'/api/platform/tenants/{owner_tid}/preview').status_code == 403
     assert S['owner'].patch(f'/api/platform/tenants/{owner_tid}', {'plan': 'pro'}).status_code == 403
     assert S['owner'].put(f'/api/platform/tenants/{owner_tid}/features', {'features': feature_profile}).status_code == 403
     assert S['owner'].post(f'/api/platform/tenants/{owner_tid}/suspend').status_code == 403
