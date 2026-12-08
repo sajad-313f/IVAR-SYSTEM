@@ -272,7 +272,6 @@ def perms_of(user):
         # Platform administrators manage customer tenants, not a customer's business data.
         return {}
     else:
-    else:
         base = EMPLOYEE_DEFAULTS if user['role'] == 'employee' else ROLE_DEFAULTS
         p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in base.items()}
         if user.get('perm_mode') != 'custom' and user['role'] == 'employee' and user.get('job') == 'cashier':
