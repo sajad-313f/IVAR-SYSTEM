@@ -69,7 +69,15 @@ async function route() {
   const pageAllowed = id === 'table' ? allowed('lounge') : (NUMARG[id] ? can(...NUMARG[id]) : allowed(id));
   if (!def || !pageAllowed) {
     const first = ORDER.find(allowed); if (first && first !== id) { location.hash = '#/' + first; return; }
-    return clear(root).append(authShell('لا تملك صلاحية لأي صفحة', btn('تسجيل الخروج', async () => { await POST('/api/logout'); state.user = null; location.hash = '#/login'; route(); }, 'block')));
+    const exit = state.user.is_preview
+      ? h('button', {class: 'btn pri block', type: 'button', onclick: async () => {
+          sessionStorage.removeItem('ivar_preview_token');
+          const me = await GET('/api/me');
+          state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main';
+          location.hash = '#/platform'; route();
+        }}, 'إنهاء المعاينة')
+      : btn('تسجيل الخروج', async () => { await POST('/api/logout'); state.user = null; location.hash = '#/login'; route(); }, 'block');
+    return clear(root).append(authShell('لا تملك صلاحية لأي صفحة', exit));
   }
   const main = drawShell();
   $('#ttl').textContent = def.title;
