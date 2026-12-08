@@ -155,14 +155,27 @@ page('maintenance', {title: 'صيانة النظام', icon: '🧰', perm: ['mai
 
 /* ---------------- platform (SaaS) ---------------- */
 const PLAN_L = {trial: 'تجريبية', mini: 'Mini (10)', start: 'Start (20)', business: 'Business (35)', pro: 'Pro (60)', custom: 'مخصصة'};
+const CUSTOMER_FEATURES = {
+  dashboard: 'الرئيسية ولوحة التحكم', sessions: 'الطاولات وجلسات اللعب', devices: 'الأجهزة',
+  pos: 'الكاشير والطلبات', checkout: 'قبض المبالغ والمحاسبة', kitchen: 'المطبخ والبار',
+  bookings: 'الحجوزات', tournaments: 'البطولات', customers: 'الزبائن والعملاء',
+  marketing: 'التسويق', products: 'المنتجات والألعاب', inventory: 'المخزون',
+  purchasing: 'المشتريات', suppliers: 'الموردون', employees: 'الموظفون',
+  attendance: 'الحضور والانصراف', shifts: 'الدوام ومشتريات الدخل', payroll: 'الرواتب',
+  performance: 'أداء الموظفين', expenses: 'المصاريف', cashboxes: 'الخزائن النقدية',
+  assets: 'الأصول والصيانة', reports: 'التقارير', imports: 'استيراد البيانات',
+  offers: 'العروض', printers: 'الطابعات', assistant: 'المساعد الذكي',
+  users: 'المستخدمون والصلاحيات', audit: 'سجل التدقيق', settings: 'الإعدادات',
+  branches: 'الفروع', license: 'الترخيص', maintenance: 'صيانة النظام'
+};
 page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: true, async render(root) {
-  const t = (await GET('/api/platform/tenants')).tenants;
+  const t = (await GET('/api/platform/tenants')).tenants.filter(x => x.id !== state.user.tenant_id);
   clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الزبائن'), btn('+ صالة', () => openForm('صالة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'slug', label: 'الرمز (لاتيني)', required: true}, {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك', type: 'email', required: true}, sel('plan', 'الباقة', Object.entries(PLAN_L)), {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة فقط، 0 = بلا حد)', type: 'number'}],
     async v => { const r = await POST('/api/platform/tenants', v); if (r.setup_link) modal('رابط تفعيل المالك', h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link)); PAGES.platform.render(root); }), 'sm pri')),
     h('div', {class: 'note small'}, 'هذا القسم خاص بحساب مطوّر النظام. كل زبون يحصل على صالة وحساب وبيانات مستقلة، وتُحدد مميزات نسخته من هنا.'),
     h('div', {class: 'card'}, table([{t: 'الصالة', k: 'name'}, {t: 'الرمز', k: 'slug'}, {t: 'الباقة', f: r => `${PLAN_L[r.plan] || r.plan} • ${r.max_devices ? r.max_devices + ' جهاز' : 'بلا حد'}`}, {t: 'الأجهزة', f: r => `${r.devices}${r.max_devices ? ' / ' + r.max_devices : ''}`}, {t: 'مستخدمون', k: 'users'}, {t: 'الحالة', f: r => badge(r.status === 'active' ? 'فعّالة' : 'موقوفة', r.status === 'active' ? 'ok' : 'bad')},
       {t: '', f: r => h('div', {class: 'row'}, btn('الباقة', () => openForm('باقة ' + r.name, [{name: 'plan', label: 'الباقة', type: 'select', options: Object.entries(PLAN_L), value: r.plan}, {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة، 0 = بلا حد)', type: 'number', value: r.max_devices}],
-        async v => { const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0; await PATCH('/api/platform/tenants/' + r.id, o); toast('تم تحديث الباقة', 'ok'); PAGES.platform.render(root); }), 'sm'), btn('المميزات', () => openForm('مميزات نسخة ' + r.name, Object.entries({assistant:'المساعد الذكي',maintenance:'الصيانة والنسخ الاحتياطي',audit:'سجل التدقيق',branches:'الفروع',tournaments:'البطولات',marketing:'التسويق',inventory:'المخزون',payroll:'الرواتب'}).map(([k,label]) => ({name:k,label,type:'checkbox',value:!!(r.features && r.features[k])})), async v => { await PUT('/api/platform/tenants/' + r.id + '/features', {features:v}); toast('تم تحديث مميزات نسخة الزبون','ok'); PAGES.platform.render(root); }), 'sm'), btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm'))}], t)));
+        async v => { const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0; await PATCH('/api/platform/tenants/' + r.id, o); toast('تم تحديث الباقة', 'ok'); PAGES.platform.render(root); }), 'sm'), btn('المميزات', () => openForm('مميزات نسخة ' + r.name, Object.entries(CUSTOMER_FEATURES).map(([k,label]) => ({name:k,label,type:'checkbox',value:!(r.features && r.features[k] === false)})), async v => { await PUT('/api/platform/tenants/' + r.id + '/features', {features:v}); toast('تم تحديث مميزات نسخة الزبون','ok'); PAGES.platform.render(root); }), 'sm'), btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm'))}], t)));
 }});
 
 /* ---------------- public QR menu (no login) ---------------- */
