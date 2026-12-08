@@ -191,9 +191,27 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '29';   // bump with sw.js VER when the interface changes
+const UI_VER = '30';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
-const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
+const brandEl = name => {
+  const dateTime = h('span', {class: 'brand-date-time', dir: 'rtl'});
+  const marquee = h('b', {class: 'brand-marquee'},
+    h('span', {class: 'brand-marquee-name'}, name || 'IVAR GAMING'),
+    h('span', {class: 'brand-marquee-separator', 'aria-hidden': 'true'}, ' ✦ '),
+    dateTime);
+  const updateDateTime = () => {
+    const now = new Date();
+    const date = new Intl.DateTimeFormat('ar-IQ', {timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}).format(now);
+    const time = new Intl.DateTimeFormat('ar-IQ-u-nu-latn', {timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true}).format(now);
+    dateTime.textContent = date + ' • ' + time;
+  };
+  updateDateTime();
+  const clock = setInterval(() => {
+    if (!dateTime.isConnected) { clearInterval(clock); return; }
+    updateDateTime();
+  }, 1000);
+  return h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), marquee);
+};
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
 function authShell(title, ...body) {
   const loginArtwork = h('section', {class: 'home-gaming-hero login-home-hero'},
