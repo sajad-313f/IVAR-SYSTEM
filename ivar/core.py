@@ -291,14 +291,19 @@ def perms_of(user):
 def has(module, action='view'):
     return action in g.get('perms', {}).get(module, ())
 
+def require_tenant_feature(tenant_id, feature):
+    """Enforce a customer feature for both authenticated and public tenant endpoints."""
+    row = qone('SELECT enabled FROM tenant_features WHERE tenant_id=? AND feature_key=?',
+               (tenant_id, feature))
+    if row and not row['enabled']:
+        raise ApiError('هذه الميزة غير متاحة في نسخة الصالة', 403)
+
+
 def require_feature(feature):
     """Reject direct API access when a tenant feature is hidden; operator account is exempt."""
     if not g.get('user') or qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
         return
-    row = qone('SELECT enabled FROM tenant_features WHERE tenant_id=? AND feature_key=?',
-               (g.user['tenant_id'], feature))
-    if row and not row['enabled']:
-        raise ApiError('هذه الميزة غير متاحة في نسخة الصالة', 403)
+    require_tenant_feature(g.user['tenant_id'], feature)
 
 
 def _require_route_feature():
