@@ -134,7 +134,7 @@ def test_device_kinds_and_plan_device_limit(env):
 # ---------------------------------------------------------------- bookings
 def test_staff_bookings_conflicts_and_lifecycle(env):
     e, o = V['e'], V['o']
-    assert o.post('/api/bookings', {'device_id': V['pc']}).status_code == 403
+    assert e.post('/api/bookings', {'device_id': V['pc']}).status_code == 403
     date, tm = tomorrow('18:00')
     b1 = ok(o.post('/api/bookings', {'device_id': V['pc'], 'date': date, 'time': tm, 'minutes': 60, 'guest_name': 'محمد', 'guest_phone': '07701234567'}))['id']
     # overlapping slot on the same device is refused, other device is fine, adjacent slot is fine
@@ -198,7 +198,7 @@ def test_public_booking_is_pending_validated_and_rate_limited(env):
 # ---------------------------------------------------------------- kitchen
 def test_kitchen_queue_and_prep_status(env):
     e, o = V['e'], V['o']
-    assert o.get('/api/kitchen').status_code == 403
+    assert e.get('/api/kitchen').status_code == 403
     oid = ok(o.post('/api/orders', {}))['id']
     ok(o.post(f'/api/orders/{oid}/items', {'product_id': V['shake'], 'qty': 2, 'note': 'بدون سكر'}))
     assert not [o for o in ok(o.get('/api/kitchen'))['orders'] if o['order_id'] == oid]            # not sent yet -> not on the screen
@@ -835,7 +835,7 @@ def test_till_purchases_lower_the_expected_cash_and_late_entries_fix_a_closed_sh
     V['hk'] = ok(o.post('/api/products', {'name': 'أركيلة اختبار', 'price': 5000, 'cost': 1500, 'category_id': cats['الأراكيل']}))['id']
     V['cake'] = ok(o.post('/api/products', {'name': 'كيك اختبار', 'price': 3000, 'cost': 1000, 'category_id': cats['التحلاية']}))['id']
     cashier_id, c = staff(env, 'Till Cashier One')
-    mgr_id, m = staff(env, 'Till Manager One', {'shifts': ['view', 'create', 'delete']})
+    mgr_id, m = staff(env, 'Till Manager One', {'shifts': ['view', 'create', 'delete']}, role='manager')
     V.update(cashier=c, mgr=m, cashier_id=cashier_id)
     assert c.get('/api/shifts').status_code == 403 and c.post('/api/till/purchases', {}).status_code == 403     # a cashier cannot record or see this
     ok(c.post('/api/register/open', {'opening_amount': 50000}))
