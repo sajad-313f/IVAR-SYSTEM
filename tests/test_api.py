@@ -71,6 +71,17 @@ def test_owner_login_csrf_and_lockout(env):
     conn.close()
 
 
+def test_login_screen_uses_saved_business_name(env):
+    owner = Client(env)
+    ok(owner.login('owner@example.com', OWNER_PW))
+    current = ok(owner.get('/api/settings'))['settings']['business_name']
+    renamed = 'IVAR GAMING TEST HALL'
+    ok(owner.put('/api/settings', {'business_name': renamed}))
+    public = ok(Client(env).get('/api/login/staff'))
+    assert public['business_name'] == renamed
+    ok(owner.put('/api/settings', {'business_name': current}))
+
+
 def test_email_change_needs_real_verification(env, smtp, monkeypatch):
     c = S['owner']
     monkeypatch.delenv('SMTP_HOST')
