@@ -191,7 +191,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '32';   // bump with sw.js VER when the interface changes
+const UI_VER = '33';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => {
   const dateTime = h('span', {class: 'brand-date-time', dir: 'rtl'});
@@ -210,7 +210,7 @@ const brandEl = name => {
     if (!dateTime.isConnected) { clearInterval(clock); return; }
     updateDateTime();
   }, 1000);
-  return h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), marquee);
+  return h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('div', {class: 'brand-marquee-viewport'}, marquee));
 };
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
 function authShell(title, ...body) {

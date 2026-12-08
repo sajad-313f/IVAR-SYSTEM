@@ -923,6 +923,41 @@ html,body{min-width:0}
 }
 
 
+/* Fixed viewport ticker: enter from the right edge and fully leave the left edge. */
+.auth.login-water-stage .brand-marquee-viewport{
+  position:relative;
+  display:block;
+  flex:1 1 auto;
+  min-width:0;
+  height:30px;
+  overflow:hidden;
+  direction:ltr;
+}
+.auth.login-water-stage .brand-marquee-viewport>.brand-marquee{
+  position:absolute;
+  top:50%;
+  left:100%;
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:9px;
+  width:max-content;
+  min-width:max-content;
+  flex:0 0 auto;
+  white-space:nowrap;
+  direction:ltr;
+  overflow:visible;
+  will-change:left,transform;
+  animation:loginBrandMarquee 15s linear infinite;
+}
+@keyframes loginBrandMarquee{
+  from{left:100%;transform:translate(0,-50%)}
+  to{left:0;transform:translate(-100%,-50%)}
+}
+@media(prefers-reduced-motion:reduce){
+  .auth.login-water-stage .brand-marquee-viewport>.brand-marquee{animation:none;left:0;transform:none;position:relative}
+}
+
 /* Keep the complete business name, full Baghdad date and live clock in one marquee. */
 .auth.login-water-stage .auth-hero>.brand b.brand-marquee{
   display:flex;
