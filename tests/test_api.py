@@ -547,6 +547,8 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/me', headers=preview_headers).status_code == 403
     assert pa.get('/api/account/sessions', headers=preview_headers).status_code == 403
     assert pa.post('/api/products', {'name': 'Preview Write Attempt'}, headers=preview_headers).status_code == 403
+    assert pa.post('/api/platform/preview/exit', headers=preview_headers).status_code == 200
+    assert pa.get('/api/me', headers=preview_headers).status_code == 403
     assert o2.get(f'/api/devices/{dev_id}/table').status_code == 403
     dashboard = ok(o2.get('/api/dashboard'))
     assert 'active_sessions' not in dashboard
