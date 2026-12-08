@@ -630,11 +630,11 @@ a.btn{text-decoration:none;color:var(--text)}
 /* Responsive stability and low-cost rendering on narrow/zoomed viewports. */
 html,body{min-width:320px;max-width:100%;overflow-x:hidden}
 #app,.shell,.shell>div,main{min-width:0;max-width:100%}
-.shell{min-height:100vh;min-height:100dvh}
+.shell{min-height:100vh;min-height:100svh}
 main{overflow-wrap:anywhere}
 img,svg,video,canvas{max-width:100%}
-.auth{min-height:100vh;min-height:100dvh}
-.modal>div{max-height:92vh;max-height:calc(100dvh - 16px - env(safe-area-inset-top))}
+.auth{min-height:100vh;min-height:100svh}
+.modal>div{max-height:92vh;max-height:calc(100svh - 16px - env(safe-area-inset-top))}
 @media(max-width:1023px){
   .topbar,.bottom,.side,.modal,.modal>div,.toast,.auth-card{
     -webkit-backdrop-filter:none!important;
