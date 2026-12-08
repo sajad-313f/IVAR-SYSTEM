@@ -2,7 +2,20 @@
 /* Router, application shell and boot */
 const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'license', 'maintenance', 'platform', 'account'];
 const PAGE_FEATURES = {lounge: ['sessions', 'devices'], attendance: ['attendance'], performance: ['performance'], license: ['license']};
-const allowed = id => { const p = PAGES[id]; if (!p || p.hidden || !state.user) return false; const plat = state.user.role === 'platform_super_admin'; if (p.platform) return state.user.is_platform_operator === true; if (plat) return id === 'account'; if (state.user.role === 'employee' && id === 'account') return false; if (PAGE_FEATURES[id] && !PAGE_FEATURES[id].every(k => can(k, 'view'))) return false; if (id === 'products' && !(can('products', 'edit') || can('products', 'create'))) return false; return !p.perm || can(p.perm[0], p.perm[1]); };
+const allowed = id => {
+  const p = PAGES[id];
+  if (!p || p.hidden || !state.user) return false;
+  const operator = state.user.is_platform_operator === true;
+  if (p.platform) return operator;
+  // The single registered operator keeps the complete original application even
+  // if the account's role label is changed to platform_super_admin.
+  if (operator) return true;
+  if (state.user.role === 'platform_super_admin') return id === 'account';
+  if (state.user.role === 'employee' && id === 'account') return false;
+  if (PAGE_FEATURES[id] && !PAGE_FEATURES[id].every(k => can(k, 'view'))) return false;
+  if (id === 'products' && !(can('products', 'edit') || can('products', 'create'))) return false;
+  return !p.perm || can(p.perm[0], p.perm[1]);
+};
 const BOTTOM = ['home', 'lounge', 'pos'];
 const NUMARG = {order: ['pos', 'view'], table: ['sessions', 'view']};     // hidden pages opened with a numeric id: #/order/12, #/table/5
 const NAVOF = {order: 'pos', table: 'lounge'};
