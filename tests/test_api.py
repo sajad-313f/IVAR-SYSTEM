@@ -932,16 +932,25 @@ def test_smtp_security_none_skips_starttls_for_a_local_relay(env, smtp, monkeypa
 def test_new_customer_tenant_requires_device_activation_before_business_use(env):
     """Newly sold tenants can sign in and reach activation, but business APIs stay locked until bound."""
     conn = sqlite3.connect(env.config['DB_PATH'])
-    from ivar.core import hash_pw, now
+    import secrets
+    from datetime import timedelta
+    from ivar.core import hash_pw, now, now_dt, iso
     conn.execute("INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,password_hash,created_at) "
                  "VALUES(NULL,'platform_super_admin','plat2@example.com',1,'Platform Admin Two','platform admin two',?,?)",
                  (hash_pw('Plat2-Pass-12345'), now()))
     conn.execute("INSERT INTO platform_operators(user_id,created_at) "
                  "SELECT id,? FROM users WHERE email='plat2@example.com'", (now(),))
+    operator_id = conn.execute("SELECT id FROM users WHERE email='plat2@example.com'").fetchone()[0]
+    session_token, csrf_token = secrets.token_urlsafe(32), secrets.token_urlsafe(16)
+    conn.execute('INSERT INTO sessions(token_hash,user_id,csrf,created_at,last_seen,expires_at,ip,user_agent) '
+                 'VALUES(?,?,?,?,?,?,?,?)',
+                 (hashlib.sha256(session_token.encode()).hexdigest(), operator_id, csrf_token,
+                  now(), now(), iso(now_dt() + timedelta(days=14)), '127.0.0.1', 'pytest'))
     conn.commit()
     conn.close()
     pa = Client(env)
-    ok(pa.login('plat2@example.com', 'Plat2-Pass-12345'))
+    pa.c.set_cookie('ivar_session', session_token)
+    pa.csrf = csrf_token
     tenant = ok(pa.post('/api/platform/tenants', {
         'name': 'صالة بانتظار الترخيص', 'slug': 'pending-license',
         'owner_email': 'pending-owner@example.com', 'owner_name': 'Pending Owner'}))
