@@ -70,7 +70,7 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
             (c.consumed_at ? 'مستخدم' : c.revoked_at ? 'ملغي' : 'بانتظار الاستخدام') +
             ' • آخر الرمز …' + c.code_hint)) : h('p', {class:'muted'}, 'لا توجد أكواد سابقة')));
       }, 'sm');
-      const suspend = status !== 'unissued' && status !== 'suspended'
+      const suspend = (status === 'active' || (status === 'pending' && r.generation > 0))
         ? btn('إيقاف الترخيص', async () => {
             if (!confirm('سيُمنع هذا الزبون من استخدام النظام حتى إعادة التفعيل. هل تريد الإيقاف؟')) return;
             if (await act(() => POST('/api/platform/tenants/' + r.id + '/license/suspend'), 'تم إيقاف الترخيص')) PAGES.license.render(root);
