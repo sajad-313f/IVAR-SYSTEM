@@ -7,10 +7,9 @@ const allowed = id => {
   if (!p || p.hidden || !state.user) return false;
   const operator = state.user.is_platform_operator === true;
   if (p.platform) return operator;
-  // The single registered operator keeps the complete original application even
-  // if the account's role label is changed to platform_super_admin.
-  if (operator) return true;
   if (state.user.role === 'platform_super_admin') return id === 'account';
+  // The personal owner/developer account keeps its full original application.
+  if (operator && ['owner', 'developer_super_admin'].includes(state.user.role)) return true;
   if (state.user.role === 'employee' && id === 'account') return false;
   if (PAGE_FEATURES[id] && !PAGE_FEATURES[id].every(k => can(k, 'view'))) return false;
   if (id === 'products' && !(can('products', 'edit') || can('products', 'create'))) return false;
