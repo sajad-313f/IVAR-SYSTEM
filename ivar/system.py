@@ -1,4 +1,5 @@
 """Business assistant (rule-based, reads real data), system maintenance/backups, platform (SaaS) admin."""
+import hashlib
 import os
 import re
 import secrets
@@ -347,6 +348,23 @@ def tenants_create():
                                  'تعيين كلمة المرور', 'reset', tok, 'الرابط صالح 72 ساعة ويعمل مرة واحدة.')
     audit('tenant_create', 'tenant', tid, new={'name': name, 'slug': slug}, tenant_id=None)
     return jsonify({'id': tid, 'setup_link': None if sent else link})
+
+
+@bp.post('/platform/tenants/<int:tid>/preview')
+@platform_only
+def tenant_preview_create(tid):
+    _protect_operator_tenant(tid)
+    tenant = qone('SELECT id FROM tenants WHERE id=?', (tid,))
+    if not tenant:
+        raise ApiError('الصالة غير موجودة', 404)
+    # The raw token is only returned once and is carried in the URL fragment,
+    # never sent in the URL path or server access logs.
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    run('DELETE FROM platform_preview_tokens WHERE operator_user_id=? AND expires_at<=?', (g.user['id'], now()))
+    run('INSERT INTO platform_preview_tokens(token_hash,operator_user_id,tenant_id,expires_at,created_at) VALUES(?,?,?,?,?)',
+        (digest, g.user['id'], tid, iso(now_dt() + timedelta(minutes=30)), now()))
+    return jsonify({'preview_url': '/#/preview/' + token, 'expires_in_minutes': 30})
 
 
 @bp.put('/platform/tenants/<int:tid>/features')
