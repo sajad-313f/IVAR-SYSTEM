@@ -91,7 +91,7 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
         h('div', {class:'row', style:'flex-wrap:wrap'}, issue, suspend, restore, history));
     });
     clear(root).append(
-      h('div', {class:'row sb'}, h('h1', {}, 'تراخيص الزبائن'), badge('إدارة المنصة', 'info')),
+      h('div', {class:'row sb'}, h('h1', {}, 'تراخيص الزبائن'), badge('إدارة المنصة', 'ok')),
       h('div', {class:'note'}, 'من هنا تصدر كوداً مستقلاً لكل زبون، وتستبدل الجهاز أو توقف الترخيص. كل زبون يعمل على جهاز فعلي واحد، وتبقى بياناته محفوظة عند النقل. نسختك الأساسية وصلاحياتك لا تحتاج ترخيصاً.'),
       cards.length ? cards : h('div', {class:'card muted'}, 'لا توجد نسخ زبائن بعد.'));
     return;
