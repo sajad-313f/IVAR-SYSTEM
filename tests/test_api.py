@@ -138,7 +138,7 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     session = ok(o.post('/api/sessions', {'device_id': staff_test_device}))
     test_game = ok(o.post('/api/games', {'name': 'Staff Permission Test Game', 'platform': 'pc'}))['id']
     assert staff.patch(f'/api/sessions/{session["id"]}', {'game_id': test_game}).status_code == 200
-    assert staff.patch(f'/api/sessions/{session["id"]}', {'game_id': test_game, 'add_minutes': 10}).status_code == 403
+    assert staff.patch(f'/api/sessions/{session["id"]}', {'game_id': test_game, 'add_minutes': 10, 'add_price': 1}).status_code == 403
     assert staff.post(f'/api/sessions/{session["id"]}/stop').status_code == 403
     ok(o.post(f'/api/sessions/{session["id"]}/stop'))
     ok(o.post(f'/api/orders/{table_order["id"]}/cancel', {'reason': 'test cleanup'}))
