@@ -1,7 +1,7 @@
 'use strict';
 /* v7 — activation (license) page for the owner. The activation screen itself (for a copy that is not activated yet) lives in ui.js. */
 
-page('license', {title: 'الترخيص', icon: '🔑', perm: ['settings', 'configure'], async render(root) {
+page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'], async render(root) {
   const s = await GET('/api/license/status');
   clear(root);
   if (state.user && !state.user.is_platform_operator && ['owner', 'developer_super_admin'].includes(state.user.role)) {
