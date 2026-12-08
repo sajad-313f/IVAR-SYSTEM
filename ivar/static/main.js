@@ -102,11 +102,7 @@ function screenDeviceProofRequired(root, error) {
     h('div', {class: 'note'}, instruction),
     h('p', {class: 'small muted'}, error && error.message ? error.message : ''),
     btn('إعادة المحاولة', () => boot(), 'pri block'),
-    btn('تسجيل الخروج', async () => {
-      state.deviceProofRequired = false;
-      try { await POST('/api/logout'); } catch (e) { /* local logout still proceeds */ }
-      state.user = null; state.csrf = null; location.hash = '#/login'; route();
-    }, 'block')));
+    h('p', {class: 'small muted'}, 'بعد تشغيل المساعد أو فتح التطبيق الصحيح، اضغط إعادة المحاولة.'));
 }
 
 async function boot() {
