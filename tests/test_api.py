@@ -666,6 +666,8 @@ def test_tenant_isolation_idor(env):
     # Per-customer licensing is isolated and only the platform operator can manage it.
     info = ok(pa.get(f'/api/platform/tenants/{tid}/license'))
     assert info['license']['status'] == 'unissued'
+    assert pa.post(f'/api/platform/tenants/{tid}/license/suspend').status_code == 409
+    assert pa.post(f'/api/platform/tenants/{tid}/license/restore').status_code == 409
     license_rows = ok(pa.get('/api/platform/licenses'))['licenses']
     assert any(row['id'] == tid and row['license_status'] == 'unissued' for row in license_rows)
     assert o2.get('/api/platform/licenses').status_code == 403
