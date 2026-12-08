@@ -711,3 +711,23 @@ html,body{min-width:0}
   font-size:14px;
   letter-spacing:2px;
 }
+
+
+/* Give the Arabic lounge title a clear, premium neon identity on the login screen. */
+.login-home-hero .laptop-hall-name{
+  display:block;
+  max-width:100%;
+  padding:5px 12px 8px;
+  font-family:var(--font);
+  font-size:clamp(25px,5.2vw,34px);
+  font-weight:900;
+  line-height:1.45;
+  letter-spacing:0;
+  color:#f8fbff;
+  background:linear-gradient(100deg,#f8fbff 8%,#8deaff 48%,#c4a6ff 92%);
+  -webkit-background-clip:text;
+  background-clip:text;
+  -webkit-text-fill-color:transparent;
+  text-shadow:0 0 22px rgba(34,211,238,.2);
+  filter:drop-shadow(0 0 10px rgba(34,211,238,.28)) drop-shadow(0 0 16px rgba(139,92,246,.24));
+}
