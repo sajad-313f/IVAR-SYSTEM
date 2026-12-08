@@ -522,6 +522,7 @@ def test_tenant_isolation_idor(env):
     feature_profile['bookings'] = False
     feature_profile['tournaments'] = False
     feature_profile['suppliers'] = False
+    feature_profile['employees'] = False
     feature_profile['imports'] = False
     feature_profile['settings'] = False
     ok(pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': feature_profile}))
@@ -534,6 +535,9 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/bookings').status_code == 403
     assert o2.get('/api/tournaments').status_code == 403
     assert o2.get('/api/suppliers').status_code == 403
+    assert o2.get('/api/reports/products').status_code == 403
+    assert o2.get('/api/reports/games').status_code == 403
+    assert o2.get('/api/reports/staff').status_code == 403
     assert o2.get('/api/settings').status_code == 403
     assert o2.post('/api/import/customers', {'csv': ''}).status_code == 403
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
