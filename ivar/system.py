@@ -364,7 +364,20 @@ def tenant_preview_create(tid):
     run('DELETE FROM platform_preview_tokens WHERE operator_user_id=? AND expires_at<=?', (g.user['id'], now()))
     run('INSERT INTO platform_preview_tokens(token_hash,operator_user_id,tenant_id,expires_at,created_at) VALUES(?,?,?,?,?)',
         (digest, g.user['id'], tid, iso(now_dt() + timedelta(minutes=30)), now()))
+    audit('tenant_preview', 'tenant', tid, new={'expires_minutes': 30}, tenant_id=None)
     return jsonify({'preview_url': '/#/preview/' + token, 'expires_in_minutes': 30})
+
+
+@bp.post('/platform/preview/exit')
+@platform_only
+def tenant_preview_exit():
+    token = request.headers.get('X-IVAR-Preview', '').strip()
+    if not token:
+        raise ApiError('رمز المعاينة غير موجود', 400)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    run('DELETE FROM platform_preview_tokens WHERE token_hash=? AND operator_user_id=?',
+        (digest, g.user['id']))
+    return jsonify({'ok': True})
 
 
 @bp.put('/platform/tenants/<int:tid>/features')
