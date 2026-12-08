@@ -150,7 +150,7 @@ struct SecureSystemWebView: UIViewRepresentable {
                 reply(to: webView, requestID: requestID, result: result)
             } catch {
                 reply(to: webView, requestID: requestID,
-                      result: ["ok": false, "error": "تعذر استخدام المفتاح الآمن لهذا الجهاز: \\(error.localizedDescription)"])
+                      result: ["ok": false, "error": "تعذر استخدام المفتاح الآمن لهذا الجهاز: \(error.localizedDescription)"])
             }
         }
 
@@ -192,7 +192,7 @@ struct SecureSystemWebView: UIViewRepresentable {
                   let id = String(data: idData, encoding: .utf8),
                   let resultData = try? JSONSerialization.data(withJSONObject: result, options: [.fragmentsAllowed]),
                   let json = String(data: resultData, encoding: .utf8) else { return }
-            webView.evaluateJavaScript("window.__ivarDeviceResolve && window.__ivarDeviceResolve(\\(id), \\(json));")
+            webView.evaluateJavaScript("window.__ivarDeviceResolve && window.__ivarDeviceResolve(\(id), \(json));")
         }
 
         static func base64URL(_ data: Data) -> String {
@@ -213,7 +213,7 @@ private enum DeviceError: LocalizedError {
         switch self {
         case .invalidMessage: return "بيانات التوقيع غير صالحة"
         case .unsupportedAction: return "طلب غير مدعوم"
-        case .keychain(let status): return "تعذّر الوصول إلى مفتاح الجهاز الآمن (\\(status))"
+        case .keychain(let status): return "تعذّر الوصول إلى مفتاح الجهاز الآمن (\(status))"
         }
     }
 }
