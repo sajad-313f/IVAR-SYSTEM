@@ -75,7 +75,7 @@ async function signWithDevice(message) {
     return signed.signature;
   } finally { clearTimeout(timer); }
 }
-async function deviceProofHeaders(method, url) {
+async function deviceProofHeaders(method, url, bodyHash) {
   try {
     const now = Date.now();
     if (!localDeviceIdentity || now - localDeviceIdentityAt > 30000) {
@@ -86,7 +86,7 @@ async function deviceProofHeaders(method, url) {
     const timestamp = String(Date.now());
     const nonce = (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join(''));
     const message = 'IVAR-API-REQUEST-v1\\n' + method.toUpperCase() + '\\n' + target.pathname + '\\n' +
-      target.search.replace(/^\?/, '') + '\\n' + timestamp + '\\n' + nonce;
+      target.search.replace(/^\\?/, '') + '\\n' + timestamp + '\\n' + nonce + '\\n' + bodyHash;
     const signature = await signWithDevice(b64url(new TextEncoder().encode(message)));
     return {'X-IVAR-Device-Algorithm':localDeviceIdentity.algorithm || 'Ed25519',
       'X-IVAR-Device-Public-Key':localDeviceIdentity.public_key, 'X-IVAR-Device-Signature':signature,
@@ -101,8 +101,18 @@ async function api(method, url, data) {
   if (previewToken) o.headers['X-IVAR-Preview'] = previewToken;
   if (data instanceof FormData) o.body = data;
   else if (data !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(data); }
+  const req = new Request(url, o);
+  if (state.deviceProofRequired) {
+    try {
+      const rawBody = await req.clone().arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', rawBody);
+      const bodyHash = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
+      const proof = await deviceProofHeaders(method, url, bodyHash);
+      for (const [name, value] of Object.entries(proof)) req.headers.set(name, value);
+    } catch (e) { throw new Error('تعذّر تجهيز إثبات الجهاز لهذا الطلب. أعد تحميل الصفحة وحاول مرة أخرى.'); }
+  }
   let r;
-  try { r = await fetch(url, o); } catch (e) { throw new Error('تعذر الاتصال بالخادم. تحقق من الإنترنت.'); }
+  try { r = await fetch(req); } catch (e) { throw new Error('تعذر الاتصال بالخادم. تحقق من الإنترنت.'); }
   let j = null;
   try { j = await r.json(); } catch (e) { /* non-json */ }
   if (!r.ok) {
