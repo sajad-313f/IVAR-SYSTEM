@@ -15,11 +15,18 @@ LOCK_AFTER = 8
 
 
 def public_user(u):
-    p = perms_of(u)
-    return {'id': u['id'], 'role': u['role'], 'job': u.get('job'), 'role_label': role_label(u), 'full_name': u['full_name'],
+    preview = bool(g.get('user') and g.user['id'] == u['id'] and getattr(g, 'preview_tenant_id', None))
+    p = g.perms if preview else perms_of(u)
+    role = 'owner' if preview else u['role']
+    view = {'id': u['id'], 'role': role, 'job': u.get('job'), 'role_label': role_label({**u, 'role': role}), 'full_name': u['full_name'],
             'email': u['email'], 'email_verified': bool(u['email_verified']), 'phone': u['phone'],
             'status': u['status'], 'must_change_password': bool(u['must_change_password']),
-            'perms': {m: sorted(a) for m, a in p.items()}, 'tenant_id': u['tenant_id']}
+            'perms': {m: sorted(a) for m, a in p.items()}, 'tenant_id': T() if preview else u['tenant_id'],
+            'is_platform_operator': bool(not preview and qone('SELECT 1 FROM platform_operators WHERE user_id=?', (u['id'],))),
+            'is_preview': preview}
+    if preview:
+        view['preview_tenant_name'] = getattr(g, 'preview_tenant_name', '')
+    return view
 
 
 # ---------------------------------------------------------------- setup (first run)
@@ -186,11 +193,11 @@ def logout():
 @bp.get('/me')
 @login_required
 def me():
-    t = (qone('SELECT name,slug FROM tenants WHERE id=?', (g.user['tenant_id'],)) or {}) if g.user.get('tenant_id') else {}
-    tid = g.user.get('tenant_id')
+    tid = T()
+    t = (qone('SELECT name,slug FROM tenants WHERE id=?', (tid,)) or {}) if tid else {}
     pr = {'print_paper': default_paper(tid), 'receipt_header': setting('receipt_header', tid) or '', 'receipt_footer': setting('receipt_footer', tid)} if tid else {}
     return jsonify({'user': public_user(g.user), 'csrf': g.sess['csrf'], 'business_name': t.get('name'), 'slug': t.get('slug'),
-                    'password_min': password_min(g.user.get('tenant_id'), g.user['role']), **pr})
+                    'password_min': password_min(tid, g.user['role']), **pr})
 
 
 # ---------------------------------------------------------------- account self-service

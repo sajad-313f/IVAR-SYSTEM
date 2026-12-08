@@ -1,4 +1,5 @@
 """Business assistant (rule-based, reads real data), system maintenance/backups, platform (SaaS) admin."""
+import hashlib
 import os
 import re
 import secrets
@@ -8,7 +9,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 
 from .core import (ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, send_link_email, now, now_dt,
-                   own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS)
+                   own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS, MODULES)
 from .hr import performance_data, period_range
 from .inventory import items_list
 from .reports import game_usage, peak_hours, summary, top_products
@@ -265,10 +266,15 @@ def platform_only(f):
     def w(*a, **k):
         if not g.get('user'):
             raise ApiError('يجب تسجيل الدخول', 401)
-        if g.user['role'] != 'platform_super_admin':
+        if not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
             raise ApiError('لمشرف المنصة فقط', 403)
         return f(*a, **k)
     return w
+
+
+def _protect_operator_tenant(tid):
+    if g.user.get('tenant_id') == tid:
+        raise ApiError('لا يمكن تعديل أو إيقاف نسختك الشخصية من لوحة الزبائن', 403)
 
 
 # Device limits per plan (0 = unlimited). The owner of a lounge cannot raise their own limit: only the platform admin can.
@@ -294,12 +300,15 @@ def tenants_list():
     for r in rows:
         r['users'] = qone('SELECT COUNT(*) c FROM users WHERE tenant_id=?', (r['id'],))['c']
         r['devices'] = qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (r['id'],))['c']
+    for r in rows:
+        r['features'] = {x['feature_key']: bool(x['enabled']) for x in qall('SELECT feature_key,enabled FROM tenant_features WHERE tenant_id=?', (r['id'],))}
     return jsonify({'tenants': rows, 'plans': PLANS})
 
 
 @bp.patch('/platform/tenants/<int:tid>')
 @platform_only
 def tenants_update(tid):
+    _protect_operator_tenant(tid)
     t = qone('SELECT * FROM tenants WHERE id=?', (tid,))
     if not t:
         raise ApiError('غير موجود', 404)
@@ -341,9 +350,61 @@ def tenants_create():
     return jsonify({'id': tid, 'setup_link': None if sent else link})
 
 
+@bp.post('/platform/tenants/<int:tid>/preview')
+@platform_only
+def tenant_preview_create(tid):
+    _protect_operator_tenant(tid)
+    tenant = qone('SELECT id FROM tenants WHERE id=?', (tid,))
+    if not tenant:
+        raise ApiError('الصالة غير موجودة', 404)
+    # The raw token is only returned once and is carried in the URL fragment,
+    # never sent in the URL path or server access logs.
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    run('DELETE FROM platform_preview_tokens WHERE operator_user_id=? AND expires_at<=?', (g.user['id'], now()))
+    run('INSERT INTO platform_preview_tokens(token_hash,operator_user_id,tenant_id,expires_at,created_at) VALUES(?,?,?,?,?)',
+        (digest, g.user['id'], tid, iso(now_dt() + timedelta(minutes=30)), now()))
+    audit('tenant_preview', 'tenant', tid, new={'expires_minutes': 30}, tenant_id=None)
+    return jsonify({'preview_url': '/#/preview/' + token, 'expires_in_minutes': 30})
+
+
+@bp.post('/platform/preview/exit')
+@platform_only
+def tenant_preview_exit():
+    token = request.headers.get('X-IVAR-Preview', '').strip()
+    if not token:
+        raise ApiError('رمز المعاينة غير موجود', 400)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    run('DELETE FROM platform_preview_tokens WHERE token_hash=? AND operator_user_id=?',
+        (digest, g.user['id']))
+    return jsonify({'ok': True})
+
+
+@bp.put('/platform/tenants/<int:tid>/features')
+@platform_only
+def tenants_features_update(tid):
+    _protect_operator_tenant(tid)
+    if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
+        raise ApiError('غير موجود', 404)
+    d = body()
+    allowed = set(MODULES)
+    features = d.get('features')
+    # Save one complete feature profile per customer. Partial updates could leave omitted
+    # features enabled from an older profile and contradict the administrator's selection.
+    if (not isinstance(features, dict) or set(features) != allowed
+            or any(not isinstance(v, bool) for v in features.values())):
+        raise ApiError('يجب إرسال قائمة كاملة وصحيحة بجميع مميزات النسخة')
+    for key, enabled in features.items():
+        run('INSERT INTO tenant_features(tenant_id,feature_key,enabled,updated_at) VALUES(?,?,?,?) '
+            'ON CONFLICT(tenant_id,feature_key) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at',
+            (tid, key, int(enabled), now()))
+    audit('tenant_features', 'tenant', tid, new=features, tenant_id=None)
+    return jsonify({'ok': True})
+
 @bp.post('/platform/tenants/<int:tid>/<action>')
 @platform_only
 def tenants_action(tid, action):
+    _protect_operator_tenant(tid)
     if action not in ('suspend', 'activate'):
         raise ApiError('إجراء غير معروف', 404)
     if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):

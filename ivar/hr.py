@@ -7,7 +7,7 @@ from flask import Blueprint, current_app, g, jsonify, request, send_from_directo
 
 from .core import (ApiError, STATUSES, T, TZ, audit, body, check_pw, day_range, erase_user, hash_pw, has, iso, local_now, need, norm_name, now, owner_or_dev, rate_limit,
                    now_dt, own, parse, qall, qone, revoke_user_sessions, run, setting, to_int, to_num, today_local,
-                   validate_password)
+                   validate_password, require_feature)
 from .ops import active_seconds, clean
 
 bp = Blueprint('hr', __name__, url_prefix='/api')
@@ -253,6 +253,7 @@ def _local(dt_iso):
 def my_attendance():
     if not g.get('user'):
         raise ApiError('يجب تسجيل الدخول', 401)
+    require_feature('attendance')
     e = qone('SELECT * FROM employees WHERE user_id=? AND tenant_id=?', (g.user['id'], T()))
     if not e:
         return jsonify({'linked': False})
@@ -265,6 +266,7 @@ def my_attendance():
 def checkin():
     if not g.get('user'):
         raise ApiError('يجب تسجيل الدخول', 401)
+    require_feature('attendance')
     e = _my_employee()
     day = today_local()
     if qone('SELECT 1 FROM attendance WHERE employee_id=? AND work_date=?', (e['id'], day)):
@@ -283,6 +285,7 @@ def checkin():
 def brk():
     if not g.get('user'):
         raise ApiError('يجب تسجيل الدخول', 401)
+    require_feature('attendance')
     e = _my_employee()
     a = qone('SELECT * FROM attendance WHERE employee_id=? AND work_date=? AND check_out IS NULL', (e['id'], today_local()))
     if not a or not a['check_in']:
@@ -299,6 +302,7 @@ def brk():
 def checkout():
     if not g.get('user'):
         raise ApiError('يجب تسجيل الدخول', 401)
+    require_feature('attendance')
     e = _my_employee()
     a = qone('SELECT * FROM attendance WHERE employee_id=? AND work_date=? AND check_out IS NULL', (e['id'], today_local()))
     if not a or not a['check_in']:

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, Response, g, jsonify, request
 
 from .core import (ApiError, SETTING_DEFAULTS, T, TZ, audit, body, day_range, has, iso, local_now, need, now, now_dt, own, parse,
-                   qall, qone, run, setting, to_int, to_num, today_local)
+                   qall, qone, require_feature, run, setting, to_int, to_num, today_local)
 from .ops import DEPTS, clean
 from .inventory import supplier_balance
 
@@ -43,6 +43,22 @@ def summary(d1, d2):
     pay = qone("SELECT COALESCE(SUM(net),0) s FROM payroll WHERE tenant_id=? AND status='paid' AND paid_at>=? AND paid_at<?", (t, a, b))['s']
     waste = qone("SELECT COALESCE(SUM(-qty_delta*unit_cost),0) s FROM stock_moves WHERE tenant_id=? AND reason IN ('waste','spoilage') "
                  "AND created_at>=? AND created_at<?", (t, a, b))['s']
+    # Reports may combine several modules, but they must never become a back door
+    # to financial data from a feature that this tenant has hidden.
+    if not has('pos', 'view'):
+        o = {'n': 0, 'gross': 0, 'disc': 0}
+        rets = {'s': 0, 'n': 0}
+        cogs, dept = 0, {}
+    if not has('expenses', 'view'):
+        exp = 0
+    if not has('assets', 'view'):
+        assets = 0
+    if not has('shifts', 'view'):
+        till, till_exp = {}, 0
+    if not has('payroll', 'view'):
+        pay = 0
+    if not has('inventory', 'view'):
+        waste = 0
     revenue = int(o['gross'] - rets['s'])
     gross_profit = int(revenue - cogs)
     return {'from': d1, 'to': d2, 'orders': o['n'], 'gross_sales': int(o['gross']), 'returns': int(rets['s']),
@@ -83,22 +99,28 @@ def top_products(a, b, limit=10, department=None, employee_id=None, category_id=
 @need('dashboard', 'view')
 def dashboard():
     t = T()
-    out = {'active_sessions': qone("SELECT COUNT(*) c FROM game_sessions WHERE tenant_id=? AND status IN ('active','paused')", (t,))['c'],
-           'devices': qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (t,))['c'],
-           'open_orders': qone("SELECT COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('open','cancel_requested')", (t,))['c'],
-           'pending_qr': qone("SELECT COUNT(*) c FROM orders WHERE tenant_id=? AND status='pending_review'", (t,))['c'],
-           'broken_devices': qone("SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1 AND status IN ('broken','maintenance')", (t,))['c']}
+    out = {}
+    if has('sessions', 'view'):
+        out['active_sessions'] = qone("SELECT COUNT(*) c FROM game_sessions WHERE tenant_id=? AND status IN ('active','paused')", (t,))['c']
+    if has('devices', 'view'):
+        out['devices'] = qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (t,))['c']
+        out['broken_devices'] = qone("SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1 AND status IN ('broken','maintenance')", (t,))['c']
+    if has('pos', 'view'):
+        out['open_orders'] = qone("SELECT COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('open','cancel_requested')", (t,))['c']
+        out['pending_qr'] = qone("SELECT COUNT(*) c FROM orders WHERE tenant_id=? AND status='pending_review'", (t,))['c']
     if has('reports', 'view'):
         today = today_local()
         s = summary(today, today)
         out['today'] = s
         out['week'] = [summary(d, d) for d in [(local_now() - timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6, -1, -1)]]
-        out['top_products'] = top_products(*day_range(today, today), limit=5)
-        hrs = [0] * 24       # completed orders per Baghdad hour over the last 14 days (UTC+3, no DST)
-        for r in qall("SELECT CAST(substr(completed_at,12,2) AS INTEGER) hh,COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('completed','refunded') "
-                      "AND completed_at>=? GROUP BY hh", (t, iso(now_dt() - timedelta(days=14)))):
-            hrs[(r['hh'] + 3) % 24] += r['c']
-        out['hours'] = hrs
+        if has('products', 'view'):
+            out['top_products'] = top_products(*day_range(today, today), limit=5)
+        if has('pos', 'view'):
+            hrs = [0] * 24       # completed orders per Baghdad hour over the last 14 days (UTC+3, no DST)
+            for r in qall("SELECT CAST(substr(completed_at,12,2) AS INTEGER) hh,COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('completed','refunded') "
+                          "AND completed_at>=? GROUP BY hh", (t, iso(now_dt() - timedelta(days=14)))):
+                hrs[(r['hh'] + 3) % 24] += r['c']
+            out['hours'] = hrs
     if has('bookings', 'view'):
         out['pending_bookings'] = qone("SELECT COUNT(*) c FROM reservations WHERE tenant_id=? AND status='pending' AND starts_at IS NOT NULL", (t,))['c']
     if has('marketing', 'view'):
@@ -115,11 +137,15 @@ def dashboard():
 def rep_summary():
     d1, d2, _, _ = _range()
     s = summary(d1, d2)
-    s['supplier_liabilities'] = sum(supplier_balance(r['id']) for r in qall('SELECT id FROM suppliers WHERE tenant_id=?', (T(),)))
-    s['registers'] = qall("SELECT r.*,u.full_name cashier FROM cash_registers r JOIN users u ON u.id=r.user_id WHERE r.tenant_id=? "
-                          "AND r.opened_at>=? AND r.opened_at<? ORDER BY r.id DESC", (T(), *day_range(d1, d2)))
-    s['by_method'] = {r['method']: r['s'] for r in qall('SELECT method,SUM(amount) s FROM payments WHERE tenant_id=? AND created_at>=? AND created_at<? GROUP BY method',
-                                                         (T(), *day_range(d1, d2)))}
+    if has('suppliers', 'view'):
+        s['supplier_liabilities'] = sum(supplier_balance(r['id']) for r in qall('SELECT id FROM suppliers WHERE tenant_id=?', (T(),)))
+    s['registers'] = []
+    s['by_method'] = {}
+    if has('checkout', 'view'):
+        s['registers'] = qall("SELECT r.*,u.full_name cashier FROM cash_registers r JOIN users u ON u.id=r.user_id WHERE r.tenant_id=? "
+                              "AND r.opened_at>=? AND r.opened_at<? ORDER BY r.id DESC", (T(), *day_range(d1, d2)))
+        s['by_method'] = {r['method']: r['s'] for r in qall('SELECT method,SUM(amount) s FROM payments WHERE tenant_id=? AND created_at>=? AND created_at<? GROUP BY method',
+                                                             (T(), *day_range(d1, d2)))}
     s['definitions'] = {'revenue': 'المبيعات بعد خصم المرتجعات (ليست الربح)', 'gross_profit': 'الإيراد − كلفة البضاعة المباعة',
                         'operating_profit': 'الربح الإجمالي − المصاريف التشغيلية − مشتريات الدخل (مستلزمات/أخرى) − الرواتب المدفوعة − الهدر. مشتريات الأصول وبضاعة البيع المشتراة من الدخل لا تُحتسب هنا (كلفتها تُحسب عند البيع)'}
     return jsonify(s)
@@ -140,6 +166,7 @@ def rep_series():
 @bp.get('/reports/products')
 @need('reports', 'view')
 def rep_products():
+    require_feature('products')
     d1, d2, a, b = _range()
     dep = request.args.get('department')
     if dep and dep not in DEPTS:
@@ -149,10 +176,12 @@ def rep_products():
 
 def peak_hours(a, b):
     c = Counter()
-    for r in qall("SELECT completed_at FROM orders WHERE tenant_id=? AND status='completed' AND completed_at>=? AND completed_at<?", (T(), a, b)):
-        c[parse(r['completed_at']).astimezone(TZ).hour] += 1
-    for r in qall("SELECT started_at FROM game_sessions WHERE tenant_id=? AND started_at>=? AND started_at<?", (T(), a, b)):
-        c[parse(r['started_at']).astimezone(TZ).hour] += 1
+    if has('pos', 'view'):
+        for r in qall("SELECT completed_at FROM orders WHERE tenant_id=? AND status='completed' AND completed_at>=? AND completed_at<?", (T(), a, b)):
+            c[parse(r['completed_at']).astimezone(TZ).hour] += 1
+    if has('sessions', 'view'):
+        for r in qall("SELECT started_at FROM game_sessions WHERE tenant_id=? AND started_at>=? AND started_at<?", (T(), a, b)):
+            c[parse(r['started_at']).astimezone(TZ).hour] += 1
     return c
 
 
@@ -175,6 +204,7 @@ def game_usage(a, b):
 @bp.get('/reports/games')
 @need('reports', 'view')
 def rep_games():
+    require_feature('sessions')
     d1, d2, a, b = _range()
     return jsonify({'games': game_usage(a, b)})
 
@@ -182,6 +212,8 @@ def rep_games():
 @bp.get('/reports/hours')
 @need('reports', 'view')
 def rep_hours():
+    if not (has('pos', 'view') or has('sessions', 'view')):
+        raise ApiError('ميزة أوقات الذروة غير متاحة في نسخة الصالة', 403)
     _, _, a, b = _range()
     c = peak_hours(a, b)
     return jsonify({'hours': [{'hour': h, 'count': c.get(h, 0)} for h in range(24)]})
@@ -464,11 +496,13 @@ def _safe(v):
 def _export_rows(name, d1, d2):
     a, b = day_range(d1, d2)
     if name == 'sales':
+        require_feature('pos')
         need_perm = ('reports', 'export')
         rows = qall("SELECT o.number 'رقم الفاتورة',substr(o.completed_at,1,19) 'الوقت (UTC)',u.full_name 'الكاشير',o.source 'المصدر',o.subtotal 'المجموع',"
                     "o.discount 'الخصم',o.total 'الصافي',o.status 'الحالة' FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.tenant_id=? "
                     "AND o.status IN ('completed','refunded') AND o.completed_at>=? AND o.completed_at<? ORDER BY o.id", (T(), a, b))
     elif name == 'products':
+        require_feature('products')
         need_perm = ('reports', 'export')
         rows = [{'المنتج': r['name'], 'الكمية': r['units'], 'الإيراد': r['revenue'], 'الكلفة': r['cost'], 'الربح': r['profit'],
                  'الهامش %': r['margin_pct']} for r in top_products(a, b, 1000)]

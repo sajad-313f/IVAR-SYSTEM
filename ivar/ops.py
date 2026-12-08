@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from . import printing
 from .core import (ApiError, T, audit, body, client_ip, commit, get_db, has, iso, local_now, need, now, now_dt, own,
-                   parse, qall, qone, rate_limit, run, setting, to_int, to_num, today_local)
+                   parse, qall, qone, rate_limit, require_feature, require_tenant_feature, run, setting, to_int, to_num, today_local)
 
 bp = Blueprint('ops', __name__, url_prefix='/api')
 
@@ -275,6 +275,7 @@ def _open_table_order(did):
 @need('devices', 'view')
 def table_get(did):
     """Everything the table screen needs in one call: the table, its running game (if any) and its open invoice with the live amount."""
+    require_feature('sessions')
     dev = own('devices', did, 'الطاولة', 'AND active=1')
     s = qone("SELECT s.*,c.name customer_name,g.name game_name FROM game_sessions s LEFT JOIN customers c ON c.id=s.customer_id "
              "LEFT JOIN games g ON g.id=s.game_id WHERE s.device_id=? AND s.status IN ('active','paused')", (did,))
@@ -293,6 +294,7 @@ def table_get(did):
 @need('pos', 'create')
 def table_order(did):
     """Open (or return) the table's single open invoice, so drinks/food can be added before or without a game session."""
+    require_feature('devices')
     dev = own('devices', did, 'الطاولة', 'AND active=1')
     o = _open_table_order(did)
     if o:
@@ -405,6 +407,7 @@ def _game_block(d, partial=False):
 @bp.post('/games')
 @need('devices', 'create')
 def games_create():
+    require_feature('sessions')
     d = body()
     name = clean(d.get('name'))
     if not name or d.get('platform') not in ('pc', 'ps5'):
@@ -419,6 +422,7 @@ def games_create():
 @bp.patch('/games/<int:gid>')
 @need('devices', 'edit')
 def games_update(gid):
+    require_feature('sessions')
     own('games', gid, 'اللعبة')
     d = body()
     if clean(d.get('name')):
@@ -1452,6 +1456,7 @@ def order_return(oid):
 @bp.get('/register')
 @need('pos', 'view')
 def register_state():
+    require_feature('checkout')
     reg = qone("SELECT * FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
     if reg:
         reg.update(register_totals(reg))
@@ -1649,6 +1654,7 @@ def public_menu():
     t = qone("SELECT id,name FROM tenants WHERE slug=? AND status='active'", (request.args.get('lounge', 'main'),))
     if not t:
         raise ApiError('الصالة غير موجودة', 404)
+    require_tenant_feature(t['id'], 'products')
     rows = qall('SELECT p.id,p.name,p.price,c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id '
                 'WHERE p.tenant_id=? AND p.active=1 ORDER BY c.name,p.name', (t['id'],))
     return jsonify({'lounge': t['name'], 'products': rows})
@@ -1661,6 +1667,8 @@ def public_order():
     t = qone("SELECT id FROM tenants WHERE slug=? AND status='active'", (d.get('lounge', 'main'),))
     if not t:
         raise ApiError('الصالة غير موجودة', 404)
+    require_tenant_feature(t['id'], 'products')
+    require_tenant_feature(t['id'], 'pos')
     items = d.get('items')
     if not isinstance(items, list) or not items or len(items) > 30:
         raise ApiError('اختر منتجات (حتى 30 بنداً)')

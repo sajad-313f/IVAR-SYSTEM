@@ -240,7 +240,7 @@ MODULES = {
     'kitchen': 'شاشة المطبخ والبار', 'bookings': 'الحجوزات', 'tournaments': 'البطولات', 'marketing': 'التسويق والعملاء',
     'cashboxes': 'الخزائن النقدية', 'imports': 'استيراد البيانات',
     'shifts': 'الدوام والمشتريات من الدخل',
-    'checkout': 'المحاسبة وقبض المبالغ',
+    'checkout': 'المحاسبة وقبض المبالغ', 'performance': 'أداء الموظفين', 'license': 'الترخيص',
 }
 ROLE_DEFAULTS = {
     'dashboard': {'view'}, 'sessions': {'view', 'create', 'edit'}, 'devices': {'view'},
@@ -267,26 +267,62 @@ def role_label(u):
 
 def perms_of(user):
     if user['role'] in ('owner', 'developer_super_admin'):
-        return {m: set(ACTIONS) for m in MODULES}
-    if user['role'] == 'platform_super_admin':
+        p = {m: set(ACTIONS) for m in MODULES}
+    elif user['role'] == 'platform_super_admin':
+        # Platform administrators manage customer tenants, not a customer's business data.
         return {}
-    base = EMPLOYEE_DEFAULTS if user['role'] == 'employee' else ROLE_DEFAULTS
-    p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in base.items()}
-    if user.get('perm_mode') != 'custom' and user['role'] == 'employee' and user.get('job') == 'cashier':
-        for m, a in CASHIER_EXTRA.items():
-            p.setdefault(m, set()).update(a)
-    for r in qall('SELECT module,actions FROM user_permissions WHERE user_id=?', (user['id'],)):
-        if r['module'] in MODULES:
-            p.setdefault(r['module'], set()).update(a for a in r['actions'].split(',') if a in ACTIONS)
+    else:
+        base = EMPLOYEE_DEFAULTS if user['role'] == 'employee' else ROLE_DEFAULTS
+        p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in base.items()}
+        if user.get('perm_mode') != 'custom' and user['role'] == 'employee' and user.get('job') == 'cashier':
+            for m, a in CASHIER_EXTRA.items():
+                p.setdefault(m, set()).update(a)
+        for r in qall('SELECT module,actions FROM user_permissions WHERE user_id=?', (user['id'],)):
+            if r['module'] in MODULES:
+                p.setdefault(r['module'], set()).update(a for a in r['actions'].split(',') if a in ACTIONS)
+    # Per-customer feature switches apply to every role in that tenant, including its owner.
+    # The platform operator's own tenant is never restricted by customer feature settings.
+    if user.get('tenant_id') and not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (user['id'],)):
+        disabled = {r['feature_key'] for r in qall(
+            'SELECT feature_key FROM tenant_features WHERE tenant_id=? AND enabled=0', (user['tenant_id'],))}
+        for module in disabled:
+            p.pop(module, None)
     return p
-
 
 def has(module, action='view'):
     return action in g.get('perms', {}).get(module, ())
 
+def require_tenant_feature(tenant_id, feature):
+    """Enforce a customer feature for both authenticated and public tenant endpoints."""
+    row = qone('SELECT enabled FROM tenant_features WHERE tenant_id=? AND feature_key=?',
+               (tenant_id, feature))
+    if row and not row['enabled']:
+        raise ApiError('هذه الميزة غير متاحة في نسخة الصالة', 403)
+
+
+def require_feature(feature):
+    """Reject direct API access when a tenant feature is hidden; the owner's own version is exempt."""
+    if not g.get('user'):
+        return
+    is_operator = bool(qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)))
+    if is_operator and not getattr(g, 'preview_tenant_id', None):
+        return
+    require_tenant_feature(T(), feature)
+
+
+def _require_route_feature():
+    path = request.path
+    if path in ('/api/me/attendance', '/api/me/checkin', '/api/me/break', '/api/me/checkout'):
+        require_feature('attendance')
+    elif path.startswith('/api/performance'):
+        require_feature('performance')
+    elif path.startswith('/api/license'):
+        require_feature('license')
+
 
 def T():
-    return g.user['tenant_id']
+    preview_tid = getattr(g, 'preview_tenant_id', None)
+    return preview_tid if preview_tid is not None else g.user['tenant_id']
 
 
 def need(module, action='view'):
@@ -295,6 +331,7 @@ def need(module, action='view'):
         def w(*a, **k):
             if not g.get('user'):
                 raise ApiError('يجب تسجيل الدخول', 401)
+            _require_route_feature()
             if not has(module, action):
                 raise ApiError('لا تملك صلاحية لهذا الإجراء', 403)
             return f(*a, **k)
@@ -307,6 +344,7 @@ def login_required(f):
     def w(*a, **k):
         if not g.get('user'):
             raise ApiError('يجب تسجيل الدخول', 401)
+        _require_route_feature()
         return f(*a, **k)
     return w
 
@@ -316,8 +354,16 @@ def owner_or_dev(f):
     def w(*a, **k):
         if not g.get('user'):
             raise ApiError('يجب تسجيل الدخول', 401)
+        _require_route_feature()
         if g.user['role'] not in ('owner', 'developer_super_admin'):
             raise ApiError('هذا الإجراء للمالك أو مطوّر النظام فقط', 403)
+        # Owner-only endpoints still obey the customer-wide module visibility switches.
+        path = request.path
+        module = ('users' if path.startswith('/api/users') else
+                  'employees' if path.startswith('/api/employees') else
+                  'license' if path.startswith('/api/license') else None)
+        if module and not has(module, 'view'):
+            raise ApiError('هذه الميزة غير متاحة في نسخة الصالة', 403)
         return f(*a, **k)
     return w
 
@@ -398,7 +444,7 @@ SETTING_DEFAULTS = {
 
 
 def setting(key, tenant_id=None):
-    tid = tenant_id if tenant_id is not None else g.user['tenant_id']
+    tid = tenant_id if tenant_id is not None else T()
     r = qone('SELECT value FROM settings WHERE tenant_id=? AND key=?', (tid, key))
     return r['value'] if r and r['value'] is not None else SETTING_DEFAULTS.get(key, '')
 
@@ -580,6 +626,8 @@ def init_app(app):
         g.user = None
         g.sess = None
         g.perms = {}
+        g.preview_tenant_id = None
+        g.preview_tenant_name = None
         if not request.path.startswith('/api/'):
             return
         tok = request.cookies.get('ivar_session')
@@ -592,6 +640,31 @@ def init_app(app):
                 if u and u['status'] == 'active' and (tn is None or tn['status'] == 'active'):
                     g.user, g.sess, g.perms = u, s, perms_of(u)
                     run('UPDATE sessions SET last_seen=? WHERE id=?', (now(), s['id']))
+        preview_token = request.headers.get('X-IVAR-Preview', '').strip()
+        if preview_token:
+            if not g.user or not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
+                raise ApiError('رمز المعاينة غير صالح', 403)
+            digest = hashlib.sha256(preview_token.encode()).hexdigest()
+            preview = qone('SELECT tenant_id FROM platform_preview_tokens WHERE token_hash=? AND operator_user_id=? AND expires_at>?',
+                           (digest, g.user['id'], now()))
+            if not preview:
+                raise ApiError('انتهت صلاحية المعاينة أو أن الرابط غير صالح', 403)
+            g.preview_tenant_id = preview['tenant_id']
+            tenant = qone('SELECT name FROM tenants WHERE id=?', (g.preview_tenant_id,))
+            g.preview_tenant_name = tenant['name'] if tenant else ''
+            # Preview the tenant as its owner, then apply the exact customer feature profile.
+            preview_user = dict(g.user)
+            preview_user.update({'role': 'owner', 'tenant_id': g.preview_tenant_id, 'perm_mode': None})
+            g.perms = perms_of(preview_user)
+            disabled = {r['feature_key'] for r in qall(
+                'SELECT feature_key FROM tenant_features WHERE tenant_id=? AND enabled=0', (g.preview_tenant_id,))}
+            for module in disabled:
+                g.perms.pop(module, None)
+            if ((request.path.startswith('/api/platform/') and request.path != '/api/platform/preview/exit')
+                    or request.path.startswith('/api/account/')):
+                raise ApiError('هذه الصفحة غير متاحة أثناء معاينة نسخة الزبون', 403)
+            if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path != '/api/platform/preview/exit':
+                raise ApiError('المعاينة للقراءة فقط ولا تسمح بتغيير بيانات الزبون', 403)
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path not in PUBLIC_POST:
             if g.user and not hmac.compare_digest(request.headers.get('X-CSRF-Token', ''), g.sess['csrf']):
                 raise ApiError('رمز الحماية غير صالح، أعد تحميل الصفحة', 403)

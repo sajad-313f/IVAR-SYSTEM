@@ -5,12 +5,20 @@
 page('reports', {title: 'التقارير', icon: '📊', perm: ['reports', 'view'], async render(root, _a, st = {tab: 'summary', from: today(), to: today()}) {
   const body = h('div', {}), re = o => PAGES.reports.render(root, null, {...st, ...o});
   const q = `from=${st.from}&to=${st.to}`;
+  const reportTabs = [['summary', 'الملخص المالي'],
+    ...(can('products', 'view') ? [['products', 'المنتجات']] : []),
+    ...(can('pos', 'view') || can('sessions', 'view') ? [['hours', 'أوقات الزخم']] : []),
+    ...(can('sessions', 'view') ? [['games', 'الألعاب']] : []),
+    ...(can('devices', 'view') ? [['devices', 'الأجهزة']] : []),
+    ...(can('employees', 'view') ? [['staff', 'الموظفون']] : []),
+    ...(can('pos', 'view') ? [['depts', 'الأقسام']] : [])];
+  if (!reportTabs.some(([key]) => key === st.tab)) st = {...st, tab: 'summary'};
   if (st.tab === 'summary') {
     const s = await GET('/api/reports/summary?' + q), d = s.department_revenue;
     body.append(h('div', {class: 'grid'}, stat('الإيراد (بعد المرتجعات)', money(s.revenue)), stat('الربح الإجمالي', money(s.gross_profit)), stat('الربح التشغيلي', money(s.operating_profit)), stat('عدد الفواتير', s.orders)),
       h('div', {class: 'card', style: 'margin-top:10px'}, table([{t: 'البند', k: 't'}, {t: 'المبلغ', f: r => h('span', {}, r.v)}], [
         {t: 'المبيعات الإجمالية', v: money(s.gross_sales)}, {t: 'الخصومات (مشمولة أعلاه)', v: money(s.discounts)}, {t: `المرتجعات (${s.returns_count})`, v: '- ' + money(s.returns)}, {t: 'كلفة البضاعة المباعة', v: money(s.cogs)},
-        {t: 'المصاريف التشغيلية', v: money(s.operating_expenses)}, {t: 'مشتريات من الدخل (مستلزمات) — مصروف', v: money(s.till_expenses)}, {t: 'بضاعة بيع اشتُريت من الدخل (كلفتها تُحسب عند البيع)', v: money(s.till_goods)}, {t: 'الرواتب المدفوعة', v: money(s.payroll_paid)}, {t: 'الهدر والتلف', v: money(s.waste_cost)}, {t: 'مشتريات الأصول (خارج الربح التشغيلي)', v: money(s.asset_purchases_excluded)}, {t: 'مستحقات الموردين', v: money(s.supplier_liabilities)}])),
+        {t: 'المصاريف التشغيلية', v: money(s.operating_expenses)}, {t: 'مشتريات من الدخل (مستلزمات) — مصروف', v: money(s.till_expenses)}, {t: 'بضاعة بيع اشتُريت من الدخل (كلفتها تُحسب عند البيع)', v: money(s.till_goods)}, {t: 'الرواتب المدفوعة', v: money(s.payroll_paid)}, {t: 'الهدر والتلف', v: money(s.waste_cost)}, {t: 'مشتريات الأصول (خارج الربح التشغيلي)', v: money(s.asset_purchases_excluded)}, ...(can('suppliers', 'view') ? [{t: 'مستحقات الموردين', v: money(s.supplier_liabilities)}] : [])])),
       h('div', {class: 'card'}, h('h3', {}, 'إيراد الأقسام'), table([{t: 'القسم', f: r => T[r[0]] || r[0]}, {t: 'المبلغ', f: r => money(r[1])}], Object.entries(d))),
       s.by_method && Object.keys(s.by_method).length ? h('div', {class: 'card'}, h('h3', {}, 'طرق الدفع'), table([{t: 'الطريقة', f: r => METHODS[r[0]] || r[0]}, {t: 'المبلغ', f: r => money(r[1])}], Object.entries(s.by_method))) : '',
       s.registers.length ? h('div', {class: 'card'}, h('h3', {}, 'الصناديق'), table([{t: 'الكاشير', k: 'cashier'}, {t: 'المتوقع', f: r => money(r.expected_amount)}, {t: 'المعدود', f: r => money(r.counted_amount)}, {t: 'الفرق', f: r => h('span', {style: r.diff ? 'color:var(--bad)' : ''}, money(r.diff))}], s.registers.filter(r => r.status === 'closed'))) : '',
@@ -38,7 +46,7 @@ page('reports', {title: 'التقارير', icon: '📊', perm: ['reports', 'vie
   if (can('reports', 'export')) ex.push(btn('Excel', () => download(`/api/export/${st.tab === 'products' ? 'products' : 'summary'}?format=xlsx&${q}`), 'sm'), btn('CSV', () => download(`/api/export/${st.tab === 'products' ? 'products' : 'sales'}?format=csv&${q}`), 'sm'));
   ex.push(btn('طباعة / PDF', () => window.print(), 'sm'));
   clear(root).append(h('h1', {}, 'التقارير'), rangePicker(st.from, st.to, (a, b) => re({from: a, to: b})), h('div', {style: 'height:8px'}),
-    tabs([['summary', 'الملخص المالي'], ['products', 'المنتجات'], ['hours', 'أوقات الزخم'], ['games', 'الألعاب'], ['devices', 'الأجهزة'], ['staff', 'الموظفون'], ['depts', 'الأقسام']], st.tab, k => re({tab: k})), body, h('div', {class: 'row noprint', style: 'margin-top:10px'}, ex));
+    tabs(reportTabs, st.tab, k => re({tab: k})), body, h('div', {class: 'row noprint', style: 'margin-top:10px'}, ex));
 }});
 
 /* ---------------- printers ---------------- */
@@ -155,14 +163,34 @@ page('maintenance', {title: 'صيانة النظام', icon: '🧰', perm: ['mai
 
 /* ---------------- platform (SaaS) ---------------- */
 const PLAN_L = {trial: 'تجريبية', mini: 'Mini (10)', start: 'Start (20)', business: 'Business (35)', pro: 'Pro (60)', custom: 'مخصصة'};
-page('platform', {title: 'المنصة', icon: '🏢', perm: null, platform: true, async render(root) {
-  const t = (await GET('/api/platform/tenants')).tenants;
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الصالات (المستأجرون)'), btn('+ صالة', () => openForm('صالة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'slug', label: 'الرمز (لاتيني)', required: true}, {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك', type: 'email', required: true}, sel('plan', 'الباقة', Object.entries(PLAN_L)), {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة فقط، 0 = بلا حد)', type: 'number'}],
+const CUSTOMER_FEATURES = {
+  dashboard: 'الرئيسية ولوحة التحكم', sessions: 'الطاولات وجلسات اللعب', devices: 'الأجهزة',
+  pos: 'الكاشير والطلبات', checkout: 'قبض المبالغ والمحاسبة', kitchen: 'المطبخ والبار',
+  bookings: 'الحجوزات', tournaments: 'البطولات', customers: 'الزبائن والعملاء',
+  marketing: 'التسويق', products: 'المنتجات والألعاب', inventory: 'المخزون',
+  purchasing: 'المشتريات', suppliers: 'الموردون', employees: 'الموظفون',
+  attendance: 'الحضور والانصراف', shifts: 'الدوام ومشتريات الدخل', payroll: 'الرواتب',
+  performance: 'أداء الموظفين', expenses: 'المصاريف', cashboxes: 'الخزائن النقدية',
+  assets: 'الأصول والصيانة', reports: 'التقارير', imports: 'استيراد البيانات',
+  offers: 'العروض', printers: 'الطابعات', assistant: 'المساعد الذكي',
+  users: 'المستخدمون والصلاحيات', audit: 'سجل التدقيق', settings: 'الإعدادات',
+  branches: 'الفروع', license: 'الترخيص', maintenance: 'صيانة النظام'
+};
+page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: true, async render(root) {
+  const t = (await GET('/api/platform/tenants')).tenants.filter(x => x.id !== state.user.tenant_id);
+  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الزبائن'), btn('+ صالة', () => openForm('صالة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'slug', label: 'الرمز (لاتيني)', required: true}, {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك', type: 'email', required: true}, sel('plan', 'الباقة', Object.entries(PLAN_L)), {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة فقط، 0 = بلا حد)', type: 'number'}],
     async v => { const r = await POST('/api/platform/tenants', v); if (r.setup_link) modal('رابط تفعيل المالك', h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link)); PAGES.platform.render(root); }), 'sm pri')),
-    h('div', {class: 'note small'}, 'مشرف المنصة يدير الاشتراكات فقط ولا يرى بيانات أعمال الصالات.'),
+    h('div', {class: 'note small'}, 'هذا القسم خاص بحساب مطوّر النظام. كل زبون يحصل على صالة وحساب وبيانات مستقلة، وتُحدد مميزات نسخته من هنا.'),
     h('div', {class: 'card'}, table([{t: 'الصالة', k: 'name'}, {t: 'الرمز', k: 'slug'}, {t: 'الباقة', f: r => `${PLAN_L[r.plan] || r.plan} • ${r.max_devices ? r.max_devices + ' جهاز' : 'بلا حد'}`}, {t: 'الأجهزة', f: r => `${r.devices}${r.max_devices ? ' / ' + r.max_devices : ''}`}, {t: 'مستخدمون', k: 'users'}, {t: 'الحالة', f: r => badge(r.status === 'active' ? 'فعّالة' : 'موقوفة', r.status === 'active' ? 'ok' : 'bad')},
-      {t: '', f: r => h('div', {class: 'row'}, btn('الباقة', () => openForm('باقة ' + r.name, [{name: 'plan', label: 'الباقة', type: 'select', options: Object.entries(PLAN_L), value: r.plan}, {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة، 0 = بلا حد)', type: 'number', value: r.max_devices}],
-        async v => { const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0; await PATCH('/api/platform/tenants/' + r.id, o); toast('تم تحديث الباقة', 'ok'); PAGES.platform.render(root); }), 'sm'), btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm'))}], t)));
+      {t: '', f: r => h('div', {class: 'row'},
+        btn('معاينة النسخة', async () => {
+          const tab = window.open('about:blank', '_blank');
+          if (!tab) return toast('اسمح بفتح نافذة جديدة لمعاينة النسخة', 'err');
+          const preview = await act(() => POST('/api/platform/tenants/' + r.id + '/preview'));
+          if (preview) tab.location.href = window.location.origin + preview.preview_url; else tab.close();
+        }, 'sm'),
+        btn('الباقة', () => openForm('باقة ' + r.name, [{name: 'plan', label: 'الباقة', type: 'select', options: Object.entries(PLAN_L), value: r.plan}, {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة، 0 = بلا حد)', type: 'number', value: r.max_devices}],
+        async v => { const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0; await PATCH('/api/platform/tenants/' + r.id, o); toast('تم تحديث الباقة', 'ok'); PAGES.platform.render(root); }), 'sm'), btn('إدارة المميزات', () => openForm('مميزات نسخة ' + r.name + ' — أزل علامة الصح لإخفاء الميزة', Object.entries(CUSTOMER_FEATURES).map(([k,label]) => ({name:k,label,type:'checkbox',value:!(r.features && r.features[k] === false)})), async v => { await PUT('/api/platform/tenants/' + r.id + '/features', {features:v}); toast('تم تحديث مميزات نسخة الزبون','ok'); PAGES.platform.render(root); }), 'sm'), btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm'))}], t)));
 }});
 
 /* ---------------- public QR menu (no login) ---------------- */

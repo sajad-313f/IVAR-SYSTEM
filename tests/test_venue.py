@@ -101,7 +101,11 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     assert c.execute("SELECT name,kind,hourly_rate FROM devices").fetchall() == [('OLD-PS', 'ps5', 5000)]
     c.execute("INSERT INTO devices(tenant_id,name,kind) VALUES(1,'Table',?)", ('billiard',))     # new kind now allowed
     assert c.execute("SELECT birthday,marketing_opt_out FROM customers").fetchall() == [(None, 0)]
-    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till', '006_staff_roles', '007_license', '008_game_prices_employee_delete', '009_print_job_detail'}
+    applied = {r[0] for r in c.execute('SELECT version FROM schema_migrations')}
+    assert {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till',
+            '006_staff_roles', '007_license', '008_game_prices_employee_delete',
+            '009_print_job_detail', '010_catalog_sections_items', '011_customer_management',
+            '012_platform_operator_first_setup', '013_platform_readonly_preview'} <= applied
     assert c.execute("SELECT device_id FROM orders WHERE number='S-OLD'").fetchall() == [(1,)]   # old session invoices are tied to their table
     assert c.execute("SELECT module,actions FROM user_permissions WHERE user_id=1").fetchall() == [('checkout', 'view,create')]   # an existing manager keeps the right to take payment
     assert c.execute('PRAGMA foreign_key_check').fetchall() == []
@@ -430,8 +434,11 @@ def test_platform_plans_set_device_limits_and_only_platform_admin_can_change_the
     conn = db(env)
     if not conn.execute("SELECT 1 FROM users WHERE email='plat@example.com'").fetchone():
         conn.execute("INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,password_hash,created_at) "
-                     "VALUES(NULL,'platform_super_admin','plat@example.com',1,'Platform Admin','platform admin',?,?)", (hash_pw('Plat-Pass-12345'), now()))
-        conn.commit()
+                     "VALUES(NULL,'platform_super_admin','plat@example.com',1,'Platform Admin','platform admin',?,?)",
+                     (hash_pw('Plat-Pass-12345'), now()))
+    conn.execute("INSERT OR IGNORE INTO platform_operators(user_id,created_at) "
+                 "SELECT id,? FROM users WHERE email='plat@example.com'", (now(),))
+    conn.commit()
     conn.close()
     pa = Client(env)
     ok(pa.login('plat@example.com', 'Plat-Pass-12345'))

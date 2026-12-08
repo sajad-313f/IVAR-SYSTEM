@@ -1,7 +1,24 @@
 'use strict';
 /* Router, application shell and boot */
 const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'license', 'maintenance', 'platform', 'account'];
-const allowed = id => { const p = PAGES[id]; if (!p || p.hidden || !state.user) return false; const plat = state.user.role === 'platform_super_admin'; if (p.platform) return plat; if (plat) return id === 'account'; if (state.user.role === 'employee' && id === 'account') return false; if (id === 'products' && !(can('products', 'edit') || can('products', 'create'))) return false; return !p.perm || can(p.perm[0], p.perm[1]); };
+const PAGE_FEATURES = {lounge: ['sessions', 'devices'], attendance: ['attendance'], performance: ['performance'], license: ['license']};
+const allowed = id => {
+  if (!state.user) return false;
+  // Keep personal account access visible for every non-employee login, even if
+  // a role/feature profile is incomplete; preview sessions never expose it.
+  if (id === 'account') return !state.user.is_preview && state.user.role !== 'employee' && !!PAGES.account;
+  const p = PAGES[id];
+  if (!p || p.hidden) return false;
+  const operator = state.user.is_platform_operator === true;
+  if (p.platform) return operator;
+  if (state.user.role === 'platform_super_admin') return id === 'account';
+  // The personal owner/developer account keeps its full original application.
+  if (operator && ['owner', 'developer_super_admin'].includes(state.user.role)) return true;
+  if (state.user.role === 'employee' && id === 'account') return false;
+  if (PAGE_FEATURES[id] && !PAGE_FEATURES[id].every(k => can(k, 'view'))) return false;
+  if (id === 'products' && !(can('products', 'edit') || can('products', 'create'))) return false;
+  return !p.perm || can(p.perm[0], p.perm[1]);
+};
 const BOTTOM = ['home', 'lounge', 'pos'];
 const NUMARG = {order: ['pos', 'view'], table: ['sessions', 'view']};     // hidden pages opened with a numeric id: #/order/12, #/table/5
 const NAVOF = {order: 'pos', table: 'lounge'};
@@ -16,7 +33,14 @@ function drawShell() {
     h('a', {onclick: () => { const m = modal('القائمة', h('div', {}, h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title))), h('div', {class: 'small muted', style: 'text-align:center;margin-top:14px'}, versionText()))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
   const main = h('main', {id: 'main'});
   root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('span', {class: 'clk', id: 'clk', title: 'التوقيت الحالي في بغداد'}, clockText()), (state.user.role === 'employee' ? h('a', {class: 'me', role: 'button', tabindex: '0', onclick: () => { const m = modal(state.user.full_name, h('div', {}, h('p', {class: 'muted'}, state.user.role_label || 'موظف'), btn('تسجيل الخروج', async () => { m.close(); await POST('/api/logout'); state.user = null; state.csrf = null; location.hash = '#/login'; route(); }, 'bad block'))); }}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0])
-    : h('a', {href: '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0]))), main)), bottom);
+    : h('a', {href: state.user.is_preview ? '#/home' : '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0]))), state.user.is_preview ? h('div', {class: 'note', style: 'margin:10px'}, 'معاينة للقراءة فقط — ', state.user.preview_tenant_name || state.business,
+      h('button', {class: 'btn sm', type: 'button', onclick: async () => {
+        try { await POST('/api/platform/preview/exit'); } catch (e) { /* expired token: still leave preview locally */ }
+        sessionStorage.removeItem('ivar_preview_token');
+        const me = await GET('/api/me');
+        state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main';
+        location.hash = '#/platform'; route();
+      }}, 'إنهاء المعاينة')) : null, main)), bottom);
   return main;
 }
 
@@ -46,9 +70,19 @@ async function route() {
   if (state.user.must_change_password) return forcePasswordChange();
   const id = NUMARG[name] ? name : (name || 'home');
   const def = PAGES[id];
-  if (!def || (NUMARG[id] ? !can(...NUMARG[id]) : !allowed(id))) {
+  const pageAllowed = id === 'table' ? allowed('lounge') : (NUMARG[id] ? can(...NUMARG[id]) : allowed(id));
+  if (!def || !pageAllowed) {
     const first = ORDER.find(allowed); if (first && first !== id) { location.hash = '#/' + first; return; }
-    return clear(root).append(authShell('لا تملك صلاحية لأي صفحة', btn('تسجيل الخروج', async () => { await POST('/api/logout'); state.user = null; location.hash = '#/login'; route(); }, 'block')));
+    const exit = state.user.is_preview
+      ? h('button', {class: 'btn pri block', type: 'button', onclick: async () => {
+          try { await POST('/api/platform/preview/exit'); } catch (e) { /* expired token: still leave preview locally */ }
+        sessionStorage.removeItem('ivar_preview_token');
+          const me = await GET('/api/me');
+          state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main';
+          location.hash = '#/platform'; route();
+        }}, 'إنهاء المعاينة')
+      : btn('تسجيل الخروج', async () => { await POST('/api/logout'); state.user = null; location.hash = '#/login'; route(); }, 'block');
+    return clear(root).append(authShell('لا تملك صلاحية لأي صفحة', exit));
   }
   const main = drawShell();
   $('#ttl').textContent = def.title;
@@ -57,6 +91,11 @@ async function route() {
 }
 
 async function boot() {
+  const start = location.hash.replace(/^#\/?/, '').split('/');
+  if (start[0] === 'preview' && start[1]) {
+    sessionStorage.setItem('ivar_preview_token', start[1]);
+    location.hash = '#/home';
+  }
   try {
     const st = await GET('/api/status'); state.build = st.build; state.license = st.license;
     if (st.license && st.license.enforced && !st.license.active) return route();

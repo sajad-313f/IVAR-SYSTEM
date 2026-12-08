@@ -28,6 +28,12 @@ def test_setup_requires_token_and_creates_owner_and_developer(env):
     S['dev_token'] = j['developer_link'].rsplit('/', 1)[1]
     assert c.post('/api/setup', {**data, 'setup_token': SETUP_TOKEN}).status_code == 403  # one-time only
     assert ok(c.get('/api/status'))['needs_setup'] is False
+    # The original owner and first developer are both system operators.
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    for email in ('owner@example.com', 'dev@example.com'):
+        user_id = conn.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()[0]
+        assert conn.execute("SELECT 1 FROM platform_operators WHERE user_id=?", (user_id,)).fetchone()
+    conn.close()
 
 
 def test_developer_sets_own_password_and_has_full_access(env):
@@ -36,6 +42,8 @@ def test_developer_sets_own_password_and_has_full_access(env):
     assert c.post('/api/password/reset', {'token': S['dev_token'], 'new_password': DEV_PW}).status_code == 400  # single use
     j = ok(c.login('dev@example.com', DEV_PW))
     assert j['user']['role'] == 'developer_super_admin'
+    assert j['user']['is_platform_operator'] is True
+    assert c.get('/api/platform/tenants').status_code == 200
     assert j['user']['email_verified'] is False   # a hand-delivered link must never count as email verification
     perms = j['user']['perms']
     assert set(perms) >= {'users', 'maintenance', 'payroll', 'audit'}
@@ -494,6 +502,9 @@ def test_tenant_isolation_idor(env):
     from ivar.core import hash_pw, now, norm_name
     conn.execute("INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,password_hash,created_at) "
                  "VALUES(NULL,'platform_super_admin','plat@example.com',1,'Platform Admin','platform admin',?,?)", (hash_pw('Plat-Pass-12345'), now()))
+    # Platform-wide access is an explicit operator assignment, not a role-name bypass.
+    conn.execute("INSERT OR IGNORE INTO platform_operators(user_id,created_at) "
+                 "SELECT id,? FROM users WHERE email='plat@example.com'", (now(),))
     conn.commit()
     conn.close()
     pa = Client(env)
@@ -504,17 +515,105 @@ def test_tenant_isolation_idor(env):
     o2 = Client(env)
     ok(o2.post('/api/password/reset', {'token': t['setup_link'].rsplit('/', 1)[1], 'new_password': 'Second-Pass-123'}))
     ok(o2.login('o2@example.com', 'Second-Pass-123'))
-    assert o2.get('/api/products').get_json()['products'] == []
+    from ivar.core import MODULES
+    assert pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': {'products': False}}).status_code == 400
+    feature_profile = {key: True for key in MODULES}
+    feature_profile['products'] = False
+    feature_profile['sessions'] = False
+    feature_profile['bookings'] = False
+    feature_profile['tournaments'] = False
+    feature_profile['suppliers'] = False
+    feature_profile['employees'] = False
+    feature_profile['imports'] = False
+    feature_profile['settings'] = False
+    feature_profile['checkout'] = False
+    feature_profile['expenses'] = False
+    feature_profile['payroll'] = False
+    feature_profile['shifts'] = False
+    feature_profile['assets'] = False
+    feature_profile['inventory'] = False
+    feature_profile['attendance'] = False
+    feature_profile['license'] = False
+    ok(pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': feature_profile}))
+    assert o2.get('/api/platform/tenants').status_code == 403  # role name alone never grants platform access
+    assert o2.get('/api/products').status_code == 403
+    dev_id = ok(o2.post('/api/devices', {'name': 'PC-Second', 'kind': 'pc'}))['id']
+    preview = ok(pa.post(f'/api/platform/tenants/{t["id"]}/preview'))
+    preview_headers = {'X-IVAR-Preview': preview['preview_url'].rsplit('/', 1)[1]}
+    preview_me = ok(pa.get('/api/me', headers=preview_headers))['user']
+    assert preview_me['is_preview'] is True and preview_me['is_platform_operator'] is False
+    assert preview_me['tenant_id'] == t['id'] and 'products' not in preview_me['perms']
+    assert len(ok(pa.get('/api/devices', headers=preview_headers))['devices']) == 1
+    assert pa.get('/api/platform/tenants', headers=preview_headers).status_code == 403
+    assert o2.get('/api/me', headers=preview_headers).status_code == 403
+    assert pa.get('/api/account/sessions', headers=preview_headers).status_code == 403
+    assert pa.post('/api/products', {'name': 'Preview Write Attempt'}, headers=preview_headers).status_code == 403
+    assert pa.post('/api/platform/preview/exit', headers=preview_headers).status_code == 200
+    assert pa.get('/api/me', headers=preview_headers).status_code == 403
+    assert o2.get(f'/api/devices/{dev_id}/table').status_code == 403
+    dashboard = ok(o2.get('/api/dashboard'))
+    assert 'active_sessions' not in dashboard
+    assert o2.get('/api/bookings').status_code == 403
+    assert o2.get('/api/tournaments').status_code == 403
+    assert o2.get('/api/suppliers').status_code == 403
+    assert o2.get('/api/reports/products').status_code == 403
+    assert o2.get('/api/reports/games').status_code == 403
+    assert o2.get('/api/reports/staff').status_code == 403
+    assert o2.get('/api/settings').status_code == 403
+    assert o2.get('/api/register').status_code == 403
+    assert o2.get('/api/expenses').status_code == 403
+    assert o2.get('/api/payroll').status_code == 403
+    assert o2.get('/api/shifts').status_code == 403
+    assert o2.get('/api/inventory/items').status_code == 403
+    assert o2.get('/api/assets').status_code == 403
+    assert o2.get('/api/me/attendance').status_code == 403
+    assert o2.get('/api/license/status').status_code == 403
+    report_summary = ok(o2.get('/api/reports/summary'))
+    assert report_summary['registers'] == [] and report_summary['by_method'] == {}
+    assert report_summary['operating_expenses'] == 0 and report_summary['payroll_paid'] == 0
+    assert o2.post('/api/games', {'name': 'Hidden Feature Game', 'platform': 'pc'}).status_code == 403
+    assert o2.post('/api/import/customers', {'csv': ''}).status_code == 403
+    assert o2.get('/api/public/menu?lounge=second').status_code == 403
+    assert o2.get('/api/public/booking-info?lounge=second').status_code == 403
+    assert o2.post('/api/public/booking', {'lounge': 'second'}).status_code == 403
+    assert o2.get('/api/public/tournaments?lounge=second').status_code == 403
+    assert o2.get('/api/public/tournaments/1?lounge=second').status_code == 403
+    assert o2.post('/api/public/tournaments/1/register', {'lounge': 'second'}).status_code == 403
+    assert o2.post('/api/public/order', {'lounge': 'second', 'items': []}).status_code == 403
+    # Customer feature changes never restrict the developer's own original tenant.
+    assert S['owner'].get('/api/products').status_code == 200
+    owner_me = ok(S['owner'].get('/api/me'))['user']
+    assert owner_me['is_platform_operator'] is True
+    owner_tid = owner_me['tenant_id']
+    assert S['owner'].post(f'/api/platform/tenants/{owner_tid}/preview').status_code == 403
+    assert S['owner'].patch(f'/api/platform/tenants/{owner_tid}', {'plan': 'pro'}).status_code == 403
+    assert S['owner'].put(f'/api/platform/tenants/{owner_tid}/features', {'features': feature_profile}).status_code == 403
+    assert S['owner'].post(f'/api/platform/tenants/{owner_tid}/suspend').status_code == 403
+    assert S['owner'].get('/api/platform/tenants').status_code == 200
+    # The operator's full access survives any change to the account's role label.
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    conn.execute("UPDATE users SET role='developer_super_admin' WHERE email='new@example.com'")
+    conn.commit()
+    conn.close()
+    from ivar.core import MODULES
+    operator_me = ok(S['owner'].get('/api/me'))['user']
+    assert set(operator_me['perms']) == set(MODULES)
+    assert S['owner'].get('/api/users').status_code == 200
+    assert S['owner'].get('/api/platform/tenants').status_code == 200
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    conn.execute("UPDATE users SET role='owner' WHERE email='new@example.com'")
+    conn.commit()
+    conn.close()
     assert o2.get(f'/api/orders/{S["paid_order"]}').status_code == 404
     assert o2.get(f'/api/customers/{S["cust"]}').status_code == 404
     assert o2.post(f'/api/orders/{S["paid_order"]}/items', {'product_id': S['mojito']}).status_code == 404
-    assert o2.post('/api/sessions', {'device_id': S['d1']}).status_code == 404
-    assert o2.patch(f'/api/products/{S["mojito"]}', {'name': 'hacked'}).status_code == 404
-    assert o2.get(f'/api/documents/1').status_code == 404
-    assert o2.get(f'/api/employees/{S["eid"]}').status_code == 404
+    assert o2.post('/api/sessions', {'device_id': S['d1']}).status_code == 403
+    assert o2.patch(f'/api/products/{S["mojito"]}', {'name': 'hacked'}).status_code == 403
+    assert o2.get(f'/api/documents/1').status_code == 403
+    assert o2.get(f'/api/employees/{S["eid"]}').status_code == 403
     assert o2.get('/api/users').get_json()['users'][0]['email'] == 'o2@example.com' and len(o2.get('/api/users').get_json()['users']) == 1
     assert o2.get('/api/reports/summary').get_json()['gross_sales'] == 0
-    assert o2.get('/api/public/menu?lounge=second').get_json()['products'] == []
+    assert o2.get('/api/public/menu?lounge=second').status_code == 403
     # suspension locks the tenant out immediately
     tid = [x for x in ok(pa.get('/api/platform/tenants'))['tenants'] if x['slug'] == 'second'][0]['id']
     ok(pa.post(f'/api/platform/tenants/{tid}/suspend'))

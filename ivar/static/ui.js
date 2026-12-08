@@ -36,6 +36,8 @@ const METHODS = {cash: 'نقداً', card: 'بطاقة', zaincash: 'زين كا�
 async function api(method, url, data) {
   const o = {method, headers: {}, credentials: 'same-origin'};
   if (state.csrf) o.headers['X-CSRF-Token'] = state.csrf;
+  const previewToken = sessionStorage.getItem('ivar_preview_token');
+  if (previewToken) o.headers['X-IVAR-Preview'] = previewToken;
   if (data instanceof FormData) o.body = data;
   else if (data !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(data); }
   let r;
@@ -43,6 +45,10 @@ async function api(method, url, data) {
   let j = null;
   try { j = await r.json(); } catch (e) { /* non-json */ }
   if (!r.ok) {
+    if (r.status === 403 && previewToken && j && (String(j.error || '').includes('انتهت صلاحية المعاينة') || String(j.error || '').includes('رمز المعاينة غير صالح'))) {
+      sessionStorage.removeItem('ivar_preview_token');
+      state.user = null; state.csrf = null; location.hash = '#/login';
+    }
     if (r.status === 401 && state.user) { state.user = null; state.csrf = null; location.hash = '#/login'; }
     if (r.status === 402 && j && j.license_required) setTimeout(() => location.reload(), 300);     // the copy lost its activation (moved / cancelled): back to the activation screen
     const err = new Error((j && j.error) || 'حدث خطأ'); err.status = r.status; throw err;
@@ -59,7 +65,11 @@ function toast(msg, kind) {
 const fail = e => toast(e.message || 'خطأ', 'err');
 async function act(fn, okMsg) { try { const r = await fn(); if (okMsg) toast(okMsg, 'ok'); return r; } catch (e) { fail(e); return undefined; } }
 
-function can(mod, action) { const p = state.user && state.user.perms[mod]; return !!(p && p.includes(action || 'view')); }
+function can(mod, action) {
+  if (state.user && state.user.is_preview && (action || 'view') !== 'view') return false;
+  const p = state.user && state.user.perms[mod];
+  return !!(p && p.includes(action || 'view'));
+}
 
 /* ---------- modal & forms ---------- */
 function modal(title, body, opts = {}) {
@@ -122,7 +132,7 @@ function table(cols, rows, empty = 'لا توجد بيانات') {
 }
 const badge = (t, k) => h('span', {class: 'badge ' + (k ? 'b-' + k : '')}, t);
 const stat = (label, value, sub) => h('div', {class: 'stat'}, h('small', {}, label), h('b', {}, value), sub ? h('small', {}, sub) : null);
-const btn = (t, fn, cls = '') => h('button', {class: 'btn ' + cls, onclick: fn, type: 'button'}, t);
+const btn = (t, fn, cls = '') => h('button', {class: 'btn ' + cls, onclick: fn, type: 'button', disabled: !!(state.user && state.user.is_preview)}, t);
 const rangePicker = (from, to, onchange) => {
   const a = h('input', {type: 'date', value: from, dir: 'ltr'}), b = h('input', {type: 'date', value: to, dir: 'ltr'});
   const go = () => onchange(a.value, b.value);
@@ -181,7 +191,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '12';   // bump with sw.js VER when the interface changes
+const UI_VER = '21';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
