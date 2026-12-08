@@ -810,3 +810,46 @@ html,body{min-width:0}
   .login-home-hero:before,.login-home-hero:after,.login-energy-orb{animation:none}
   .login-water-ripple{display:none}
 }
+
+
+/* Extend the animated water atmosphere across the complete login/setup screen. */
+.auth.login-water-stage{
+  position:relative;
+  isolation:isolate;
+  overflow-x:clip;
+  background:
+    radial-gradient(ellipse at 8% 12%,rgba(34,211,238,.22),transparent 34%),
+    radial-gradient(ellipse at 92% 28%,rgba(124,58,237,.25),transparent 38%),
+    radial-gradient(ellipse at 48% 92%,rgba(37,99,235,.2),transparent 42%),
+    linear-gradient(145deg,#050918 0%,#0b1230 48%,#08091d 100%);
+}
+.auth.login-water-stage:before{
+  content:"";position:absolute;z-index:0;inset:0;pointer-events:none;opacity:.65;
+  background:
+    radial-gradient(ellipse at 22% 38%,rgba(34,211,238,.13),transparent 32%),
+    radial-gradient(ellipse at 78% 68%,rgba(168,85,247,.16),transparent 36%);
+  animation:loginFullAtmosphere 14s ease-in-out infinite alternate;
+}
+.auth.login-water-stage:after{
+  content:"";position:absolute;z-index:0;inset:0;pointer-events:none;opacity:.16;
+  background:linear-gradient(115deg,transparent 20%,rgba(255,255,255,.1) 49%,transparent 68%);
+  background-size:220% 100%;
+  animation:loginFullShimmer 12s linear infinite;
+}
+.auth.login-water-stage>.auth-hero,
+.auth.login-water-stage>.auth-panel{position:relative;z-index:2}
+.auth.login-water-stage .auth-card{
+  background:linear-gradient(145deg,rgba(15,25,54,.72),rgba(12,14,39,.64));
+  border-color:rgba(125,190,255,.28);
+  box-shadow:0 22px 58px rgba(0,0,0,.32),0 0 30px rgba(76,110,255,.1),inset 0 1px 0 rgba(255,255,255,.09);
+}
+.auth.login-water-stage .auth-panel>.small{color:rgba(210,224,255,.72)}
+.auth.login-water-stage .login-water-ripple{z-index:1}
+@keyframes loginFullAtmosphere{
+  from{transform:translate3d(-2%,0,0) scale(.98);opacity:.42}
+  to{transform:translate3d(2%,-1%,0) scale(1.04);opacity:.78}
+}
+@keyframes loginFullShimmer{from{background-position:100% 0}to{background-position:-120% 0}}
+@media(prefers-reduced-motion:reduce){
+  .auth.login-water-stage:before,.auth.login-water-stage:after{animation:none}
+}
