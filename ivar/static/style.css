@@ -159,7 +159,7 @@ input[type=checkbox]{accent-color:var(--acc)}
 .rank{display:grid;gap:12px}.rank .r{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:14px}.rank .prog{grid-column:1/-1}
 
 @media(min-width:700px){.qa{grid-template-columns:repeat(8,minmax(0,1fr))}.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.split{grid-template-columns:1fr 1fr}}
-@media(min-width:1024px){
+@media(min-width:1024px) and (hover:hover) and (pointer:fine){
   .shell{grid-template-columns:clamp(210px,22vw,260px) minmax(0,1fr);padding-bottom:0}.bottom{display:none}
   .side{display:block;background:rgba(10,14,44,.55);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-inline-end:1px solid var(--line);padding:16px 12px;position:sticky;top:0;height:100vh;overflow:auto}
   .side .brand{justify-content:flex-start;padding:4px 8px 14px}.side .brand img{width:38px;height:38px}.side .brand b{font-size:19px}
@@ -659,3 +659,23 @@ img,svg,video,canvas{max-width:100%}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tbl{min-width:560px}
 }
+
+/* Keep touch devices in the mobile layout even when pinch-zoom changes CSS viewport width. */
+@media(hover:none) and (pointer:coarse){
+  .shell{grid-template-columns:minmax(0,1fr)!important;padding-bottom:calc(var(--nav) + 30px + env(safe-area-inset-bottom))!important}
+  .side{display:none!important}
+  .bottom{display:flex!important}
+  .modal{align-items:flex-end!important}
+  .modal>div{border-radius:26px 26px 0 0!important}
+  .home-gaming-hero:before,.home-greeting:before,.home-greeting:after,
+  .laptop-screen:before,.laptop-screen:after,
+  .brand,.brand:after,.brand img,.tb-brand,.tb-brand .tb-pad{
+    animation:none!important;
+  }
+  .home-gaming-hero:before,.home-greeting:before,.home-greeting:after,
+  .laptop-screen:before,.laptop-screen:after,.brand img,.tb-brand .tb-pad{
+    filter:none!important;
+  }
+}
+/* Do not impose a fixed minimum width on a pinch-zoomed mobile layout viewport. */
+html,body{min-width:0}
