@@ -660,12 +660,14 @@ def _tenant_license_request_guard():
     valid_lengths = ((len(public_key) == 32 and len(signature) == 64) if expected_algorithm == 'Ed25519'
                     else (80 <= len(public_key) <= 160 and 64 <= len(signature) <= 80) if expected_algorithm == 'ES256'
                     else False)
-    if (algorithm != expected_algorithm or not valid_lengths or
+    if (algorithm != expected_algorithm or
             hashlib.sha256(public_key).hexdigest() != lic.get('active_device_id') or
-            base64.urlsafe_b64encode(public_key).decode().rstrip('=') != lic.get('active_public_key') or
-            not re.fullmatch(r'[0-9a-fA-F-]{32,64}', nonce) or
+            base64.urlsafe_b64encode(public_key).decode().rstrip('=') != lic.get('active_public_key')):
+        raise ApiError('هذا الجهاز غير مرتبط بترخيص الصالة. اطلب كود استبدال الجهاز من مزوّد النظام.', 403,
+                       device_not_bound=True)
+    if (not valid_lengths or not re.fullmatch(r'[0-9a-fA-F-]{32,64}', nonce) or
             abs(int(time.time() * 1000) - timestamp) > 300000):
-        raise ApiError('هذا الجهاز غير مرتبط بترخيص الصالة. استخدم الجهاز المفعّل أو اطلب كوداً جديداً.', 403,
+        raise ApiError('تعذّر إثبات هوية الجهاز. تحقق من مساعد IVAR Device Helper.', 403,
                        device_proof_required=True)
     query = request.query_string.decode('latin-1')
     body_hash = hashlib.sha256(request.get_data(cache=True) or b'').hexdigest()
