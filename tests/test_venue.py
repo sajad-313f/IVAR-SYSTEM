@@ -960,7 +960,7 @@ def test_old_closed_shifts_are_locked_and_peak_hours_are_computed_in_baghdad_tim
     for oid, ts in ((V['oa'], '2026-01-10T18:10:00Z'), (V['ob'], '2026-01-10T18:40:00Z'), (V['oc'], '2026-01-10T11:00:00Z')):
         con.execute('UPDATE orders SET completed_at=? WHERE id=?', (ts, oid))
     con.commit()
-    pk = ok(m.get('/api/reports/peak?from=2026-01-10&to=2026-01-10'))
+    pk = ok(o.get('/api/reports/peak?from=2026-01-10&to=2026-01-10'))
     assert pk['orders'] == 3 and pk['enough_data'] is False
     h = {x['hour']: x for x in pk['hours']}
     assert (h[21]['orders'], h[21]['revenue']) == (2, 20500) and (h[14]['orders'], h[14]['revenue']) == (1, 900) and h[18]['orders'] == 0
