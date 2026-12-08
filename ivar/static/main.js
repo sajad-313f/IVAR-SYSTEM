@@ -3,11 +3,14 @@
 const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'license', 'maintenance', 'platform', 'account'];
 const PAGE_FEATURES = {lounge: ['sessions', 'devices'], attendance: ['attendance'], performance: ['performance'], license: ['license']};
 const allowed = id => {
+  if (!state.user) return false;
+  // Keep personal account access visible for every non-employee login, even if
+  // a role/feature profile is incomplete; preview sessions never expose it.
+  if (id === 'account') return !state.user.is_preview && state.user.role !== 'employee' && !!PAGES.account;
   const p = PAGES[id];
-  if (!p || p.hidden || !state.user) return false;
+  if (!p || p.hidden) return false;
   const operator = state.user.is_platform_operator === true;
   if (p.platform) return operator;
-  if (state.user.is_preview && id === 'account') return false;
   if (state.user.role === 'platform_super_admin') return id === 'account';
   // The personal owner/developer account keeps its full original application.
   if (operator && ['owner', 'developer_super_admin'].includes(state.user.role)) return true;
