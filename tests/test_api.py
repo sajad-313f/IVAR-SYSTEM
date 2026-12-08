@@ -133,7 +133,8 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     assert staff.get('/api/devices').status_code == 200
     assert staff.get('/api/account/sessions').status_code == 403
     new_order = ok(staff.post('/api/orders'))
-    assert staff.post(f'/api/orders/{new_order[\"id\"]}/pay', {'payments': [{'method': 'cash', 'amount': 1}]}).status_code == 403
+    order_id = new_order['id']
+    assert staff.post(f'/api/orders/{order_id}/pay', {'payments': [{'method': 'cash', 'amount': 1}]}).status_code == 403
     assert staff.put('/api/users/1/permissions', {'perms': {'checkout': ['create']}}).status_code == 403
     # A staff member may change their own permanent password without a forced first-login reset.
     ok(staff.post('/api/account/password', {'current_password': 'Emp-Pass-1234', 'new_password': 'Emp-Final-1234x'}))
