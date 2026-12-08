@@ -1,0 +1,26 @@
+name: iPad Device Companion Build
+
+on:
+  pull_request:
+    paths:
+      - "ios-device-companion/**"
+  push:
+    branches: [main]
+    paths:
+      - "ios-device-companion/**"
+
+jobs:
+  build-ios-simulator:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build IVAR Device for iOS Simulator
+        run: |
+          xcodebuild \
+            -project ios-device-companion/IVARDevice.xcodeproj \
+            -scheme IVARDevice \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -derivedDataPath /tmp/ivar-device-derived \
+            CODE_SIGNING_ALLOWED=NO \
+            build
