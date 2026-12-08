@@ -251,7 +251,7 @@ ROLE_DEFAULTS = {
 # customers or catalogue management. Employee and cashier permissions are fixed by account type.
 EMPLOYEE_DEFAULTS = {'sessions': {'view', 'create'}, 'devices': {'view'}, 'pos': {'view', 'create'}, 'products': {'view'}}
 JOBS = {'employee': 'موظف', 'cashier': 'كاشير'}
-CASHIER_EXTRA = {'checkout': {'view', 'create'}}
+CASHIER_EXTRA = {'sessions': {'edit'}, 'checkout': {'view', 'create'}}
 ROLES = {'owner': 'المالك', 'developer_super_admin': 'مطوّر النظام (Super Admin)', 'manager': 'مدير',
          'employee': 'موظف', 'platform_super_admin': 'مشرف المنصة'}
 STATUSES = {'active': 'نشط', 'suspended': 'موقوف مؤقتاً', 'hidden': 'مخفي',
