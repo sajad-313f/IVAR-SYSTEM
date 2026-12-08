@@ -122,19 +122,23 @@ def test_password_change_and_recovery(env, smtp):
 
 
 # ---------------------------------------------------------------- users & permissions
-def test_employee_three_part_login_and_isolated_permissions(env):
+def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     o = S['owner']
-    assert o.post('/api/users', {'role': 'employee', 'full_name': 'Ahmed Ali', 'password': 'Emp-Pass-1234'}).status_code == 400
-    ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Ahmed Ali Kareem', 'password': 'Emp-Pass-1234'}))
-    ok(o.post('/api/users', {'role': 'cashier', 'full_name': 'Ahmed Ali Kareem', 'password': 'Emp-Pass-5678'}))  # duplicate name OK; this one is a cashier (takes payment)
-    e = Client(env)
-    j = ok(e.login('ahmed ali kareem', 'Emp-Pass-5678'))
-    assert j['user']['must_change_password'] is True
-    # must change the temporary password first
-    assert e.get('/api/devices').status_code == 403
-    ok(e.post('/api/account/password', {'current_password': 'Emp-Pass-5678', 'new_password': 'Emp-Final-5678x'}))
+    ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Ahmed Ali', 'password': 'Emp-Pass-1234'}))
+    ok(o.post('/api/users', {'role': 'cashier', 'full_name': 'Ahmed Ali Kareem', 'password': 'Emp-Pass-5678'}))
+    staff = Client(env)
+    sj = ok(staff.login('Ahmed Ali', 'Emp-Pass-1234'))
+    assert sj['user']['must_change_password'] is False
+    assert sj['user']['role_label'] == 'موظف'
+    assert staff.get('/api/devices').status_code == 200
+    assert staff.get('/api/account/sessions').status_code == 403
+    assert staff.post('/api/orders/1/pay', {'payments': [{'method': 'cash', 'amount': 1}]}).status_code == 403
+    assert staff.put('/api/users/1/permissions', {'perms': {'checkout': ['create']}}).status_code == 403
+    # A staff member may change their own permanent password without a forced first-login reset.
+    ok(staff.post('/api/account/password', {'current_password': 'Emp-Pass-1234', 'new_password': 'Emp-Final-1234x'}))
     e2 = Client(env)
-    ok(e2.login('Ahmed Ali Kareem', 'Emp-Final-5678x'))
+    ok(e2.login('Ahmed Ali Kareem', 'Emp-Pass-5678'))
+    assert e2.get('/api/me').get_json()['user']['role_label'] == 'كاشير'
     S['emp'] = e2
     for url in ('/api/users', '/api/employees', '/api/payroll', '/api/reports/summary', '/api/audit', '/api/suppliers',
                 '/api/maintenance/diagnostics', '/api/settings'):
@@ -357,7 +361,7 @@ def test_exports_csv_and_xlsx_with_permissions(env):
 # ---------------------------------------------------------------- HR
 def test_employee_records_attendance_payroll_performance(env):
     o, e = S['owner'], S['emp']
-    ok(o.post('/api/employees', {'full_name': 'Ahmed Ali Kareem', 'job_title': 'كاشير', 'base_salary': 600000, 'password': 'Emp-Pass-9999',
+    ok(o.post('/api/employees', {'full_name': 'Ahmed Ali Kareem', 'account_type': 'cashier', 'job_title': 'كاشير', 'base_salary': 600000, 'password': 'Emp-Pass-9999',
                                  'phone': '0770'}))
     row = [x for x in ok(o.get('/api/employees'))['employees'] if x['has_login']][0]
     eid = row['id']
