@@ -1050,6 +1050,8 @@ def order_view(o):
 
 def _order(oid, states=None):
     o = own('orders', oid, 'الطلب')
+    if (g.user['role'] == 'employee' and g.user.get('job') != 'cashier' and not o.get('device_id')):
+        raise ApiError('حساب الموظف مخصص لطلبات الطاولات فقط', 403)
     if states and o['status'] not in states:
         raise ApiError('لا يمكن هذا الإجراء على طلب بحالة: ' + o['status'])
     return o
@@ -1074,12 +1076,16 @@ def orders_list():
     for r in rows:
         r['paid'] = paid.get(r['id'], 0)
         r['items_count'] = qone('SELECT COUNT(*) c FROM order_items WHERE order_id=?', (r['id'],))['c']
+    if g.user['role'] == 'employee' and g.user.get('job') != 'cashier':
+        rows = [r for r in rows if r.get('device_id') is not None]
     return jsonify({'orders': rows})
 
 
 @bp.post('/orders')
 @need('pos', 'create')
 def orders_create():
+    if g.user['role'] == 'employee' and g.user.get('job') != 'cashier':
+        raise ApiError('الموظف يضيف الطلبات من داخل الطاولة فقط', 403)
     d = body()
     cust = own('customers', d['customer_id'], 'العميل') if d.get('customer_id') else None
     oid = new_order('cashier', cust['id'] if cust else None, note=clean(d.get('note'), 200))
