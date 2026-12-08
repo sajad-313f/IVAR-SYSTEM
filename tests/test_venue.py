@@ -706,7 +706,8 @@ def test_login_screen_staff_list_is_off_by_default_hides_contact_details_and_sig
     assert 'List Pick Test' in [s['name'] for s in j['staff']]
     assert all(set(s) == {'id', 'name', 'role', 'role_label'} and s['role'] in ('owner', 'manager', 'employee') for s in j['staff'])
     assert '@' not in json.dumps(j, ensure_ascii=False)                                                  # no emails leak
-    assert ok(pub.get('/api/login/staff'))['enabled'] is False                                          # no lounge named + several lounges = no list
+    root_list = ok(pub.get('/api/login/staff'))
+    assert root_list['enabled'] is True and root_list['staff'] and root_list['business_name']              # root login resolves the primary installation
     c = Client(env)
     assert c.post('/api/login', {'user_id': uid, 'password': 'wrong'}).status_code == 401
     r = c.post('/api/login', {'user_id': uid, 'password': 'List-Pick-1234x'})
@@ -835,7 +836,7 @@ def test_till_purchases_lower_the_expected_cash_and_late_entries_fix_a_closed_sh
     V['hk'] = ok(o.post('/api/products', {'name': 'أركيلة اختبار', 'price': 5000, 'cost': 1500, 'category_id': cats['الأراكيل']}))['id']
     V['cake'] = ok(o.post('/api/products', {'name': 'كيك اختبار', 'price': 3000, 'cost': 1000, 'category_id': cats['التحلاية']}))['id']
     cashier_id, c = staff(env, 'Till Cashier One')
-    mgr_id, m = staff(env, 'Till Manager One', {'shifts': ['view', 'create', 'delete']}, role='manager')
+    mgr_id, m = staff(env, 'Till Manager One', {'shifts': ['view', 'create', 'delete'], 'pos': ['view']}, role='manager')
     V.update(cashier=c, mgr=m, cashier_id=cashier_id)
     assert c.get('/api/shifts').status_code == 403 and c.post('/api/till/purchases', {}).status_code == 403     # a cashier cannot record or see this
     ok(c.post('/api/register/open', {'opening_amount': 50000}))
