@@ -214,7 +214,7 @@ def test_kitchen_queue_and_prep_status(env):
     assert [o for o in ok(o.get('/api/kitchen'))['orders'] if o['order_id'] == oid][0]['items'][0]['prep_status'] == 'ready'
     ok(o.post(f"/api/kitchen/items/{it['id']}/status", {'status': 'served'}))
     assert not [o for o in ok(o.get('/api/kitchen'))['orders'] if o['order_id'] == oid]            # served items leave the screen
-    assert e.post('/api/kitchen/items/99999/status', {'status': 'ready'}).status_code == 404
+    assert o.post('/api/kitchen/items/99999/status', {'status': 'ready'}).status_code == 404
     V['kitchen_order'] = oid
 
 
