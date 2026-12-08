@@ -164,7 +164,7 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     ok(e2.post(f'/api/sessions/{cash_session["id"]}/stop'))
     ok(o.post(f'/api/orders/{cash_session["order_id"]}/cancel', {'reason': 'test cleanup'}))
     S['emp'] = e2
-    for url in ('/api/users', '/api/employees', '/api/payroll', '/api/settings', '/api/audit', '/api/suppliers',
+    for url in ('/api/users', '/api/employees', '/api/payroll', '/api/reports/summary', '/api/audit', '/api/suppliers',
                 '/api/maintenance/diagnostics', '/api/settings'):
         assert e2.get(url).status_code == 403, url
     assert e2.get('/api/devices').status_code == 200
@@ -607,6 +607,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/reports/products').status_code == 403
     assert o2.get('/api/reports/games').status_code == 403
     assert o2.get('/api/reports/staff').status_code == 403
+    assert o2.get('/api/settings').status_code == 403
     assert o2.get('/api/register').status_code == 403
     assert o2.get('/api/expenses').status_code == 403
     assert o2.get('/api/payroll').status_code == 403
