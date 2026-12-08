@@ -191,10 +191,17 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '34';   // bump with sw.js VER when the interface changes
+const UI_VER = '35';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => {
   const viewport = h('div', {class: 'brand-marquee-viewport', 'aria-label': 'اسم النظام والتاريخ والوقت'});
+  const atmosphere = h('div', {class: 'brand-ticker-atmosphere', 'aria-hidden': 'true'},
+    h('span', {class: 'brand-ticker-fog brand-ticker-fog-one'}),
+    h('span', {class: 'brand-ticker-fog brand-ticker-fog-two'}),
+    h('span', {class: 'brand-ticker-bolt brand-ticker-bolt-one'}),
+    h('span', {class: 'brand-ticker-bolt brand-ticker-bolt-two'}),
+    h('span', {class: 'brand-ticker-geometry brand-ticker-geometry-one'}),
+    h('span', {class: 'brand-ticker-geometry brand-ticker-geometry-two'}));
   const track = h('div', {class: 'brand-marquee-track'});
   const makeGroup = () => {
     const dateTime = h('span', {class: 'brand-date-time', dir: 'rtl'});
@@ -205,7 +212,7 @@ const brandEl = name => {
   };
   const first = makeGroup();
   track.append(first);
-  viewport.append(track);
+  viewport.append(atmosphere, track);
   const updateDateTime = () => {
     const now = new Date();
     const date = new Intl.DateTimeFormat('ar-IQ', {timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}).format(now);
