@@ -1064,9 +1064,9 @@ html,body{min-width:0}
   white-space:nowrap;
   direction:ltr;
 }
-.auth.login-water-stage .brand-marquee-name,
-.auth.login-water-stage .brand-date-time,
-.auth.login-water-stage .brand-marquee-separator{flex:0 0 auto}
+.brand .brand-marquee-name,
+.brand .brand-date-time,
+.brand .brand-marquee-separator{flex:0 0 auto}
 .auth.login-water-stage .brand-marquee-name{
   font-size:clamp(17px,2.2vw,23px);
   font-weight:800;
@@ -1095,58 +1095,58 @@ html,body{min-width:0}
 
 
 /* Subtle endless storm atmosphere for the login ticker: soft fog, geometric lightning and glints. */
-.auth.login-water-stage .brand-marquee-viewport{
+.brand .brand-marquee-viewport{
   isolation:isolate;
-  background:linear-gradient(90deg,rgba(7,12,30,.22),rgba(38,22,76,.12),rgba(7,12,30,.22));
+  background:linear-gradient(90deg,rgba(7,12,30,.32),rgba(38,22,76,.22),rgba(7,12,30,.32));
   border-radius:12px;
 }
-.auth.login-water-stage .brand-ticker-atmosphere{
+.brand .brand-ticker-atmosphere{
   position:absolute;
   inset:0;
-  z-index:2;
+  z-index:0;
   overflow:hidden;
   pointer-events:none;
   border-radius:inherit;
 }
-.auth.login-water-stage .brand-ticker-fog{
+.brand .brand-ticker-fog{
   position:absolute;
   inset:-90% -35%;
   display:block;
-  opacity:.2;
-  filter:blur(10px);
+  opacity:.38;
+  filter:blur(9px);
   background:
     radial-gradient(ellipse at 18% 55%,rgba(139,92,246,.46),transparent 33%),
     radial-gradient(ellipse at 62% 40%,rgba(34,211,238,.3),transparent 34%),
     radial-gradient(ellipse at 88% 65%,rgba(99,102,241,.38),transparent 30%);
   animation:tickerFogDrift 13s ease-in-out infinite alternate;
 }
-.auth.login-water-stage .brand-ticker-fog-two{
-  opacity:.13;
-  filter:blur(15px);
+.brand .brand-ticker-fog-two{
+  opacity:.25;
+  filter:blur(13px);
   transform:translateX(30%);
   animation:tickerFogDriftTwo 18s ease-in-out infinite alternate;
 }
-.auth.login-water-stage .brand-ticker-bolt{
+.brand .brand-ticker-bolt{
   position:absolute;
   top:-8px;
   display:block;
   width:24px;
   height:42px;
   opacity:0;
-  background:linear-gradient(180deg,rgba(219,234,254,.95),rgba(34,211,238,.86) 45%,rgba(167,139,250,.7));
+  background:linear-gradient(180deg,rgba(255,255,255,1),rgba(34,211,238,.98) 45%,rgba(167,139,250,.92));
   clip-path:polygon(48% 0,100% 0,65% 39%,93% 39%,22% 100%,40% 53%,8% 53%);
-  filter:drop-shadow(0 0 4px rgba(103,232,249,.95)) drop-shadow(0 0 10px rgba(139,92,246,.8));
+  filter:drop-shadow(0 0 6px rgba(103,232,249,1)) drop-shadow(0 0 14px rgba(139,92,246,.95));
   animation:tickerLightningFlash 6.8s linear infinite;
 }
-.auth.login-water-stage .brand-ticker-bolt-one{left:17%;animation-delay:-1.4s}
-.auth.login-water-stage .brand-ticker-bolt-two{
+.brand .brand-ticker-bolt-one{left:17%;animation-delay:-1.4s}
+.brand .brand-ticker-bolt-two{
   left:76%;
   width:16px;
   height:31px;
   animation-delay:-4.1s;
   animation-duration:8.2s;
 }
-.auth.login-water-stage .brand-ticker-geometry{
+.brand .brand-ticker-geometry{
   position:absolute;
   display:block;
   width:17px;
@@ -1157,15 +1157,15 @@ html,body{min-width:0}
   box-shadow:0 0 9px rgba(34,211,238,.28),inset 0 0 7px rgba(139,92,246,.18);
   animation:tickerGeometryFloat 7s ease-in-out infinite;
 }
-.auth.login-water-stage .brand-ticker-geometry-one{left:43%;top:4px;animation-delay:-2s}
-.auth.login-water-stage .brand-ticker-geometry-two{
+.brand .brand-ticker-geometry-one{left:43%;top:4px;animation-delay:-2s}
+.brand .brand-ticker-geometry-two{
   left:91%;top:10px;width:10px;height:10px;
   border-color:rgba(196,181,253,.7);
   animation-delay:-5s;
   animation-duration:9s;
 }
-.auth.login-water-stage .brand-marquee-track{z-index:1}
-.auth.login-water-stage .brand-marquee-group{position:relative}
+.brand .brand-marquee-track{z-index:1}
+.brand .brand-marquee-group{position:relative}
 .auth.login-water-stage .brand-marquee-name,
 .auth.login-water-stage .brand-date-time,
 .auth.login-water-stage .brand-marquee-separator{
@@ -1181,9 +1181,9 @@ html,body{min-width:0}
 }
 @keyframes tickerLightningFlash{
   0%,8%,11%,100%{opacity:0}
-  9%{opacity:.82}
-  10%{opacity:.18}
-  10.5%{opacity:.95}
+  9%{opacity:1}
+  10%{opacity:.35}
+  10.5%{opacity:1}
   12%{opacity:0}
 }
 @keyframes tickerGeometryFloat{
@@ -1191,11 +1191,11 @@ html,body{min-width:0}
   35%,65%{opacity:.72;transform:translate3d(0,-3px,0) rotate(135deg) scale(1)}
 }
 @media(prefers-reduced-motion:reduce){
-  .auth.login-water-stage .brand-ticker-fog,
-  .auth.login-water-stage .brand-ticker-bolt,
-  .auth.login-water-stage .brand-ticker-geometry{animation:none;opacity:.12}
+  .brand .brand-ticker-fog,
+  .brand .brand-ticker-bolt,
+  .brand .brand-ticker-geometry{animation:none;opacity:.2}
 }
 @media(hover:none) and (pointer:coarse){
-  .auth.login-water-stage .brand-ticker-fog{filter:blur(7px);opacity:.14}
-  .auth.login-water-stage .brand-ticker-bolt{filter:drop-shadow(0 0 4px rgba(103,232,249,.6));}
+  .brand .brand-ticker-fog{filter:blur(7px);opacity:.24}
+  .brand .brand-ticker-bolt{filter:drop-shadow(0 0 5px rgba(103,232,249,.85));}
 }
