@@ -5,12 +5,20 @@
 page('reports', {title: 'التقارير', icon: '📊', perm: ['reports', 'view'], async render(root, _a, st = {tab: 'summary', from: today(), to: today()}) {
   const body = h('div', {}), re = o => PAGES.reports.render(root, null, {...st, ...o});
   const q = `from=${st.from}&to=${st.to}`;
+  const reportTabs = [['summary', 'الملخص المالي'],
+    ...(can('products', 'view') ? [['products', 'المنتجات']] : []),
+    ...(can('pos', 'view') || can('sessions', 'view') ? [['hours', 'أوقات الزخم']] : []),
+    ...(can('sessions', 'view') ? [['games', 'الألعاب']] : []),
+    ...(can('devices', 'view') ? [['devices', 'الأجهزة']] : []),
+    ...(can('employees', 'view') ? [['staff', 'الموظفون']] : []),
+    ...(can('pos', 'view') ? [['depts', 'الأقسام']] : [])];
+  if (!reportTabs.some(([key]) => key === st.tab)) st = {...st, tab: 'summary'};
   if (st.tab === 'summary') {
     const s = await GET('/api/reports/summary?' + q), d = s.department_revenue;
     body.append(h('div', {class: 'grid'}, stat('الإيراد (بعد المرتجعات)', money(s.revenue)), stat('الربح الإجمالي', money(s.gross_profit)), stat('الربح التشغيلي', money(s.operating_profit)), stat('عدد الفواتير', s.orders)),
       h('div', {class: 'card', style: 'margin-top:10px'}, table([{t: 'البند', k: 't'}, {t: 'المبلغ', f: r => h('span', {}, r.v)}], [
         {t: 'المبيعات الإجمالية', v: money(s.gross_sales)}, {t: 'الخصومات (مشمولة أعلاه)', v: money(s.discounts)}, {t: `المرتجعات (${s.returns_count})`, v: '- ' + money(s.returns)}, {t: 'كلفة البضاعة المباعة', v: money(s.cogs)},
-        {t: 'المصاريف التشغيلية', v: money(s.operating_expenses)}, {t: 'مشتريات من الدخل (مستلزمات) — مصروف', v: money(s.till_expenses)}, {t: 'بضاعة بيع اشتُريت من الدخل (كلفتها تُحسب عند البيع)', v: money(s.till_goods)}, {t: 'الرواتب المدفوعة', v: money(s.payroll_paid)}, {t: 'الهدر والتلف', v: money(s.waste_cost)}, {t: 'مشتريات الأصول (خارج الربح التشغيلي)', v: money(s.asset_purchases_excluded)}, {t: 'مستحقات الموردين', v: money(s.supplier_liabilities)}])),
+        {t: 'المصاريف التشغيلية', v: money(s.operating_expenses)}, {t: 'مشتريات من الدخل (مستلزمات) — مصروف', v: money(s.till_expenses)}, {t: 'بضاعة بيع اشتُريت من الدخل (كلفتها تُحسب عند البيع)', v: money(s.till_goods)}, {t: 'الرواتب المدفوعة', v: money(s.payroll_paid)}, {t: 'الهدر والتلف', v: money(s.waste_cost)}, {t: 'مشتريات الأصول (خارج الربح التشغيلي)', v: money(s.asset_purchases_excluded)}, ...(can('suppliers', 'view') ? [{t: 'مستحقات الموردين', v: money(s.supplier_liabilities)}] : [])])),
       h('div', {class: 'card'}, h('h3', {}, 'إيراد الأقسام'), table([{t: 'القسم', f: r => T[r[0]] || r[0]}, {t: 'المبلغ', f: r => money(r[1])}], Object.entries(d))),
       s.by_method && Object.keys(s.by_method).length ? h('div', {class: 'card'}, h('h3', {}, 'طرق الدفع'), table([{t: 'الطريقة', f: r => METHODS[r[0]] || r[0]}, {t: 'المبلغ', f: r => money(r[1])}], Object.entries(s.by_method))) : '',
       s.registers.length ? h('div', {class: 'card'}, h('h3', {}, 'الصناديق'), table([{t: 'الكاشير', k: 'cashier'}, {t: 'المتوقع', f: r => money(r.expected_amount)}, {t: 'المعدود', f: r => money(r.counted_amount)}, {t: 'الفرق', f: r => h('span', {style: r.diff ? 'color:var(--bad)' : ''}, money(r.diff))}], s.registers.filter(r => r.status === 'closed'))) : '',
@@ -38,7 +46,7 @@ page('reports', {title: 'التقارير', icon: '📊', perm: ['reports', 'vie
   if (can('reports', 'export')) ex.push(btn('Excel', () => download(`/api/export/${st.tab === 'products' ? 'products' : 'summary'}?format=xlsx&${q}`), 'sm'), btn('CSV', () => download(`/api/export/${st.tab === 'products' ? 'products' : 'sales'}?format=csv&${q}`), 'sm'));
   ex.push(btn('طباعة / PDF', () => window.print(), 'sm'));
   clear(root).append(h('h1', {}, 'التقارير'), rangePicker(st.from, st.to, (a, b) => re({from: a, to: b})), h('div', {style: 'height:8px'}),
-    tabs([['summary', 'الملخص المالي'], ['products', 'المنتجات'], ['hours', 'أوقات الزخم'], ['games', 'الألعاب'], ['devices', 'الأجهزة'], ['staff', 'الموظفون'], ['depts', 'الأقسام']], st.tab, k => re({tab: k})), body, h('div', {class: 'row noprint', style: 'margin-top:10px'}, ex));
+    tabs(reportTabs, st.tab, k => re({tab: k})), body, h('div', {class: 'row noprint', style: 'margin-top:10px'}, ex));
 }});
 
 /* ---------------- printers ---------------- */
