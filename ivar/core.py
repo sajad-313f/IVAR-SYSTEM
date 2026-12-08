@@ -265,9 +265,21 @@ def role_label(u):
     return ROLES.get(u['role'])
 
 
+def is_platform_operator(user_id):
+    return bool(user_id and qone('SELECT 1 FROM platform_operators WHERE user_id=?', (user_id,)))
+
+
+def feature_enabled(tenant_id, feature_key):
+    row = qone('SELECT enabled FROM tenant_features WHERE tenant_id=? AND feature_key=?', (tenant_id, feature_key))
+    return row is None or bool(row['enabled'])
+
+
 def perms_of(user):
     if user['role'] in ('owner', 'developer_super_admin'):
-        return {m: set(ACTIONS) for m in MODULES}
+        all_perms = {m: set(ACTIONS) for m in MODULES}
+        if is_platform_operator(user['id']):
+            return all_perms
+        return {m: actions for m, actions in all_perms.items() if feature_enabled(user['tenant_id'], m)}
     if user['role'] == 'platform_super_admin':
         return {}
     base = EMPLOYEE_DEFAULTS if user['role'] == 'employee' else ROLE_DEFAULTS
@@ -580,6 +592,7 @@ def init_app(app):
         g.user = None
         g.sess = None
         g.perms = {}
+        g.preview = False
         if not request.path.startswith('/api/'):
             return
         tok = request.cookies.get('ivar_session')
@@ -591,7 +604,23 @@ def init_app(app):
                 tn = qone('SELECT status FROM tenants WHERE id=?', (u['tenant_id'],)) if u and u['tenant_id'] else None
                 if u and u['status'] == 'active' and (tn is None or tn['status'] == 'active'):
                     g.user, g.sess, g.perms = u, s, perms_of(u)
+                    preview_token = request.headers.get('X-IVAR-Preview', '')
+                    if preview_token:
+                        ph = hashlib.sha256(preview_token.encode()).hexdigest()
+                        pv = qone('SELECT * FROM platform_preview_sessions WHERE token_hash=? AND operator_id=? AND revoked=0 AND expires_at>?',
+                                  (ph, u['id'], now()))
+                        if not pv or not is_platform_operator(u['id']):
+                            raise ApiError('رابط المعاينة غير صالح أو منتهي', 403)
+                        target = qone("SELECT * FROM users WHERE tenant_id=? AND role='owner' AND status='active' ORDER BY id LIMIT 1",
+                                      (pv['tenant_id'],))
+                        if not target:
+                            raise ApiError('لا يوجد حساب مالك نشط لهذا الزبون', 404)
+                        g.preview = True
+                        g.user = target
+                        g.perms = perms_of(target)
                     run('UPDATE sessions SET last_seen=? WHERE id=?', (now(), s['id']))
+        if g.preview and request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+            raise ApiError('المعاينة للقراءة فقط — لا يمكن تعديل بيانات الزبون', 403)
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path not in PUBLIC_POST:
             if g.user and not hmac.compare_digest(request.headers.get('X-CSRF-Token', ''), g.sess['csrf']):
                 raise ApiError('رمز الحماية غير صالح، أعد تحميل الصفحة', 403)
