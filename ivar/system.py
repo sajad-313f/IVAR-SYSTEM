@@ -336,6 +336,10 @@ def tenants_create():
     run('INSERT INTO branches(tenant_id,name) VALUES(?,?)', (tid, 'الفرع الرئيسي'))
     run('INSERT INTO warehouses(tenant_id,name) VALUES(?,?)', (tid, 'المخزن الرئيسي'))
     seed_categories(tid)
+    # Advanced platform-level modules start hidden in sold copies and can be released individually per customer.
+    for feature_key in ('assistant', 'maintenance', 'audit', 'branches'):
+        run('INSERT INTO tenant_features(tenant_id,feature_key,enabled,version,updated_at,updated_by) VALUES(?,?,?,?,?,?)',
+            (tid, feature_key, 0, 1, now(), g.user['id']))
     uid = run('INSERT INTO users(tenant_id,role,email,full_name,name_norm,password_hash,must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?)',
               (tid, 'owner', email, oname, norm_name(oname), hash_pw(secrets.token_urlsafe(24)), 1, now())).lastrowid
     tok = make_token(uid, 'password_reset', hours=72)
