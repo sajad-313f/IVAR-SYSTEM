@@ -1,22 +1,24 @@
-# IVAR Device — iPad companion source
+# IVAR Device — iPad companion
 
-This is a small native iPadOS shell used only to provide hardware-backed device identity to the IVAR GAMING web system. The business UI and data remain on the existing IVAR server; this app does not create a second database.
+This is a small native iPadOS shell used only to provide hardware-backed device identity to IVAR GAMING. The business UI and data remain on the existing IVAR server; this app does not create a second database.
 
-## Build with Xcode
+## Configure and build
 
-1. On a Mac with Xcode 15 or newer, create a new **iOS App** project named `IVARDevice` using SwiftUI.
-2. Set the deployment target to iOS/iPadOS 16 or newer.
-3. Replace the generated app source with `IVARDeviceApp.swift`.
-4. Change `IVARDeviceConfig.serverURL` to the exact HTTPS URL of the customer's IVAR installation.
-5. Set a unique Bundle Identifier and select the customer's signing team.
-6. Build and install on the iPad.
+1. On a Mac with Xcode 15 or newer, open `IVARDevice.xcodeproj` in this folder.
+2. Open `IVARDeviceApp.swift` and set `IVARDeviceConfig.serverURL` to the exact HTTPS address used by the customer installation.
+3. In the target's Signing & Capabilities, select the signing team and set a unique Bundle Identifier if needed.
+4. Select an iPad simulator to compile, or a connected iPad to install with the chosen signing identity.
+5. For a simulator-only compile:
+   ```bash
+   xcodebuild -project IVARDevice.xcodeproj -scheme IVARDevice -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+   ```
 
-The app uses a Secure Enclave P-256 signing key. Its opaque key representation is stored in Keychain with `AfterFirstUnlockThisDeviceOnly`; it is not synced to iCloud or exported. The browser-side JavaScript bridge only receives the public key and signatures.
+The app uses a Secure Enclave P-256 signing key. Its opaque key representation is stored in Keychain with `AfterFirstUnlockThisDeviceOnly`; it is not synced to iCloud or exported. The browser-side JavaScript bridge only receives the public key and signatures. The backend verifies ES256 signatures for activation and subsequent API requests.
 
-## Important behavior
+## Important behavior and limitations
 
-- The iPad customer must open IVAR inside this companion app. iPadOS Safari cannot access another app's private Secure Enclave key or run a background localhost helper. This is an OS security boundary, not a browser setting.
+- The customer must open IVAR inside this companion app. iPadOS Safari cannot access another app's private Secure Enclave key or run a background localhost helper. This is an OS security boundary, not a browser setting.
 - The companion restricts web navigation to the configured HTTPS host.
 - Reinstalling the app, erasing the iPad, or losing the device-only Keychain item can require a replacement activation code.
-- The project source is not a signed IPA. Building and installing it requires Xcode and an Apple signing identity. Do not distribute an unsigned build or promise Safari activation.
+- The Xcode project and source are included, but no signed IPA is produced by this repository workflow. Building and installing on a physical iPad requires Xcode and an Apple signing identity.
 - This is a licensing companion shell, not a claim that the whole IVAR GAMING system has been rewritten as a fully native iPad app.
