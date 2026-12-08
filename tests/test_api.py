@@ -664,7 +664,7 @@ def test_tenant_isolation_idor(env):
     tid = [x for x in ok(pa.get('/api/platform/tenants'))['tenants'] if x['slug'] == 'second'][0]['id']
     # Per-customer licensing is isolated and only the platform operator can manage it.
     info = ok(pa.get(f'/api/platform/tenants/{tid}/license'))
-    assert info['license'] is None
+    assert info['license']['status'] == 'unissued'
     issued = ok(pa.post(f'/api/platform/tenants/{tid}/license/issue', {}))
     assert issued['generation'] == 1 and issued['activation_code'].startswith('IVG-')
     assert pa.get(f'/api/platform/tenants/{tid}/license').get_json()['license']['status'] == 'pending'
