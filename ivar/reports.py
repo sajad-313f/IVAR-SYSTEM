@@ -83,17 +83,22 @@ def top_products(a, b, limit=10, department=None, employee_id=None, category_id=
 @need('dashboard', 'view')
 def dashboard():
     t = T()
-    out = {'active_sessions': qone("SELECT COUNT(*) c FROM game_sessions WHERE tenant_id=? AND status IN ('active','paused')", (t,))['c'],
-           'devices': qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (t,))['c'],
-           'open_orders': qone("SELECT COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('open','cancel_requested')", (t,))['c'],
-           'pending_qr': qone("SELECT COUNT(*) c FROM orders WHERE tenant_id=? AND status='pending_review'", (t,))['c'],
-           'broken_devices': qone("SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1 AND status IN ('broken','maintenance')", (t,))['c']}
+    out = {}
+    if has('sessions', 'view'):
+        out['active_sessions'] = qone("SELECT COUNT(*) c FROM game_sessions WHERE tenant_id=? AND status IN ('active','paused')", (t,))['c']
+    if has('devices', 'view'):
+        out['devices'] = qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (t,))['c']
+        out['broken_devices'] = qone("SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1 AND status IN ('broken','maintenance')", (t,))['c']
+    if has('pos', 'view'):
+        out['open_orders'] = qone("SELECT COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('open','cancel_requested')", (t,))['c']
+        out['pending_qr'] = qone("SELECT COUNT(*) c FROM orders WHERE tenant_id=? AND status='pending_review'", (t,))['c']
     if has('reports', 'view'):
         today = today_local()
         s = summary(today, today)
         out['today'] = s
         out['week'] = [summary(d, d) for d in [(local_now() - timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6, -1, -1)]]
-        out['top_products'] = top_products(*day_range(today, today), limit=5)
+        if has('products', 'view'):
+            out['top_products'] = top_products(*day_range(today, today), limit=5)
         hrs = [0] * 24       # completed orders per Baghdad hour over the last 14 days (UTC+3, no DST)
         for r in qall("SELECT CAST(substr(completed_at,12,2) AS INTEGER) hh,COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('completed','refunded') "
                       "AND completed_at>=? GROUP BY hh", (t, iso(now_dt() - timedelta(days=14)))):
