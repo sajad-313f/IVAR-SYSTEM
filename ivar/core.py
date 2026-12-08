@@ -614,6 +614,68 @@ def own(table, rid, label='السجل', extra=''):
     return r
 
 
+
+def _tenant_license_request_guard():
+    """Enforce one-device licensing for every authenticated customer API request."""
+    if not g.get('user') or current_app.testing:
+        return
+    if qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
+        return
+    tid = g.user.get('tenant_id')
+    if not tid:
+        return
+    lic = qone('SELECT * FROM tenant_licenses WHERE tenant_id=?', (tid,))
+    if not lic:
+        return
+    path = request.path
+    status = lic['status']
+    if status != 'active':
+        allowed = {'/api/me', '/api/status', '/api/login', '/api/logout', '/api/account/password',
+                   '/api/license/status', '/api/license/customer/status',
+                   '/api/license/customer/challenge', '/api/license/customer/activate'}
+        if path in allowed and status in ('unissued', 'pending'):
+            return
+        if path in {'/api/me', '/api/status', '/api/logout', '/api/license/status', '/api/license/customer/status'} and status == 'suspended':
+            return
+        raise ApiError('نسخة الصالة غير مفعّلة على جهاز. أدخل كود التفعيل من قسم الترخيص.', 402,
+                       tenant_license_required=True)
+    if path == '/api/license/customer/status':
+        return
+    try:
+        public_value = request.headers.get('X-IVAR-Device-Public-Key', '')
+        signature_value = request.headers.get('X-IVAR-Device-Signature', '')
+        public_key = base64.urlsafe_b64decode(public_value + '=' * (-len(public_value) % 4))
+        signature = base64.urlsafe_b64decode(signature_value + '=' * (-len(signature_value) % 4))
+        timestamp = int(request.headers.get('X-IVAR-Device-Timestamp', '0'))
+        nonce = request.headers.get('X-IVAR-Device-Nonce', '')
+    except Exception:
+        raise ApiError('تعذّر إثبات هوية الجهاز. شغّل مساعد IVAR Device Helper.', 403,
+                       device_proof_required=True)
+    if (len(public_key) != 32 or len(signature) != 64 or
+            hashlib.sha256(public_key).hexdigest() != lic.get('active_device_id') or
+            base64.urlsafe_b64encode(public_key).decode().rstrip('=') != lic.get('active_public_key') or
+            not re.fullmatch(r'[0-9a-fA-F-]{32,64}', nonce) or
+            abs(int(time.time() * 1000) - timestamp) > 300000):
+        raise ApiError('هذا الجهاز غير مرتبط بترخيص الصالة. استخدم الجهاز المفعّل أو اطلب كوداً جديداً.', 403,
+                       device_proof_required=True)
+    query = request.query_string.decode('latin-1')
+    message = (f'IVAR-API-REQUEST-v1\\n{request.method}\\n{request.path}\\n{query}\\n'
+               f'{timestamp}\\n{nonce}').encode('utf-8')
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)
+    except Exception:
+        raise ApiError('فشل التحقق من توقيع الجهاز. أعد تحميل الصفحة وحاول مرة أخرى.', 403,
+                       device_proof_required=True)
+    if qone('SELECT 1 FROM tenant_license_request_nonces WHERE nonce=?', (nonce,)):
+        raise ApiError('تم رفض طلب مكرر لحماية الترخيص.', 403, device_proof_required=True)
+    run('DELETE FROM tenant_license_request_nonces WHERE created_at<?',
+        (iso(now_dt() - timedelta(minutes=10)),))
+    run('INSERT INTO tenant_license_request_nonces(nonce,tenant_id,created_at) VALUES(?,?,?)',
+        (nonce, tid, now()))
+
+
+
 def init_app(app):
     app.config.setdefault('DEV', os.environ.get('IVAR_DEV') == '1')
     app.config.setdefault('DB_PATH', os.environ.get('IVAR_DB') or os.path.join(os.path.dirname(HERE), 'instance', 'ivar.db'))
@@ -645,6 +707,7 @@ def init_app(app):
                 if u and u['status'] == 'active' and (tn is None or tn['status'] == 'active'):
                     g.user, g.sess, g.perms = u, s, perms_of(u)
                     run('UPDATE sessions SET last_seen=? WHERE id=?', (now(), s['id']))
+        _tenant_license_request_guard()
         preview_token = request.headers.get('X-IVAR-Preview', '').strip()
         if preview_token:
             if not g.user or not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
