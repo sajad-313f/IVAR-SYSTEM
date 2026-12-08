@@ -332,7 +332,7 @@ def owner_or_dev(f):
             raise ApiError('يجب تسجيل الدخول', 401)
         if g.user['role'] not in ('owner', 'developer_super_admin'):
             raise ApiError('هذا الإجراء للمالك أو مطوّر النظام فقط', 403)
-        if g.user.get('tenant_id') and not feature_enabled(g.user['tenant_id'], 'users'):
+        if g.user.get('tenant_id') and not is_platform_operator(g.user['id']) and not feature_enabled(g.user['tenant_id'], 'users'):
             raise ApiError('ميزة المستخدمين غير مفعّلة لهذه النسخة', 403)
         return f(*a, **k)
     return w
