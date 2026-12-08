@@ -522,3 +522,39 @@ a.btn{text-decoration:none;color:var(--text)}
   .lounge-laptop{width:min(100%,340px)}
   .laptop-screen{min-height:105px}
 }
+
+
+/* Subtle animated electric arcs: occasional soft flicker, never a constant strobe. */
+.home-gaming-hero:before{animation:homeElectricGlow 7.5s ease-in-out infinite}
+.laptop-screen:before{animation:laptopElectricGlow 6.8s ease-in-out infinite}
+.laptop-screen:after{
+  content:"";position:absolute;z-index:-1;right:13%;top:12%;width:28px;height:76%;
+  opacity:0;pointer-events:none;
+  background:linear-gradient(180deg,rgba(125,211,252,.95),rgba(129,140,248,.65));
+  clip-path:polygon(56% 0,100% 0,67% 39%,91% 39%,23% 100%,40% 53%,10% 53%);
+  filter:drop-shadow(0 0 7px rgba(56,189,248,.8));
+  animation:homeLightningFlash 6.8s linear infinite;
+}
+@keyframes homeElectricGlow{
+  0%,12%,15%,48%,51%,100%{opacity:.20}
+  13%{opacity:.36}
+  14%{opacity:.23}
+  49%{opacity:.42}
+  50%{opacity:.20}
+}
+@keyframes laptopElectricGlow{
+  0%,18%,21%,67%,70%,100%{opacity:.27}
+  19%{opacity:.43}
+  20%{opacity:.29}
+  68%{opacity:.48}
+  69%{opacity:.27}
+}
+@keyframes homeLightningFlash{
+  0%,17%,18%,19%,66%,67%,68%,100%{opacity:0}
+  17.4%,66.4%{opacity:.72}
+  17.8%,66.8%{opacity:.12}
+  18.2%,67.2%{opacity:.58}
+}
+@media(prefers-reduced-motion:reduce){
+  .home-gaming-hero:before,.laptop-screen:before,.laptop-screen:after{animation:none}
+}
