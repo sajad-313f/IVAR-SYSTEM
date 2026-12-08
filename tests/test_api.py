@@ -931,8 +931,17 @@ def test_smtp_security_none_skips_starttls_for_a_local_relay(env, smtp, monkeypa
 
 def test_new_customer_tenant_requires_device_activation_before_business_use(env):
     """Newly sold tenants can sign in and reach activation, but business APIs stay locked until bound."""
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    from ivar.core import hash_pw, now
+    conn.execute("INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,password_hash,created_at) "
+                 "VALUES(NULL,'platform_super_admin','plat2@example.com',1,'Platform Admin Two','platform admin two',?,?)",
+                 (hash_pw('Plat2-Pass-12345'), now()))
+    conn.execute("INSERT INTO platform_operators(user_id,created_at) "
+                 "SELECT id,? FROM users WHERE email='plat2@example.com'", (now(),))
+    conn.commit()
+    conn.close()
     pa = Client(env)
-    ok(pa.login('plat@example.com', 'Plat-Pass-12345'))
+    ok(pa.login('plat2@example.com', 'Plat2-Pass-12345'))
     tenant = ok(pa.post('/api/platform/tenants', {
         'name': 'صالة بانتظار الترخيص', 'slug': 'pending-license',
         'owner_email': 'pending-owner@example.com', 'owner_name': 'Pending Owner'}))
