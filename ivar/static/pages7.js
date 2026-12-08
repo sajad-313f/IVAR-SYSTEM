@@ -41,8 +41,10 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
       panel.append(h('p', {class:'small muted'}, 'تواصل مع مزوّد النظام لإعادة تفعيل الترخيص.'));
     }
     root.append(panel);
+    return; // Customer tenants use only their own tenant-scoped device license, never the legacy installation license UI.
   } else if (state.user && state.user.is_platform_operator) {
     root.append(h('div', {class:'note'}, 'حساب إدارة المنصة: إصدار وإدارة تراخيص الزبائن يتم من قسم الزبائن. لا يُطلب ترخيص جهاز لنسختك الأساسية.'));
+    return;
   }
   if (!s.enforced) return root.append(s.suspended
     ? h('div', {class: 'card'}, h('h3', {}, 'أكواد التفعيل موقوفة مؤقتاً'), h('p', {class: 'muted'}, 'النظام يعمل الآن بدون كود تفعيل على كل الأجهزة. الميزة ما انحذفت وتنرجع لاحقاً بقرار منك.'))
