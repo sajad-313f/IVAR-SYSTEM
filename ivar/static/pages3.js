@@ -201,6 +201,34 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
                 btn('نسخ رابط الدخول', () => copyText(loginUrl, 'تم نسخ رابط الدخول'), 'sm'),
                 btn('نسخ رابط تعيين كلمة المرور', () => copyText(delivery.setup_link, 'تم نسخ رابط التعيين'), 'sm pri'))));
         }, 'sm pri'),
+        btn('🔑 الترخيص', async () => {
+          const info = await act(() => GET('/api/platform/tenants/' + r.id + '/license'));
+          if (!info) return;
+          const lic = info.license;
+          const stateText = !lic ? 'لم يصدر ترخيص بعد' : lic.status === 'active' ? 'مفعّل على جهاز واحد' :
+            lic.status === 'pending' ? 'بانتظار تفعيل الجهاز' : lic.status === 'suspended' ? 'الترخيص موقوف' : 'غير مفعّل';
+          const history = h('div', {class: 'small muted'}, info.codes.length
+            ? info.codes.map(c => 'إصدار ' + c.generation + ' • ' + c.issued_at + ' • ' + (c.consumed_at ? 'استُخدم' : c.revoked_at ? 'ملغي' : 'غير مستخدم') + ' • …' + c.code_hint).join('\\n')
+            : 'لا توجد أكواد سابقة');
+          const issueBtn = btn(lic && lic.active_device_id ? 'استبدال الجهاز وإصدار كود جديد' : 'إصدار كود تفعيل', async () => {
+            if (lic && lic.active_device_id && !confirm('سيُلغى ارتباط الجهاز الحالي عند تنفيذ الاستبدال. هل تريد المتابعة؟')) return;
+            const issued = await act(() => POST('/api/platform/tenants/' + r.id + '/license/issue', {replace_device: !!(lic && lic.active_device_id)}));
+            if (!issued) return;
+            modal('كود تفعيل ' + r.name, h('div', {},
+              h('p', {}, 'الإصدار رقم ' + issued.generation + '. احفظ الكود وسلمه لمالك الصالة. يظهر كاملاً الآن فقط.'),
+              h('div', {class: 'num', dir: 'ltr', style: 'word-break:break-all;padding:14px;background:var(--panel);border-radius:10px'}, issued.activation_code),
+              btn('نسخ كود التفعيل', () => copyText(issued.activation_code, 'تم نسخ كود التفعيل'), 'pri block'),
+              h('p', {class: 'small muted'}, 'ملاحظة: إصدار الكود الإداري جاهز، أما ربطه ببصمة الجهاز والتحقق من المساعد المحلي فسيُفعّل بعد إكمال مكوّن الجهاز.')));
+            PAGES.platform.render(root);
+          }, 'pri block');
+          const controls = h('div', {class: 'card'}, h('h3', {}, 'ترخيص ' + r.name),
+            h('p', {}, 'الحالة: ', badge(stateText, lic && lic.status === 'active' ? 'ok' : 'warn')),
+            h('p', {class: 'small muted'}, 'عدد الأجهزة المسموحة: جهاز واحد فقط. البيانات تبقى محفوظة في قاعدة بيانات الصالة.'),
+            history, issueBtn,
+            lic && lic.status !== 'suspended' ? btn('إيقاف الترخيص', async () => { if (await act(() => POST('/api/platform/tenants/' + r.id + '/license/suspend'), 'تم إيقاف الترخيص')) PAGES.platform.render(root); }, 'bad block') : null,
+            lic && lic.status === 'suspended' ? btn('إعادة تفعيل الترخيص', async () => { if (await act(() => POST('/api/platform/tenants/' + r.id + '/license/restore'), 'تمت إعادة التفعيل')) PAGES.platform.render(root); }, 'pri block') : null);
+          modal('إدارة ترخيص الزبون', controls);
+        }, 'sm'),
         btn('معاينة النسخة', async () => {
           const tab = window.open('about:blank', '_blank');
           if (!tab) return toast('اسمح بفتح نافذة جديدة لمعاينة النسخة', 'err');
