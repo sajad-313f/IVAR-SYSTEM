@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import DEV_PW, OWNER_PW, SETUP_TOKEN, Client, last_token
+from conftest import DEV_PW, HTML, OWNER_PW, SETUP_TOKEN, FakeSMTP, Client, last_token
 
 S = {}  # shared state between ordered tests
 
@@ -542,3 +542,87 @@ def test_security_headers_and_sensitive_paths(env):
     assert r.headers['X-Frame-Options'] == 'DENY' and "default-src 'self'" in r.headers['Content-Security-Policy']
     assert r.headers['Cache-Control'] == 'no-store'
     assert c.get('/ivar/schema.sql').status_code == 404 and c.get('/instance/ivar.db').status_code == 404
+
+
+# ---------------------------------------------------------------- links inside emails
+def _no_base_env(monkeypatch):
+    for k in ('IVAR_BASE_URL', 'CODESPACE_NAME', 'GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN'):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_public_base_url_never_trusts_a_header_name(env, monkeypatch):
+    from ivar.core import public_base_url
+    _no_base_env(monkeypatch)
+    with env.test_request_context('/', base_url='http://evil.example.com'):
+        assert public_base_url() is None                                    # a forged Host must not decide where the links point
+    with env.test_request_context('/', base_url='http://localhost:8765'):
+        assert public_base_url() == 'http://localhost:8765'
+    with env.test_request_context('/', base_url='http://192.168.1.20:8000'):
+        assert public_base_url() == 'http://192.168.1.20:8000'
+    monkeypatch.setenv('CODESPACE_NAME', 'my-space')                        # a Codespace builds its own address, whatever Host says
+    monkeypatch.setenv('GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN', 'app.github.dev')
+    with env.test_request_context('/', base_url='http://evil.example.com:8000'):
+        assert public_base_url() == 'https://my-space-8000.app.github.dev'
+    monkeypatch.setenv('IVAR_BASE_URL', 'https://lounge.example.com/')      # an explicit setting always wins
+    with env.test_request_context('/', base_url='http://evil.example.com'):
+        assert public_base_url() == 'https://lounge.example.com'
+
+
+def test_verification_email_has_a_working_button_and_link(env, smtp, monkeypatch):
+    _no_base_env(monkeypatch)
+    monkeypatch.setenv('IVAR_BASE_URL', 'https://lounge.example.com')
+    c = S['owner']
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    conn.execute("UPDATE users SET email_verified=0 WHERE id=?", (ok(c.get('/api/me'))['user']['id'],))
+    conn.commit()
+    conn.close()
+    assert ok(c.get('/api/me'))['user']['email_verified'] is False
+    ok(c.post('/api/account/email/resend'))
+    to, subj, text = smtp[-1]
+    tok = last_token('verify', to)
+    link = f'https://lounge.example.com/go/verify/{tok}'
+    assert link in text and '#' not in text                                  # a real path, not a #fragment
+    assert f'href="{link}"' in HTML[-1] and 'تأكيد البريد' in HTML[-1]       # the HTML mail has a button and the plain link underneath
+    anon = Client(env)                                                        # opened from the mail app: nobody is logged in
+    r = anon.get(f'/go/verify/{tok}')
+    assert r.status_code == 302 and r.headers['Location'] == f'/#/verify/{tok}'
+    assert r.headers['Referrer-Policy'] == 'no-referrer' and r.headers['Cache-Control'] == 'no-store'
+    assert ok(c.get('/api/me'))['user']['email_verified'] is False            # merely opening the link (mail scanners do) confirms nothing
+    ok(anon.post('/api/account/email/verify', {'token': tok}))
+    assert ok(c.get('/api/me'))['user']['email_verified'] is True
+    assert anon.post('/api/account/email/verify', {'token': tok}).status_code == 400   # one use only
+    assert c.post('/api/account/email/resend').status_code == 400                       # already confirmed
+
+
+def test_email_links_refuse_garbage_and_missing_address(env, smtp, monkeypatch):
+    _no_base_env(monkeypatch)
+    anon = Client(env)
+    assert anon.get('/go/verify/short').status_code == 404
+    assert anon.get('/go/admin/' + 'a' * 40).status_code == 404
+    assert anon.get('/go/verify/' + 'a' * 40 + '%3Cscript%3E').status_code == 404
+    n = len(smtp)
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    conn.execute("UPDATE users SET email_verified=0 WHERE email='new@example.com'")
+    conn.commit()
+    conn.close()
+    c = Client(env)
+    evil = {'Host': 'evil.example.com'}
+    lr = ok(c.req('post', '/api/login', json={'identifier': 'new@example.com', 'password': 'Reset-Pass-4567'}, headers=dict(evil)))
+    c.csrf = lr['csrf']
+    r = c.req('post', '/api/account/email/resend', json={}, headers=dict(evil))     # no configured address and an untrusted Host
+    assert r.status_code == 503 and len(smtp) == n                                  # refuses instead of mailing a link to a stranger's site
+    ok(c.post('/api/password/forgot', {'email': 'new@example.com'}, headers={'Host': 'evil.example.com'}))
+    assert len(smtp) == n                                                            # same answer to the caller, but no mail with a poisoned link
+
+
+def test_smtp_security_none_skips_starttls_for_a_local_relay(env, smtp, monkeypatch):
+    _no_base_env(monkeypatch)
+    monkeypatch.setenv('IVAR_BASE_URL', 'https://lounge.example.com')
+    monkeypatch.setenv('SMTP_SECURITY', 'none')
+
+    def boom(self):
+        raise AssertionError('STARTTLS must not be used when SMTP_SECURITY=none')
+    monkeypatch.setattr(FakeSMTP, 'starttls', boom)
+    n = len(smtp)
+    ok(Client(env).post('/api/password/forgot', {'email': 'new@example.com'}))
+    assert len(smtp) == n + 1 and '/go/reset/' in smtp[-1][2]

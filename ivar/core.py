@@ -2,6 +2,8 @@
 import base64
 import hashlib
 import hmac
+import html as htmllib
+import ipaddress
 import json
 import os
 import re
@@ -13,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from functools import wraps
 
-from flask import current_app, g, jsonify, request
+from flask import current_app, g, has_request_context, jsonify, request
 
 TZ = timezone(timedelta(hours=3))  # Baghdad (UTC+3, no DST)
 UTC = timezone.utc
@@ -402,7 +404,7 @@ def setting(key, tenant_id=None):
 
 
 # ---------------------------------------------------------------- email
-def send_email(to, subject, body):
+def send_email(to, subject, body, html=None):
     """Queue the email and try real SMTP delivery. Returns True only if actually sent."""
     # The body (which may contain one-time links) is never stored; only delivery metadata is kept.
     cur = run('INSERT INTO email_outbox(to_addr,subject,body,status,created_at) VALUES(?,?,?,?,?)',
@@ -419,12 +421,16 @@ def send_email(to, subject, body):
         msg['To'] = to
         msg['Subject'] = subject
         msg.set_content(body)
+        if html:
+            msg.add_alternative(html, subtype='html')
         port = int(os.environ.get('SMTP_PORT', '587'))
-        if port == 465:
+        mode = (os.environ.get('SMTP_SECURITY') or ('ssl' if port == 465 else 'starttls')).lower()   # starttls (default) | ssl | none (local relay only)
+        if mode == 'ssl':
             s = smtplib.SMTP_SSL(host, port, timeout=10)
         else:
             s = smtplib.SMTP(host, port, timeout=10)
-            s.starttls()
+            if mode != 'none':
+                s.starttls()
         if os.environ.get('SMTP_USER'):
             s.login(os.environ['SMTP_USER'], os.environ.get('SMTP_PASS', ''))
         s.send_message(msg)
@@ -437,6 +443,63 @@ def send_email(to, subject, body):
         current_app.logger.exception('SMTP delivery failed (%s)', type(e).__name__)
         run('UPDATE email_outbox SET status=?,error=? WHERE id=?', ('failed', str(e)[:300], oid))
         return False
+
+
+def public_base_url():
+    """The address people outside this server use, for links inside emails. Returns None when it cannot be known safely.
+
+    Order: IVAR_BASE_URL (set it in production) -> the GitHub Codespace address built from the Codespace's own variables
+    (stays correct when the Codespace is recreated) -> the address of the current request, but only when that is
+    localhost or a plain IP (never a name taken from a request header, so a forged Host header cannot redirect the links).
+    """
+    env = (os.environ.get('IVAR_BASE_URL') or '').strip().rstrip('/')
+    if env:
+        return env
+    name, dom = os.environ.get('CODESPACE_NAME'), os.environ.get('GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN')
+    if name and dom:
+        port = (request.environ.get('SERVER_PORT') if has_request_context() else '') or os.environ.get('IVAR_PORT') or '8000'
+        return f'https://{name}-{port}.{dom}'
+    if has_request_context():
+        host = request.host
+        hn = host.rsplit(':', 1)[0] if not host.startswith('[') else host[1:host.index(']')]
+        local = hn == 'localhost'
+        if not local:
+            try:
+                ipaddress.ip_address(hn)
+                local = True
+            except ValueError:
+                pass
+        if local:
+            return f'{request.scheme}://{host}'
+    return None
+
+
+def go_link(kind, token):
+    """Link for an emailed one-time token. A real path (not a #fragment) so it survives sign-in redirects and mail apps;
+    /go/<kind>/<token> forwards to the page that uses the token."""
+    base = public_base_url()
+    if not base:
+        current_app.logger.error('Cannot build an email link: set IVAR_BASE_URL to the public address of the site')
+        return None
+    return f'{base}/go/{kind}/{token}'
+
+
+def send_link_email(to, subject, intro, button, kind, token, note='الرابط يعمل مرة واحدة فقط.'):
+    """Email with a big button + the plain link underneath. Returns (sent, link); link is None when no safe address is known."""
+    link = go_link(kind, token)
+    if not link:
+        return False, None
+    e = htmllib.escape
+    text = f'{intro}\n\n{button}:\n{link}\n\n{note}\nإذا لم تطلب هذا الإجراء تجاهل الرسالة.'
+    page = (f'<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;padding:20px;background:#eef0f7;font-family:Tahoma,Arial,sans-serif">'
+            f'<div style="max-width:480px;margin:0 auto;background:#fff;border-radius:14px;padding:26px;text-align:right;direction:rtl;color:#1b1f3b">'
+            f'<h2 style="margin:0 0 14px;color:#6d28d9">IVAR GAMING</h2><p style="font-size:16px;line-height:1.8;margin:0 0 20px">{e(intro)}</p>'
+            f'<p style="text-align:center;margin:0 0 22px"><a href="{e(link)}" style="display:inline-block;background:#7c3aed;color:#fff;'
+            f'padding:14px 30px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:16px">{e(button)}</a></p>'
+            f'<p style="font-size:13px;color:#555;margin:0 0 6px">إذا الزر ما اشتغل، انسخ الرابط التالي وافتحه بالمتصفح:</p>'
+            f'<p dir="ltr" style="font-size:12px;word-break:break-all;text-align:left;margin:0 0 16px"><a href="{e(link)}">{e(link)}</a></p>'
+            f'<p style="font-size:12px;color:#777;margin:0">{e(note)} إذا لم تطلب هذا الإجراء تجاهل الرسالة.</p></div></body></html>')
+    return send_email(to, subject, text, page), link
 
 
 def make_token(user_id, kind, new_email=None, hours=2):
@@ -548,7 +611,7 @@ def init_app(app):
                 db.close()
         resp.headers['X-Content-Type-Options'] = 'nosniff'
         resp.headers['X-Frame-Options'] = 'DENY'
-        resp.headers['Referrer-Policy'] = 'same-origin'
+        resp.headers.setdefault('Referrer-Policy', 'same-origin')       # a route may choose a stricter policy (the /go/ email links use no-referrer)
         resp.headers['Content-Security-Policy'] = (
             "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
             "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")

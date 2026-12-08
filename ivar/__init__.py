@@ -7,7 +7,7 @@ import threading
 import time
 from logging.handlers import RotatingFileHandler
 
-from flask import Flask, abort, request, send_from_directory
+from flask import Flask, abort, redirect, request, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import core
@@ -31,6 +31,17 @@ def create_app(config=None):
         h.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
         app.logger.addHandler(h)
         app.logger.setLevel(logging.INFO)
+
+    @app.get('/go/<kind>/<token>')
+    def go(kind, token):
+        """Target of the links inside emails (verify / reset / confirm-email). A plain path, so it survives sign-in redirects and mail
+        apps that drop the #fragment; it only forwards to the page that uses the token (nothing is consumed by this GET)."""
+        if kind not in ('verify', 'reset', 'confirm-email') or not re.fullmatch(r'[A-Za-z0-9_-]{16,128}', token):
+            abort(404)
+        r = redirect(f'/#/{kind}/{token}', code=302)
+        r.headers['Referrer-Policy'] = 'no-referrer'
+        r.headers['Cache-Control'] = 'no-store'
+        return r
 
     @app.get('/')
     def index():
@@ -67,7 +78,7 @@ def create_app(config=None):
     return app
 
 
-APP_VERSION = '9'
+APP_VERSION = '10'
 
 
 def _build_id():

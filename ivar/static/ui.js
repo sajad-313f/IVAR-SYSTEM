@@ -181,7 +181,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '9';   // bump with sw.js VER when the interface changes
+const UI_VER = '10';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
@@ -285,6 +285,7 @@ function screenReset(root, token) {
 async function screenToken(root, path, token, msg) {
   clear(root).append(authShell('...'));
   const r = await act(() => POST(path, {token}));
+  if (r && state.user) { try { state.user = (await GET('/api/me')).user; } catch (e) { /* the next page load refreshes it */ } }      // a logged-in owner sees «مؤكد» right away
   clear(root).append(authShell(r ? msg : 'الرابط غير صالح أو انتهت صلاحيته', btn('متابعة', () => { location.hash = '#/login'; route(); }, 'pri block')));
 }
 

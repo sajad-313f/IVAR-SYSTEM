@@ -65,6 +65,7 @@ def db_path(env):
 
 
 SENT = []
+HTML = []       # the HTML part of each mail in SENT (same index), None when the mail was text only
 
 
 class FakeSMTP:
@@ -79,7 +80,8 @@ class FakeSMTP:
         pass
 
     def send_message(self, msg):
-        SENT.append((msg['To'], msg['Subject'], msg.get_content()))
+        SENT.append((msg['To'], msg['Subject'], msg.get_body(('plain',)).get_content()))
+        HTML.append(msg.get_body(('html',)).get_content() if msg.get_body(('html',)) else None)
 
     def quit(self):
         pass
@@ -96,7 +98,7 @@ def smtp(monkeypatch):
 
 def last_token(kind_hint, to=None):
     for (addr, _subj, body) in reversed(SENT):
-        m = re.search(r'#/' + kind_hint + r'/([A-Za-z0-9_\-]+)', body)
+        m = re.search(r'(?:#|/go)/' + kind_hint + r'/([A-Za-z0-9_\-]+)', body)
         if m and (to is None or addr == to):
             return m.group(1)
     raise AssertionError('no token for ' + kind_hint)
