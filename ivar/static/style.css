@@ -1295,3 +1295,85 @@ html,body{min-width:0}
 @media(prefers-reduced-motion:reduce){
   .home-gaming-hero:after{animation:none;opacity:.28}
 }
+
+
+/* ===== Compact login card: laptop display sits inside one centered IVAR panel ===== */
+.auth.login-water-stage{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr)!important;
+  justify-items:center;
+  align-content:center;
+  gap:0;
+  min-height:100vh;
+  min-height:100dvh;
+  padding:22px 14px calc(22px + env(safe-area-inset-bottom));
+  overflow-y:auto;
+}
+.auth.login-water-stage>.auth-hero{
+  width:min(100%,430px);
+  margin:0 auto;
+  padding:17px 18px 0;
+  border:1px solid rgba(125,190,255,.32);
+  border-bottom:0;
+  border-radius:28px 28px 0 0;
+  background:linear-gradient(145deg,rgba(15,25,54,.78),rgba(12,14,39,.72));
+  box-shadow:0 22px 58px rgba(0,0,0,.32),0 0 30px rgba(76,110,255,.1),inset 0 1px 0 rgba(255,255,255,.09);
+}
+.auth.login-water-stage>.auth-panel{
+  width:min(100%,430px);
+  margin:0 auto;
+  padding:0 18px 16px;
+  border:1px solid rgba(125,190,255,.32);
+  border-top:0;
+  border-radius:0 0 28px 28px;
+  background:linear-gradient(145deg,rgba(15,25,54,.78),rgba(12,14,39,.72));
+  box-shadow:0 22px 58px rgba(0,0,0,.32),0 18px 36px -24px rgba(76,110,255,.18);
+}
+.auth.login-water-stage .auth-hero>.brand{
+  width:100%;
+  max-width:100%;
+  margin:0 auto;
+}
+.auth.login-water-stage .login-home-hero{
+  width:min(100%,310px);
+  min-height:0;
+  margin:10px auto 0;
+  padding:8px 12px 12px;
+  border-radius:20px;
+}
+.auth.login-water-stage .login-home-hero .lounge-laptop{width:min(100%,255px);padding-bottom:7px}
+.auth.login-water-stage .login-home-hero .laptop-screen{min-height:88px;padding:12px 10px 13px}
+.auth.login-water-stage .login-home-hero .laptop-hall-name{font-size:clamp(22px,5vw,29px);line-height:1.35}
+.auth.login-water-stage .auth-card{
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+.auth.login-water-stage .auth-card h1{
+  text-align:center;
+  margin:0 0 8px;
+  font-size:20px;
+}
+.auth.login-water-stage .login-build-info{margin-top:10px!important}
+.auth.login-water-stage .login-welcome-slogan{
+  max-width:100%;
+  margin:10px auto 0;
+  padding:8px 12px;
+  font-size:14px;
+  border-radius:14px;
+}
+@media(max-width:420px){
+  .auth.login-water-stage{padding-inline:10px}
+  .auth.login-water-stage>.auth-hero{padding:14px 13px 0}
+  .auth.login-water-stage>.auth-panel{padding-inline:13px;padding-bottom:13px}
+  .auth.login-water-stage .login-home-hero{width:min(100%,285px)}
+}
+@media(max-height:700px){
+  .auth.login-water-stage{align-content:start;padding-top:12px}
+  .auth.login-water-stage>.auth-hero{padding-top:12px}
+  .auth.login-water-stage .login-home-hero{margin-top:6px}
+}
