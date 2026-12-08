@@ -33,9 +33,44 @@ const T = {gaming: 'الألعاب', mini_bar: 'المشروبات والحلو�
 const METHODS = {cash: 'نقداً', card: 'بطاقة', zaincash: 'زين كاش', transfer: 'حوالة', other: 'أخرى'};
 
 /* ---------- api ---------- */
+let localDeviceIdentity = null, localDeviceIdentityAt = 0;
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+async function deviceProofHeaders(method, url) {
+  try {
+    const now = Date.now();
+    if (!localDeviceIdentity || now - localDeviceIdentityAt > 30000) {
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 1200);
+      try {
+        const response = await fetch('http://127.0.0.1:38471/v1/identity', {cache:'no-store', signal:ctl.signal});
+        const identity = await response.json();
+        if (!response.ok || !identity.ok || !identity.public_key) return {};
+        localDeviceIdentity = identity.public_key;
+        localDeviceIdentityAt = now;
+      } finally { clearTimeout(timer); }
+    }
+    const target = new URL(url, location.href);
+    const timestamp = String(Date.now());
+    const nonce = (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join(''));
+    const message = 'IVAR-API-REQUEST-v1\\n' + method.toUpperCase() + '\\n' + target.pathname + '\\n' +
+      target.search.replace(/^\\?/, '') + '\\n' + timestamp + '\\n' + nonce;
+    const bytes = new TextEncoder().encode(message);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 1200);
+    try {
+      const response = await fetch('http://127.0.0.1:38471/v1/sign', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({message:b64url(bytes)}), cache:'no-store', signal:ctl.signal
+      });
+      const signed = await response.json();
+      if (!response.ok || !signed.ok || !signed.signature) return {};
+      return {'X-IVAR-Device-Public-Key':localDeviceIdentity, 'X-IVAR-Device-Signature':signed.signature,
+        'X-IVAR-Device-Timestamp':timestamp, 'X-IVAR-Device-Nonce':nonce};
+    } finally { clearTimeout(timer); }
+  } catch (e) { return {}; }
+}
 async function api(method, url, data) {
   const o = {method, headers: {}, credentials: 'same-origin'};
   if (state.csrf) o.headers['X-CSRF-Token'] = state.csrf;
+  Object.assign(o.headers, await deviceProofHeaders(method, url));
   const previewToken = sessionStorage.getItem('ivar_preview_token');
   if (previewToken) o.headers['X-IVAR-Preview'] = previewToken;
   if (data instanceof FormData) o.body = data;
@@ -50,7 +85,8 @@ async function api(method, url, data) {
       state.user = null; state.csrf = null; location.hash = '#/login';
     }
     if (r.status === 401 && state.user) { state.user = null; state.csrf = null; location.hash = '#/login'; }
-    if (r.status === 402 && j && j.license_required) setTimeout(() => location.reload(), 300);     // the copy lost its activation (moved / cancelled): back to the activation screen
+    if (r.status === 402 && j && j.license_required) setTimeout(() => location.reload(), 300);     // legacy installation-wide license
+    if (r.status === 402 && j && j.tenant_license_required && state.user) { location.hash = '#/license'; setTimeout(() => { if (typeof route === 'function') route(); }, 0); }
     const err = new Error((j && j.error) || 'حدث خطأ'); err.status = r.status; throw err;
   }
   return j;
