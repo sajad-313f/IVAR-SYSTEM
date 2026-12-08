@@ -927,3 +927,30 @@ def test_smtp_security_none_skips_starttls_for_a_local_relay(env, smtp, monkeypa
     n = len(smtp)
     ok(Client(env).post('/api/password/forgot', {'email': 'new@example.com'}))
     assert len(smtp) == n + 1 and '/go/reset/' in smtp[-1][2]
+
+
+def test_new_customer_tenant_requires_device_activation_before_business_use(env):
+    """Newly sold tenants can sign in and reach activation, but business APIs stay locked until bound."""
+    pa = Client(env)
+    ok(pa.login('plat@example.com', 'Plat-Pass-12345'))
+    tenant = ok(pa.post('/api/platform/tenants', {
+        'name': 'صالة بانتظار الترخيص', 'slug': 'pending-license',
+        'owner_email': 'pending-owner@example.com', 'owner_name': 'Pending Owner'}))
+    delivery = ok(pa.post(f"/api/platform/tenants/{tenant['id']}/delivery"))
+    owner = Client(env)
+    token = delivery['setup_link'].rsplit('/', 1)[1]
+    ok(owner.post('/api/password/reset', {'token': token, 'new_password': 'Pending-Pass-123'}))
+    ok(owner.login('pending-owner@example.com', 'Pending-Pass-123'))
+
+    status = ok(owner.get('/api/status'))
+    assert status['tenant_license']['status'] == 'pending'
+    license_status = ok(owner.get('/api/license/customer/status'))
+    assert license_status['status'] == 'pending' and license_status['generation'] == 0
+    assert owner.get('/api/dashboard').status_code == 402
+    assert owner.get('/api/products').status_code == 402
+
+    issued = ok(pa.post(f"/api/platform/tenants/{tenant['id']}/license/issue", {}))
+    assert issued['generation'] == 1 and issued['activation_code'].startswith('IVG-')
+    license_status = ok(owner.get('/api/license/customer/status'))
+    assert license_status['status'] == 'pending' and license_status['generation'] == 1
+    assert owner.get('/api/dashboard').status_code == 402  # code alone is not activation
