@@ -1,7 +1,14 @@
 'use strict';
 /* Router, application shell and boot */
+const previewFromUrl = new URLSearchParams(location.search).get('preview');
+if (previewFromUrl) {
+  sessionStorage.setItem('ivar_preview_token', previewFromUrl);
+  history.replaceState(null, '', location.pathname + location.hash);
+}
+state.preview = !!sessionStorage.getItem('ivar_preview_token');
+
 const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'license', 'maintenance', 'platform', 'account'];
-const allowed = id => { const p = PAGES[id]; if (!p || p.hidden || !state.user) return false; const plat = state.user.role === 'platform_super_admin'; if (p.platform) return plat; if (plat) return id === 'account'; if (state.user.role === 'employee' && id === 'account') return false; if (id === 'products' && !(can('products', 'edit') || can('products', 'create'))) return false; return !p.perm || can(p.perm[0], p.perm[1]); };
+const allowed = id => { const p = PAGES[id]; if (!p || p.hidden || !state.user) return false; const plat = state.user.role === 'platform_super_admin'; const operator = !!state.user.is_platform_operator; if (p.platform) return plat || operator; if (plat) return id === 'account'; if (state.user.role === 'employee' && id === 'account') return false; if (id === 'products' && !(can('products', 'edit') || can('products', 'create'))) return false; return !p.perm || can(p.perm[0], p.perm[1]); };
 const BOTTOM = ['home', 'lounge', 'pos'];
 const NUMARG = {order: ['pos', 'view'], table: ['sessions', 'view']};     // hidden pages opened with a numeric id: #/order/12, #/table/5
 const NAVOF = {order: 'pos', table: 'lounge'};
@@ -15,7 +22,7 @@ function drawShell() {
   const bottom = h('div', {class: 'bottom'}, BOTTOM.filter(allowed).map(id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, h('span', {class: 'ic'}, PAGES[id].icon), h('span', {}, PAGES[id].title))),
     h('a', {onclick: () => { const m = modal('القائمة', h('div', {}, h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title))), h('div', {class: 'small muted', style: 'text-align:center;margin-top:14px'}, versionText()))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
   const main = h('main', {id: 'main'});
-  root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('span', {class: 'clk', id: 'clk', title: 'التوقيت الحالي في بغداد'}, clockText()), (state.user.role === 'employee' ? h('a', {class: 'me', role: 'button', tabindex: '0', onclick: () => { const m = modal(state.user.full_name, h('div', {}, h('p', {class: 'muted'}, state.user.role_label || 'موظف'), btn('تسجيل الخروج', async () => { m.close(); await POST('/api/logout'); state.user = null; state.csrf = null; location.hash = '#/login'; route(); }, 'bad block'))); }}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0])
+  root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('span', {class: 'clk', id: 'clk', title: 'التوقيت الحالي في بغداد'}, clockText()), state.preview ? h('span', {class: 'badge b-warn'}, 'معاينة قراءة فقط') : null, (state.user.role === 'employee' ? h('a', {class: 'me', role: 'button', tabindex: '0', onclick: () => { const m = modal(state.user.full_name, h('div', {}, h('p', {class: 'muted'}, state.user.role_label || 'موظف'), btn('تسجيل الخروج', async () => { m.close(); await POST('/api/logout'); state.user = null; state.csrf = null; location.hash = '#/login'; route(); }, 'bad block'))); }}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0])
     : h('a', {href: '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0]))), main)), bottom);
   return main;
 }
