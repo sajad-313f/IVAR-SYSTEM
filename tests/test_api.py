@@ -553,6 +553,20 @@ def test_tenant_isolation_idor(env):
     assert S['owner'].put(f'/api/platform/tenants/{owner_tid}/features', {'features': feature_profile}).status_code == 403
     assert S['owner'].post(f'/api/platform/tenants/{owner_tid}/suspend').status_code == 403
     assert S['owner'].get('/api/platform/tenants').status_code == 200
+    # The operator's full access survives any change to the account's role label.
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    conn.execute("UPDATE users SET role='platform_super_admin' WHERE email='new@example.com'")
+    conn.commit()
+    conn.close()
+    from ivar.core import MODULES
+    operator_me = ok(S['owner'].get('/api/me'))['user']
+    assert set(operator_me['perms']) == set(MODULES)
+    assert S['owner'].get('/api/users').status_code == 200
+    assert S['owner'].get('/api/platform/tenants').status_code == 200
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    conn.execute("UPDATE users SET role='owner' WHERE email='new@example.com'")
+    conn.commit()
+    conn.close()
     assert o2.get(f'/api/orders/{S["paid_order"]}').status_code == 404
     assert o2.get(f'/api/customers/{S["cust"]}').status_code == 404
     assert o2.post(f'/api/orders/{S["paid_order"]}/items', {'product_id': S['mojito']}).status_code == 404
