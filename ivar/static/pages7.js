@@ -2,7 +2,6 @@
 /* v7 — activation (license) page for the owner. The activation screen itself (for a copy that is not activated yet) lives in ui.js. */
 
 page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'], async render(root) {
-  const s = await GET('/api/license/status');
   clear(root);
   if (state.user && !state.user.is_platform_operator && ['owner', 'developer_super_admin'].includes(state.user.role)) {
     const status = await GET('/api/license/customer/status');
@@ -11,7 +10,7 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
       h('p', {class: 'muted'}, 'يرتبط الترخيص بمفتاح تشفيري محفوظ في مخزن النظام الآمن، ويعمل عبر متصفحات الجهاز نفسه. لا تُحذف بيانات الصالة عند استبدال الجهاز.'),
       h('p', {}, 'الحالة: ', badge(({unissued:'لم يصدر كود',pending:'بانتظار التفعيل',active:'مفعّل على هذا الجهاز',suspended:'موقوف'})[status.status] || status.status,
         status.status === 'active' ? 'ok' : 'warn')));
-    if (status.status === 'pending') {
+    if (status.status === 'pending' && status.generation > 0) {
       const code = h('input', {type: 'text', dir: 'ltr', autocomplete: 'off', placeholder: 'IVG-…', style: 'width:100%'});
       const activate = btn('التحقق والتفعيل على هذا الجهاز', async () => {
         activate.disabled = true;
@@ -33,6 +32,8 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
       }, 'pri block');
       panel.append(h('label', {}, 'كود التفعيل الذي استلمته من مزوّد النظام'), code, activate,
         h('p', {class:'small muted'}, 'على الكمبيوتر شغّل IVAR Device Helper، وعلى iPad افتح النظام من تطبيق IVAR Device الموقّع. متصفح Safari وحده لا يستطيع استخدام مفتاح Secure Enclave الخاص بالتطبيق.'));
+    } else if (status.status === 'pending') {
+      panel.append(h('p', {class:'small muted'}, 'تم إنشاء نسخة الصالة، وبانتظار أن يصدر مزوّد النظام كود التفعيل. لن تُفتح العمليات المحاسبية قبل تفعيل الجهاز.'));
     } else if (status.status === 'active') {
       panel.append(h('p', {class:'small muted'}, 'الإصدار: ' + status.generation + ' — حد الأجهزة: جهاز واحد'));
     } else if (status.status === 'unissued') {
@@ -96,6 +97,7 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
       cards.length ? cards : h('div', {class:'card muted'}, 'لا توجد نسخ زبائن بعد.'));
     return;
   }
+  const s = await GET('/api/license/status');
   if (!s.enforced) return root.append(s.suspended
     ? h('div', {class: 'card'}, h('h3', {}, 'أكواد التفعيل موقوفة مؤقتاً'), h('p', {class: 'muted'}, 'النظام يعمل الآن بدون كود تفعيل على كل الأجهزة. الميزة ما انحذفت وتنرجع لاحقاً بقرار منك.'))
     : h('div', {class: 'card'}, h('h3', {}, 'نسخة تطوير / تجربة'), h('p', {class: 'muted'}, 'هذي النسخة غير مقفلة بكود تفعيل. النسخ المبيعة للزبائن تُقفل وتحتاج كوداً يصدره مزوّد النظام.')));
