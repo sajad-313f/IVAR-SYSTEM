@@ -1460,7 +1460,7 @@ def order_return(oid):
 
 # ---------------------------------------------------------------- cash register
 @bp.get('/register')
-@need('pos', 'view')
+@need('checkout', 'view')
 def register_state():
     require_feature('checkout')
     reg = qone("SELECT * FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
