@@ -174,7 +174,7 @@ const CUSTOMER_FEATURES = {
   assets: 'الأصول والصيانة', reports: 'التقارير', imports: 'استيراد البيانات',
   offers: 'العروض', printers: 'الطابعات', assistant: 'المساعد الذكي',
   users: 'المستخدمون والصلاحيات', audit: 'سجل التدقيق', settings: 'الإعدادات',
-  branches: 'الفروع', maintenance: 'صيانة النظام'
+  branches: 'الفروع', license: 'الترخيص', maintenance: 'صيانة النظام'
 };
 page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: true, async render(root) {
   const t = (await GET('/api/platform/tenants')).tenants.filter(x => x.id !== state.user.tenant_id);

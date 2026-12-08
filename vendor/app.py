@@ -137,9 +137,9 @@ def create_vendor_app(data_dir=None):
             d.commit() if resp.status_code < 400 else d.rollback()
             d.close()
         resp.headers['X-Content-Type-Options'] = 'nosniff'
-        resp.headers['X-Frame-Options'] = 'SAMEORIGIN'
+        resp.headers['X-Frame-Options'] = 'DENY'
         resp.headers['Referrer-Policy'] = 'no-referrer'
-        resp.headers['Content-Security-Policy'] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+        resp.headers['Content-Security-Policy'] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         if request.path.startswith('/api/'):
             resp.headers['Cache-Control'] = 'no-store'
         return resp
@@ -309,24 +309,6 @@ def create_vendor_app(data_dir=None):
         db().execute("UPDATE licenses SET status='revoked', revoked_at=?, revoked_reason=? WHERE lid=?", (utc(), reason, row['lid']))
         event('revoke', row['lid'], reason)
         return jsonify({'ok': True})
-
-    @app.post('/api/reactivate')
-    def reactivate():
-        """Restore the same license and its latest issued code; never creates a new code."""
-        seed()
-        d = body()
-        lid = str(d.get('lid') or '').strip()
-        row = one('SELECT * FROM licenses WHERE lid=?', (lid,))
-        if not row:
-            raise VErr('الترخيص غير موجود', 404)
-        if row['status'] == 'active':
-            raise VErr('هذا الترخيص فعّال بالفعل', 409)
-        latest = one('SELECT gen,code FROM issues WHERE lid=? ORDER BY gen DESC LIMIT 1', (lid,))
-        if not latest:
-            raise VErr('ماكو كود سابق لهذا الترخيص', 409)
-        db().execute("UPDATE licenses SET status='active', revoked_at=NULL, revoked_reason=NULL WHERE lid=?", (lid,))
-        event('reactivate', lid, f"إعادة تفعيل نفس الكود — الإصدار {latest['gen']}")
-        return jsonify({'ok': True, 'lid': lid, 'gen': latest['gen'], 'code': latest['code']})
 
     @app.get('/api/licenses')
     def licenses():
