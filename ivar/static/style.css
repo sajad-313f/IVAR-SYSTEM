@@ -1197,3 +1197,24 @@ html,body{min-width:0}
   .brand .brand-ticker-fog{filter:blur(7px);opacity:.24}
   .brand .brand-ticker-bolt{filter:drop-shadow(0 0 5px rgba(103,232,249,.85));}
 }
+
+
+/* Permanent visible lightning for Safari/iOS on the active licensing branch. */
+.brand .brand-marquee-viewport{position:relative!important;isolation:isolate;overflow:hidden}
+.brand .brand-ticker-atmosphere{position:absolute!important;inset:0!important;z-index:4!important;display:block!important;overflow:hidden!important;pointer-events:none!important}
+.brand .brand-ticker-bolt{
+  position:absolute!important;z-index:5!important;display:block!important;visibility:visible!important;
+  top:0!important;width:28px!important;height:40px!important;
+  background:linear-gradient(180deg,#fff 0%,#67e8f9 48%,#a78bfa 100%)!important;
+  -webkit-clip-path:polygon(48% 0,100% 0,65% 39%,93% 39%,22% 100%,40% 53%,8% 53%)!important;
+  clip-path:polygon(48% 0,100% 0,65% 39%,93% 39%,22% 100%,40% 53%,8% 53%)!important;
+  opacity:0;
+  animation:ivarBoltFlash 2.4s steps(1,end) infinite!important;
+  -webkit-animation:ivarBoltFlash 2.4s steps(1,end) infinite!important;
+  filter:drop-shadow(0 0 7px #67e8f9) drop-shadow(0 0 13px #a78bfa)!important;
+}
+.brand .brand-ticker-bolt-one{left:17%!important}
+.brand .brand-ticker-bolt-two{left:76%!important;animation-delay:-1.2s!important;-webkit-animation-delay:-1.2s!important}
+@keyframes ivarBoltFlash{0%,49%,72%,100%{opacity:0}50%,58%{opacity:1}54%{opacity:.25}63%{opacity:.9}68%{opacity:.3}}
+@-webkit-keyframes ivarBoltFlash{0%,49%,72%,100%{opacity:0}50%,58%{opacity:1}54%{opacity:.25}63%{opacity:.9}68%{opacity:.3}}
+@media(prefers-reduced-motion:reduce){.brand .brand-ticker-bolt{animation:none!important;-webkit-animation:none!important;opacity:.7!important}}
