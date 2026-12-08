@@ -156,7 +156,7 @@ page('maintenance', {title: 'صيانة النظام', icon: '🧰', perm: ['mai
 /* ---------------- customers / platform management ---------------- */
 const PLAN_L = {trial: 'تجريبية', mini: 'Mini (10)', start: 'Start (20)', business: 'Business (35)', pro: 'Pro (60)', custom: 'مخصصة'};
 page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: true, async render(root) {
-  let tenants = (await GET('/api/platform/tenants')).tenants;
+  let tenants = (await GET('/api/platform/tenants')).tenants.filter(t => t.id !== state.user.tenant_id);
   async function showFeatures(customer) {
     const body = h('div', {});
     const m = modal('مميزات ' + customer.name, body);
