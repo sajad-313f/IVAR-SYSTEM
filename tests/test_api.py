@@ -667,7 +667,7 @@ def test_tenant_isolation_idor(env):
     assert info['license'] is None
     issued = ok(pa.post(f'/api/platform/tenants/{tid}/license/issue', {}))
     assert issued['generation'] == 1 and issued['activation_code'].startswith('IVG-')
-    assert pa.get(f'/api/platform/tenants/{tid}/license')['license']['status'] == 'pending'
+    assert pa.get(f'/api/platform/tenants/{tid}/license').get_json()['license']['status'] == 'pending'
     # Simulate a completed activation to verify that a device replacement requires explicit confirmation.
     conn = sqlite3.connect(env.config['DB_PATH'])
     conn.execute("UPDATE tenant_licenses SET status='active',active_device_id='device-A' WHERE tenant_id=?", (tid,))
