@@ -1,6 +1,6 @@
 /* IVAR GAMING service worker: caches the app shell only. API calls are never cached or queued,
    so offline mode shows the interface but does NOT process transactions. */
-const VER = 'ivar-shell-v61';
+const VER = 'ivar-shell-v62';
 const SHELL = ['/', '/style.css', '/ui.js', '/pages1.js', '/pages2.js', '/pages3.js', '/pages4.js', '/pages5.js', '/pages6.js', '/pages7.js', '/main.js', '/manifest.webmanifest', '/art/logo.svg', '/art/gamepad.svg', '/art/hero.svg',
   '/icons/icon-192.png', '/icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VER).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
