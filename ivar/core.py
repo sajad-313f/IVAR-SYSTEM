@@ -354,7 +354,9 @@ def owner_or_dev(f):
         if not g.get('user'):
             raise ApiError('يجب تسجيل الدخول', 401)
         _require_route_feature()
-        if g.user['role'] not in ('owner', 'developer_super_admin'):
+        is_platform_operator = bool(qone(
+            'SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)))
+        if g.user['role'] not in ('owner', 'developer_super_admin') and not is_platform_operator:
             raise ApiError('هذا الإجراء للمالك أو مطوّر النظام فقط', 403)
         # Owner-only endpoints still obey the customer-wide module visibility switches.
         path = request.path
