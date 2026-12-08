@@ -131,7 +131,7 @@ def test_device_signature_binds_post_body_and_rejects_tampering(env, monkeypatch
     body_hash = hashlib.sha256(original_body).hexdigest()
     timestamp = str(int(time.time() * 1000))
     nonce = uuid.uuid4().hex
-    message = (f'IVAR-API-REQUEST-v1\\\\nPOST\\\\n/api/products\\\\n\\\\n{timestamp}\\\\n{nonce}\\\\n{body_hash}').encode()
+    message = (f'IVAR-API-REQUEST-v1\\nPOST\\n/api/products\\n\\n{timestamp}\\n{nonce}\\n{body_hash}').encode()
     signature = _b64(key.sign(message))
     license_row = {'status': 'active', 'active_device_id': hashlib.sha256(public).hexdigest(),
                    'active_public_key': public_text}
