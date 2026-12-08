@@ -165,7 +165,10 @@ page('shifts', {title: 'الدوام والمشتريات', icon: '🧮', perm: 
   const picker = () => rangePicker(st.from, st.to, (a, b) => again({from: a || st.from, to: b || a || st.to}));
   const quick = h('div', {class: 'row', style: 'margin:8px 0'}, btn('اليوم', () => again({from: today(), to: today()}), 'sm'), btn('أمس', () => again({from: daysAgo(1), to: daysAgo(1)}), 'sm'), btn('آخر 7 أيام', () => again({from: daysAgo(6), to: today()}), 'sm'), btn('آخر 30 يوم', () => again({from: daysAgo(29), to: today()}), 'sm'));
   const cell = (l, v, col) => h('div', {class: 'sh-c'}, h('small', {}, l), h('b', {style: col ? 'color:' + col : ''}, v));
-  const tabBar = tabs([['now', 'الدوام'], ['buy', 'مشتريات الدخل'], ['recon', 'النقص والزيادة'], ['peak', 'وقت الذروة']], st.tab, k => again({tab: k, ...(k === 'peak' ? {from: daysAgo(29), to: today()} : st.tab === 'peak' ? {from: today(), to: today()} : {})}));
+  const shiftTabs = [['now', 'الدوام'], ['buy', 'مشتريات الدخل'], ['recon', 'النقص والزيادة'],
+    ...(can('pos', 'view') || can('sessions', 'view') ? [['peak', 'وقت الذروة']] : [])];
+  if (!shiftTabs.some(([key]) => key === st.tab)) st = {...st, tab: 'now'};
+  const tabBar = tabs(shiftTabs, st.tab, k => again({tab: k, ...(k === 'peak' ? {from: daysAgo(29), to: today()} : st.tab === 'peak' ? {from: today(), to: today()} : {})}));
   clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الدوام والمشتريات'), can('shifts', 'create') ? btn('➕ مشتريات من الدخل', () => p6PurchaseForm({onSaved: () => again({})}), 'sm pri') : null), tabBar, picker(), quick, body);
   try {
     if (st.tab === 'now') {
