@@ -95,9 +95,11 @@ async function route() {
 
 function screenDeviceProofRequired(root, error) {
   const nativeCompanion = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ivarDevice);
-  const instruction = nativeCompanion
-    ? 'تعذّر الوصول إلى مفتاح Secure Enclave داخل تطبيق IVAR Device. تأكد من أن التطبيق يعمل ثم أعد المحاولة.'
-    : 'هذا الترخيص مرتبط بجهازك. شغّل IVAR Device Helper على الكمبيوتر، ثم أعد تحميل النظام. على iPad استخدم تطبيق IVAR Device بدلاً من Safari.';
+  const instruction = error && error.device_not_bound
+    ? 'هذا جهاز جديد غير مرتبط بالترخيص الحالي. تواصل مع مزوّد النظام واطلب كود استبدال الجهاز؛ بعد تفعيله سيُمنع الجهاز القديم من الدخول.'
+    : nativeCompanion
+      ? 'تعذّر الوصول إلى مفتاح Secure Enclave داخل تطبيق IVAR Device. تأكد من أن التطبيق يعمل ثم أعد المحاولة.'
+      : 'هذا الترخيص مرتبط بجهازك. شغّل IVAR Device Helper على الكمبيوتر، ثم أعد تحميل النظام. على iPad استخدم تطبيق IVAR Device بدلاً من Safari.';
   const content = authShell(
     'تعذّر إثبات هوية الجهاز',
     h('div', {class: 'note'}, instruction),
