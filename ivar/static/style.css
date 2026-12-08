@@ -466,3 +466,45 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(hover:hover){
   .cat-chips .cat-chip:hover{border-color:rgba(246,190,112,.62);box-shadow:0 13px 26px -16px rgba(224,151,73,.38),0 10px 24px -17px rgba(0,0,0,.5)}
 }
+
+
+/* v8 palette experiment: colorful glass category cards, each hue distinct from product tiles. */
+.cat-chips .cat-chip{
+  border:1px solid rgba(150,165,255,.27);
+  background:linear-gradient(145deg,rgba(83,105,196,.25),rgba(55,67,126,.18) 60%,rgba(255,255,255,.035));
+  box-shadow:0 10px 24px -17px rgba(91,112,218,.55),inset 0 1px 0 rgba(255,255,255,.09);
+}
+.cat-chips .cat-chip::before{
+  background:rgba(154,171,255,.15);
+  color:#b6c3ff;
+}
+.cat-chips .cat-chip:nth-child(5n+2){
+  background:linear-gradient(145deg,rgba(26,145,139,.25),rgba(30,92,105,.18) 62%,rgba(255,255,255,.035));
+  border-color:rgba(93,211,194,.3);
+}
+.cat-chips .cat-chip:nth-child(5n+2)::before{background:rgba(93,211,194,.15);color:#82e5d4}
+.cat-chips .cat-chip:nth-child(5n+3){
+  background:linear-gradient(145deg,rgba(154,91,190,.26),rgba(91,61,133,.19) 62%,rgba(255,255,255,.035));
+  border-color:rgba(202,145,235,.3);
+}
+.cat-chips .cat-chip:nth-child(5n+3)::before{background:rgba(202,145,235,.15);color:#d9a9f1}
+.cat-chips .cat-chip:nth-child(5n+4){
+  background:linear-gradient(145deg,rgba(190,83,117,.25),rgba(113,54,91,.18) 62%,rgba(255,255,255,.035));
+  border-color:rgba(239,135,167,.3);
+}
+.cat-chips .cat-chip:nth-child(5n+4)::before{background:rgba(239,135,167,.15);color:#f3a5bd}
+.cat-chips .cat-chip:nth-child(5n){
+  background:linear-gradient(145deg,rgba(54,139,183,.26),rgba(43,82,129,.19) 62%,rgba(255,255,255,.035));
+  border-color:rgba(111,190,230,.3);
+}
+.cat-chips .cat-chip:nth-child(5n)::before{background:rgba(111,190,230,.15);color:#9bd8f3}
+.cat-chips .cat-chip.on{
+  border-color:rgba(184,190,255,.78);
+  background:linear-gradient(135deg,rgba(91,104,207,.62),rgba(116,76,177,.48) 58%,rgba(63,146,167,.28));
+  color:#fff;
+  box-shadow:0 0 0 2px rgba(151,160,255,.16),0 13px 28px -15px rgba(105,111,221,.72),inset 0 1px 0 rgba(255,255,255,.16);
+}
+.cat-chips .cat-chip.on::before{background:rgba(255,255,255,.18);color:#fff}
+@media(hover:hover){
+  .cat-chips .cat-chip:hover{border-color:rgba(190,198,255,.65);box-shadow:0 14px 28px -16px rgba(105,125,226,.5),inset 0 1px 0 rgba(255,255,255,.12)}
+}
