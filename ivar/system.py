@@ -581,10 +581,21 @@ def customer_license_challenge():
     code = str(d.get('activation_code') or '').strip()
     if len(code) < 24 or len(code) > 160:
         raise ApiError('كود التفعيل غير صالح', 400)
-    try:
+    algorithm = str(d.get('algorithm') or 'Ed25519')
+    if algorithm == 'Ed25519':
         pub = _license_b64(d.get('public_key'), 32)
-    except ApiError:
-        raise
+    elif algorithm == 'ES256':
+        pub = _license_b64(d.get('public_key'))
+        try:
+            from cryptography.hazmat.primitives import serialization
+            from cryptography.hazmat.primitives.asymmetric import ec
+            parsed_public = serialization.load_der_public_key(pub)
+            if not isinstance(parsed_public, ec.EllipticCurvePublicKey) or not isinstance(parsed_public.curve, ec.SECP256R1):
+                raise ValueError('curve')
+        except Exception:
+            raise ApiError('مفتاح iPad الآمن غير صالح', 400)
+    else:
+        raise ApiError('خوارزمية مفتاح الجهاز غير مدعومة', 400)
     public_key = base64.urlsafe_b64encode(pub).decode().rstrip('=')
     lic = _tenant_license_row(tid)
     if not lic or lic['status'] != 'pending':
@@ -600,9 +611,9 @@ def customer_license_challenge():
     nonce = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
     expires = iso(now_dt() + timedelta(minutes=3))
     run('DELETE FROM tenant_license_challenges WHERE expires_at<=? OR used_at IS NOT NULL', (now(),))
-    run('INSERT INTO tenant_license_challenges(challenge_id,tenant_id,generation,code_hash,public_key,nonce,expires_at,created_at) '
-        'VALUES(?,?,?,?,?,?,?,?)',
-        (challenge_id, tid, lic['generation'], digest, public_key, nonce, expires, now()))
+    run('INSERT INTO tenant_license_challenges(challenge_id,tenant_id,generation,code_hash,public_key,nonce,expires_at,created_at,algorithm) '
+        'VALUES(?,?,?,?,?,?,?,?,?)',
+        (challenge_id, tid, lic['generation'], digest, public_key, nonce, expires, now(), algorithm))
     # Domain-separated, tenant- and generation-bound message. The helper signs these exact bytes.
     message = (b'IVAR-TENANT-DEVICE-v1\\n' + challenge_id.encode() + b'\\n' + nonce.encode() +
                b'\\n' + str(tid).encode() + b'\\n' + str(lic['generation']).encode() + b'\\n' + public_key.encode())
@@ -618,7 +629,7 @@ def customer_license_activate():
     tid = _customer_license_actor()
     d = body()
     challenge_id = str(d.get('challenge_id') or '')
-    signature = _license_b64(d.get('signature'), 64)
+    signature = _license_b64(d.get('signature'))
     challenge = qone('SELECT * FROM tenant_license_challenges WHERE challenge_id=? AND tenant_id=?',
                      (challenge_id, tid))
     if not challenge or challenge['used_at'] or challenge['expires_at'] <= now():
@@ -635,9 +646,21 @@ def customer_license_activate():
                b'\\n' + str(tid).encode() + b'\\n' + str(challenge['generation']).encode() +
                b'\\n' + challenge['public_key'].encode())
     try:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-        pub = _license_b64(challenge['public_key'], 32)
-        Ed25519PublicKey.from_public_bytes(pub).verify(signature, message)
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        pub = _license_b64(challenge['public_key'])
+        if challenge['algorithm'] == 'Ed25519':
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+            if len(pub) != 32 or len(signature) != 64:
+                raise ValueError('length')
+            Ed25519PublicKey.from_public_bytes(pub).verify(signature, message)
+        elif challenge['algorithm'] == 'ES256':
+            parsed_public = serialization.load_der_public_key(pub)
+            if not isinstance(parsed_public, ec.EllipticCurvePublicKey) or not isinstance(parsed_public.curve, ec.SECP256R1):
+                raise ValueError('curve')
+            parsed_public.verify(signature, message, ec.ECDSA(hashes.SHA256()))
+        else:
+            raise ValueError('algorithm')
     except ApiError:
         raise
     except Exception:
@@ -648,9 +671,9 @@ def customer_license_activate():
     if consumed.rowcount != 1:
         raise ApiError('تم استخدام كود التفعيل بالفعل', 409)
     device_id = hashlib.sha256(pub).hexdigest()
-    changed = run("UPDATE tenant_licenses SET status='active',active_device_id=?,active_device_label=?,active_public_key=?,active_algorithm='Ed25519',activated_at=?,last_seen_at=?,updated_at=? "
+    changed = run("UPDATE tenant_licenses SET status='active',active_device_id=?,active_device_label=?,active_public_key=?,active_algorithm=?,activated_at=?,last_seen_at=?,updated_at=? "
                   "WHERE tenant_id=? AND generation=? AND status='pending'",
-                  (device_id, str(d.get('device_label') or 'الجهاز المفعّل')[:80], challenge['public_key'], t, t, t, tid, challenge['generation']))
+                  (device_id, str(d.get('device_label') or 'الجهاز المفعّل')[:80], challenge['public_key'], challenge['algorithm'], t, t, t, tid, challenge['generation']))
     if changed.rowcount != 1:
         raise ApiError('تغيّرت حالة الترخيص أثناء التفعيل. أعد المحاولة.', 409)
     run('UPDATE tenant_license_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL', (t, challenge_id))
