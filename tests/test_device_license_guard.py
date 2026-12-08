@@ -52,7 +52,7 @@ def test_active_tenant_requires_signed_device_proof(env, monkeypatch):
     with env.test_request_context('/api/products', method='GET', headers=headers):
         g.user = {'id': 77, 'tenant_id': tenant_id}
         core._tenant_license_request_guard()
-    assert any('INSERT INTO tenant_license_request_nonces' in sql for sql, _ in writes)
+    assert any(sql.startswith('INSERT OR IGNORE INTO tenant_license_request_nonces') for sql, _ in writes)
 
     with env.test_request_context('/api/products', method='GET'):
         g.user = {'id': 77, 'tenant_id': tenant_id}
