@@ -172,6 +172,11 @@ def login_staff():
     slug = (request.args.get('lounge') or '').strip()
     if slug:
         tenants = [t for t in tenants if t['slug'] == slug]
+    elif tenants:
+        # The root login belongs to the original (primary) installation.
+        # Customer tenants share this database, so multiple active tenants must
+        # not disable the employee picker for the primary owner's login screen.
+        tenants = tenants[:1]
     if len(tenants) != 1 or setting('login_show_staff', tenants[0]['id']) != '1':
         return jsonify({'enabled': False, 'staff': []})
     t = tenants[0]
