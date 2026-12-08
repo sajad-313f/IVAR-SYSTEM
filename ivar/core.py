@@ -639,7 +639,7 @@ def _tenant_license_request_guard():
             return
         raise ApiError('نسخة الصالة غير مفعّلة على جهاز. أدخل كود التفعيل من قسم الترخيص.', 402,
                        tenant_license_required=True)
-    if path == '/api/license/customer/status':
+    if path in {'/api/license/customer/status', '/api/logout'}:
         return
     try:
         public_value = request.headers.get('X-IVAR-Device-Public-Key', '')
@@ -682,12 +682,12 @@ def _tenant_license_request_guard():
     except Exception:
         raise ApiError('فشل التحقق من توقيع الجهاز. أعد تحميل الصفحة وحاول مرة أخرى.', 403,
                        device_proof_required=True)
-    if qone('SELECT 1 FROM tenant_license_request_nonces WHERE nonce=?', (nonce,)):
-        raise ApiError('تم رفض طلب مكرر لحماية الترخيص.', 403, device_proof_required=True)
     run('DELETE FROM tenant_license_request_nonces WHERE created_at<?',
         (iso(now_dt() - timedelta(minutes=10)),))
-    run('INSERT INTO tenant_license_request_nonces(nonce,tenant_id,created_at) VALUES(?,?,?)',
-        (nonce, tid, now()))
+    inserted = run('INSERT OR IGNORE INTO tenant_license_request_nonces(nonce,tenant_id,created_at) VALUES(?,?,?)',
+                   (nonce, tid, now()))
+    if inserted.rowcount != 1:
+        raise ApiError('تم رفض طلب مكرر لحماية الترخيص.', 403, device_proof_required=True)
 
 
 
