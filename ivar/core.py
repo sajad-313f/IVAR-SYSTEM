@@ -290,6 +290,8 @@ def perms_of(user):
     for r in qall('SELECT module,actions FROM user_permissions WHERE user_id=?', (user['id'],)):
         if r['module'] in MODULES:
             p.setdefault(r['module'], set()).update(a for a in r['actions'].split(',') if a in ACTIONS)
+    if user.get('tenant_id'):
+        p = {m: actions for m, actions in p.items() if feature_enabled(user['tenant_id'], m)}
     return p
 
 
