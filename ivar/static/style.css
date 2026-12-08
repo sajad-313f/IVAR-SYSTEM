@@ -853,3 +853,41 @@ html,body{min-width:0}
 @media(prefers-reduced-motion:reduce){
   .auth.login-water-stage:before,.auth.login-water-stage:after{animation:none}
 }
+
+
+/* Fiery premium welcome message beneath the login version and server label. */
+.auth.login-water-stage .login-welcome-slogan{
+  position:relative;
+  width:fit-content;
+  max-width:calc(100% - 28px);
+  margin:7px auto 24px;
+  padding:10px 18px;
+  direction:rtl;
+  text-align:center;
+  font-size:clamp(14px,3.8vw,18px);
+  line-height:1.7;
+  font-weight:900;
+  letter-spacing:.1px;
+  color:#fff4d6;
+  background:linear-gradient(100deg,rgba(124,45,18,.16),rgba(180,83,9,.2),rgba(127,29,29,.16));
+  border:1px solid rgba(251,191,36,.38);
+  border-radius:18px;
+  text-shadow:0 0 7px rgba(251,146,60,.85),0 0 18px rgba(239,68,68,.48),0 2px 2px rgba(0,0,0,.7);
+  box-shadow:0 0 14px rgba(249,115,22,.15),inset 0 0 18px rgba(251,146,60,.08);
+  animation:loginWelcomeFire 3s ease-in-out infinite alternate;
+}
+.auth.login-water-stage .login-welcome-slogan:before{
+  content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(110deg,transparent 15%,rgba(255,214,140,.24) 48%,transparent 78%);
+  background-size:220% 100%;
+  animation:loginWelcomeSweep 4s linear infinite;
+}
+@keyframes loginWelcomeFire{
+  from{filter:drop-shadow(0 0 3px rgba(249,115,22,.2));transform:translateY(0)}
+  to{filter:drop-shadow(0 0 10px rgba(239,68,68,.34));transform:translateY(-1px)}
+}
+@keyframes loginWelcomeSweep{from{background-position:100% 0}to{background-position:-120% 0}}
+@media(prefers-reduced-motion:reduce){
+  .auth.login-water-stage .login-welcome-slogan,
+  .auth.login-water-stage .login-welcome-slogan:before{animation:none}
+}
