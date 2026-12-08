@@ -661,6 +661,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/users').get_json()['users'][0]['email'] == 'o2@example.com' and len(o2.get('/api/users').get_json()['users']) == 1
     assert o2.get('/api/reports/summary').get_json()['gross_sales'] == 0
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
+    tid = [x for x in ok(pa.get('/api/platform/tenants'))['tenants'] if x['slug'] == 'second'][0]['id']
     # Per-customer licensing is isolated and only the platform operator can manage it.
     info = ok(pa.get(f'/api/platform/tenants/{tid}/license'))
     assert info['license'] is None
@@ -678,7 +679,6 @@ def test_tenant_isolation_idor(env):
     assert o2.get(f'/api/platform/tenants/{tid}/license').status_code == 403
     assert pa.get(f'/api/platform/tenants/{ok(pa.get("/api/me"))["user"]["tenant_id"]}/license').status_code == 403
     # suspension locks the tenant out immediately
-    tid = [x for x in ok(pa.get('/api/platform/tenants'))['tenants'] if x['slug'] == 'second'][0]['id']
     ok(pa.post(f'/api/platform/tenants/{tid}/suspend'))
     assert o2.get('/api/products').status_code == 401
     assert Client(env).login('o2@example.com', 'Second-Pass-123').status_code == 403
