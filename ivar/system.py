@@ -341,6 +341,8 @@ def tenants_create():
     run('INSERT INTO branches(tenant_id,name) VALUES(?,?)', (tid, 'الفرع الرئيسي'))
     run('INSERT INTO warehouses(tenant_id,name) VALUES(?,?)', (tid, 'المخزن الرئيسي'))
     seed_categories(tid)
+    # Initialize tenant-scoped settings with this customer's own lounge name.
+    run('INSERT INTO settings(tenant_id,key,value) VALUES(?,?,?)', (tid, 'business_name', name))
     uid = run('INSERT INTO users(tenant_id,role,email,full_name,name_norm,password_hash,must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?)',
               (tid, 'owner', email, oname, norm_name(oname), hash_pw(secrets.token_urlsafe(24)), 1, now())).lastrowid
     tok = make_token(uid, 'password_reset', hours=72)
