@@ -34,7 +34,7 @@ const METHODS = {cash: 'نقداً', card: 'بطاقة', zaincash: 'زين كا�
 
 /* ---------- api ---------- */
 let localDeviceIdentity = null, localDeviceIdentityAt = 0;
-const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 async function deviceProofHeaders(method, url) {
   try {
     const now = Date.now();
@@ -52,7 +52,7 @@ async function deviceProofHeaders(method, url) {
     const timestamp = String(Date.now());
     const nonce = (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join(''));
     const message = 'IVAR-API-REQUEST-v1\\n' + method.toUpperCase() + '\\n' + target.pathname + '\\n' +
-      target.search.replace(/^\\?/, '') + '\\n' + timestamp + '\\n' + nonce;
+      target.search.replace(/^\?/, '') + '\\n' + timestamp + '\\n' + nonce;
     const bytes = new TextEncoder().encode(message);
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 1200);
     try {
