@@ -294,6 +294,7 @@ def table_get(did):
 @need('pos', 'create')
 def table_order(did):
     """Open (or return) the table's single open invoice, so drinks/food can be added before or without a game session."""
+    require_feature('devices')
     dev = own('devices', did, 'الطاولة', 'AND active=1')
     o = _open_table_order(did)
     if o:
