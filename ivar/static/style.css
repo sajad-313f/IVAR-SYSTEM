@@ -662,6 +662,9 @@ img,svg,video,canvas{max-width:100%}
 
 /* Keep touch devices in the mobile layout even when pinch-zoom changes CSS viewport width. */
 @media(hover:none) and (pointer:coarse){
+  .topbar,.bottom,.side,.modal,.modal>div,.toast,.auth-card,.tb-delbox{
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  }
   .shell{grid-template-columns:minmax(0,1fr)!important;padding-bottom:calc(var(--nav) + 30px + env(safe-area-inset-bottom))!important}
   .side{display:none!important}
   .bottom{display:flex!important}
