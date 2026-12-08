@@ -1197,3 +1197,36 @@ html,body{min-width:0}
   .brand .brand-ticker-fog{filter:blur(7px);opacity:.24}
   .brand .brand-ticker-bolt{filter:drop-shadow(0 0 5px rgba(103,232,249,.85));}
 }
+
+
+/* IVAR lightning visibility fix: reliable Safari/iOS rendering and longer visible flashes. */
+.brand .brand-ticker-atmosphere{z-index:2!important}
+.brand .brand-ticker-bolt{
+  z-index:3!important;
+  top:-4px!important;
+  width:27px!important;
+  height:39px!important;
+  opacity:0;
+  -webkit-clip-path:polygon(48% 0,100% 0,65% 39%,93% 39%,22% 100%,40% 53%,8% 53%);
+  clip-path:polygon(48% 0,100% 0,65% 39%,93% 39%,22% 100%,40% 53%,8% 53%);
+  animation:tickerLightningFlashVisible 2.8s steps(1,end) infinite!important;
+  -webkit-animation:tickerLightningFlashVisible 2.8s steps(1,end) infinite!important;
+}
+.brand .brand-ticker-bolt-two{animation-delay:-1.4s!important;-webkit-animation-delay:-1.4s!important}
+@keyframes tickerLightningFlashVisible{
+  0%,59%,79%,100%{opacity:0}
+  60%,67%{opacity:1}
+  63%{opacity:.28}
+  70%{opacity:.85}
+  74%{opacity:.35}
+}
+@-webkit-keyframes tickerLightningFlashVisible{
+  0%,59%,79%,100%{opacity:0}
+  60%,67%{opacity:1}
+  63%{opacity:.28}
+  70%{opacity:.85}
+  74%{opacity:.35}
+}
+@media(prefers-reduced-motion:reduce){
+  .brand .brand-ticker-bolt{animation:none!important;-webkit-animation:none!important;opacity:.62!important}
+}
