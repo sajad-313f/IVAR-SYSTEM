@@ -682,3 +682,20 @@ img,svg,video,canvas{max-width:100%}
 }
 /* Do not impose a fixed minimum width on a pinch-zoomed mobile layout viewport. */
 html,body{min-width:0}
+
+
+/* Login reuses the exact laptop illustration and electric glow from the home dashboard. */
+.login-home-hero{
+  grid-template-columns:minmax(0,1fr);
+  min-height:0;
+  width:min(100%,520px);
+  margin:10px auto 0;
+  padding:16px 18px 20px;
+}
+.login-home-hero .lounge-laptop{width:min(100%,390px)}
+.login-home-hero .laptop-screen{min-height:132px}
+@media(max-width:620px){
+  .login-home-hero{padding:14px 12px 18px;gap:10px}
+  .login-home-hero .lounge-laptop{width:min(100%,340px)}
+  .login-home-hero .laptop-screen{min-height:112px}
+}
