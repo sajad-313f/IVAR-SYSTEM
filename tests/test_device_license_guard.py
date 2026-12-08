@@ -39,8 +39,13 @@ def test_active_tenant_requires_signed_device_proof(env, monkeypatch):
         raise AssertionError('Unexpected query: ' + sql)
 
     writes = []
+    class InsertResult:
+        rowcount = 1
+    def fake_run(sql, args=()):
+        writes.append((sql, args))
+        return InsertResult()
     monkeypatch.setattr(core, 'qone', fake_qone)
-    monkeypatch.setattr(core, 'run', lambda sql, args=(): writes.append((sql, args)))
+    monkeypatch.setattr(core, 'run', fake_run)
     monkeypatch.setitem(env.config, 'TESTING', False)
 
     headers = {
