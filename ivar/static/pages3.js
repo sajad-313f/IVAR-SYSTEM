@@ -187,7 +187,7 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
           const tab = window.open('about:blank', '_blank');
           if (!tab) return toast('اسمح بفتح نافذة جديدة لمعاينة النسخة', 'err');
           const preview = await act(() => POST('/api/platform/tenants/' + r.id + '/preview'));
-          if (preview) tab.location.href = preview.preview_url; else tab.close();
+          if (preview) tab.location.href = window.location.origin + preview.preview_url; else tab.close();
         }, 'sm'),
         btn('الباقة', () => openForm('باقة ' + r.name, [{name: 'plan', label: 'الباقة', type: 'select', options: Object.entries(PLAN_L), value: r.plan}, {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة، 0 = بلا حد)', type: 'number', value: r.max_devices}],
         async v => { const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0; await PATCH('/api/platform/tenants/' + r.id, o); toast('تم تحديث الباقة', 'ok'); PAGES.platform.render(root); }), 'sm'), btn('إدارة المميزات', () => openForm('مميزات نسخة ' + r.name + ' — أزل علامة الصح لإخفاء الميزة', Object.entries(CUSTOMER_FEATURES).map(([k,label]) => ({name:k,label,type:'checkbox',value:!(r.features && r.features[k] === false)})), async v => { await PUT('/api/platform/tenants/' + r.id + '/features', {features:v}); toast('تم تحديث مميزات نسخة الزبون','ok'); PAGES.platform.render(root); }), 'sm'), btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm'))}], t)));
