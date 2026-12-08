@@ -93,6 +93,22 @@ async function route() {
   try { await def.render(main, arg ? (NUMARG[id] ? Number(arg) : arg) : undefined); } catch (e) { clear(main).append(h('div', {class: 'note'}, e.message)); }
 }
 
+function screenDeviceProofRequired(root, error) {
+  const nativeCompanion = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ivarDevice);
+  const instruction = nativeCompanion
+    ? 'تعذّر الوصول إلى مفتاح Secure Enclave داخل تطبيق IVAR Device. تأكد من أن التطبيق يعمل ثم أعد المحاولة.'
+    : 'هذا الترخيص مرتبط بجهازك. شغّل IVAR Device Helper على الكمبيوتر، ثم أعد تحميل النظام. على iPad استخدم تطبيق IVAR Device بدلاً من Safari.';
+  clear(root).append(authShell('تعذّر إثبات هوية الجهاز',
+    h('div', {class: 'note'}, instruction),
+    h('p', {class: 'small muted'}, error && error.message ? error.message : ''),
+    btn('إعادة المحاولة', () => boot(), 'pri block'),
+    btn('تسجيل الخروج', async () => {
+      state.deviceProofRequired = false;
+      try { await POST('/api/logout'); } catch (e) { /* local logout still proceeds */ }
+      state.user = null; state.csrf = null; location.hash = '#/login'; route();
+    }, 'block')));
+}
+
 async function boot() {
   const start = location.hash.replace(/^#\/?/, '').split('/');
   if (start[0] === 'preview' && start[1]) {
@@ -112,7 +128,12 @@ async function boot() {
       const license = await GET('/api/license/customer/status');
       if (license.status !== 'active') location.hash = '#/license';
     }
-  } catch (e) { /* not signed in, or device proof is unavailable */ }
+  } catch (e) {
+    if (state.deviceProofRequired) {
+      state.user = null; state.csrf = null;
+      return screenDeviceProofRequired($('#app'), e);
+    }
+  }
   route();
 }
 
