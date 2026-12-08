@@ -701,15 +701,19 @@ html,body{min-width:0}
 }
 
 
-/* Make IVAR GAMING the primary laptop-screen title on the login artwork. */
+/* Put the Arabic lounge descriptor above the prominent business title. */
 .login-home-hero .laptop-screen-tag{
-  font-size:clamp(15px,2.2vw,19px);
-  letter-spacing:.5px;
+  font-family:var(--font);
+  font-size:14px;
+  font-weight:800;
+  letter-spacing:0;
+  color:#8deaff;
   margin-bottom:5px;
+  text-shadow:0 0 12px rgba(34,211,238,.35);
 }
 .login-home-hero .laptop-hall-name{
-  font-size:14px;
-  letter-spacing:2px;
+  font-size:clamp(25px,5.2vw,34px);
+  letter-spacing:.2px;
 }
 
 
