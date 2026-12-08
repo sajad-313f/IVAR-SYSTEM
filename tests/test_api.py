@@ -515,6 +515,8 @@ def test_tenant_isolation_idor(env):
     o2 = Client(env)
     ok(o2.post('/api/password/reset', {'token': t['setup_link'].rsplit('/', 1)[1], 'new_password': 'Second-Pass-123'}))
     ok(o2.login('o2@example.com', 'Second-Pass-123'))
+    # A newly created customer starts with its own tenant-scoped business name.
+    assert ok(o2.get('/api/settings'))['settings']['business_name'] == 'صالة ثانية'
     from ivar.core import MODULES
     assert pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': {'products': False}}).status_code == 400
     feature_profile = {key: True for key in MODULES}
