@@ -429,10 +429,10 @@ def test_platform_plans_set_device_limits_and_only_platform_admin_can_change_the
     from ivar.core import hash_pw, now
     conn = db(env)
     if not conn.execute("SELECT 1 FROM users WHERE email='plat@example.com'").fetchone():
-        cur = conn.execute("INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,password_hash,created_at) "
-                           "VALUES(NULL,'platform_super_admin','plat@example.com',1,'Platform Admin','platform admin',?,?)", (hash_pw('Plat-Pass-12345'), now()))
-        conn.execute("INSERT OR IGNORE INTO platform_operators(user_id,created_at) VALUES(?,?)", (cur.lastrowid, now()))
-        conn.execute("INSERT OR IGNORE INTO platform_operators(user_id,created_at) "
+        conn.execute("INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,password_hash,created_at) "
+                     "VALUES(NULL,'platform_super_admin','plat@example.com',1,'Platform Admin','platform admin',?,?)",
+                     (hash_pw('Plat-Pass-12345'), now()))
+    conn.execute("INSERT OR IGNORE INTO platform_operators(user_id,created_at) "
                  "SELECT id,? FROM users WHERE email='plat@example.com'", (now(),))
     conn.commit()
     conn.close()
