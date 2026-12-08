@@ -539,7 +539,7 @@ a.btn{text-decoration:none;color:var(--text)}
   content:"";position:absolute;z-index:0;pointer-events:none;
   width:min(230px,90%);height:155px;top:-24px;left:50%;transform:translateX(-50%);
   opacity:0;
-  background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20230%20155%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%2322d3ee%22%2F%3E%3Cstop%20offset%3D%22.55%22%20stop-color%3D%22%238b5cf6%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ec4899%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20stroke-width%3D%222.8%22%20d%3D%22M125%20-5%20L111%2020%20L124%2028%20L91%2054%20L104%2060%20L72%2091%20L83%2097%20L51%20143%22%2F%3E%3Cpath%20stroke-width%3D%221.8%22%20d%3D%22M91%2054%20L70%2048%20L57%2063%20L39%2065%20M104%2060%20L128%2057%20L140%2073%20L159%2077%20M72%2091%20L49%2088%20L34%20104%20M83%2097%20L104%20105%20L113%20124%22%2F%3E%3Cpath%20stroke-width%3D%221.5%22%20d%3D%22M181%20-8%20L169%2016%20L181%2023%20L160%2043%20L171%2050%20L151%2072%22%2F%3E%3C%2Fg%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20opacity%3D%22.72%22%3E%3Cpath%20stroke-width%3D%221%22%20d%3D%22M125%20-5%20L111%2020%20L124%2028%20L91%2054%20L104%2060%20L72%2091%20L83%2097%20L51%20143%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+  background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20230%20155%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%2322d3ee%22%2F%3E%3Cstop%20offset%3D%22.55%22%20stop-color%3D%22%238b5cf6%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ec4899%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20stroke-width%3D%222.8%22%20d%3D%22M125%20-5%20L111%2020%20L124%2028%20L91%2054%20L104%2060%20L72%2091%20L83%2097%20L51%20143%22%2F%3E%3Cpath%20stroke-width%3D%221.8%22%20d%3D%22M91%2054%20L70%2048%20L57%2063%20L39%2065%20M104%2060%20L128%2057%20L140%2073%20L159%2077%20M72%2091%20L49%2088%20L34%20104%20M83%2097%20L104%20105%20L113%20124%22%2F%3E%3Cpath%20stroke-width%3D%221.5%22%20d%3D%22M181%20-8%20L169%2016%20L181%2023%20L160%2043%20L171%2050%20L151%2072%22%2F%3E%3C%2Fg%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23b7f6ff%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20opacity%3D%22.72%22%3E%3Cpath%20stroke-width%3D%221%22%20d%3D%22M125%20-5%20L111%2020%20L124%2028%20L91%2054%20L104%2060%20L72%2091%20L83%2097%20L51%20143%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
   background-repeat:no-repeat;background-position:center;background-size:contain;
   filter:drop-shadow(0 0 4px rgba(34,211,238,.95)) drop-shadow(0 0 12px rgba(139,92,246,.85)) drop-shadow(0 0 24px rgba(236,72,153,.48));
   animation:welcomeSkyStrike 5.4s linear infinite;
@@ -586,4 +586,43 @@ a.btn{text-decoration:none;color:var(--text)}
   .home-greeting:after{animation:welcomeSkyStrike 5.4s linear infinite!important}
   .laptop-screen:before{animation:laptopElectricGlow 4.5s ease-in-out infinite alternate!important}
   .laptop-screen:after{animation:laptopLightningStrike 3.6s steps(1,end) infinite!important}
+}
+
+
+/* Premium IVAR identity: the name sits inside a continuously animated light frame. */
+.brand{
+  position:relative;isolation:isolate;overflow:hidden;flex:none;
+  padding:7px 13px;border:1px solid rgba(139,92,246,.42);border-radius:18px;
+  background:linear-gradient(115deg,rgba(34,211,238,.10),rgba(10,14,44,.88) 42%,rgba(139,92,246,.16));
+  box-shadow:0 0 14px rgba(34,211,238,.12),0 0 24px rgba(139,92,246,.12),inset 0 1px 0 rgba(255,255,255,.10);
+  animation:ivarBrandGlow 4.8s ease-in-out infinite;
+}
+.brand:after{
+  content:"";position:absolute;z-index:0;top:-80%;bottom:-80%;left:-65%;width:42%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.20),rgba(34,211,238,.16),transparent);
+  transform:skewX(-22deg);pointer-events:none;animation:ivarBrandSweep 4.2s linear infinite;
+}
+.brand img,.brand b{position:relative;z-index:1}
+.brand img{width:46px;height:46px;object-fit:contain;filter:drop-shadow(0 0 7px rgba(34,211,238,.45)) drop-shadow(0 0 13px rgba(139,92,246,.42));animation:ivarMarkFloat 3.6s ease-in-out infinite}
+.brand b{font-size:clamp(17px,2.2vw,23px);font-weight:800;letter-spacing:.7px;text-shadow:0 0 14px rgba(139,92,246,.24)}
+.side .brand{width:100%;justify-content:flex-start}
+.side .brand img{width:40px;height:40px}
+.tb-brand{
+  position:relative;isolation:isolate;overflow:hidden;
+  border-color:rgba(139,92,246,.48);
+  background:linear-gradient(112deg,rgba(34,211,238,.13),rgba(139,92,246,.20) 55%,rgba(236,72,153,.12));
+  box-shadow:0 0 18px rgba(34,211,238,.10),0 0 28px rgba(139,92,246,.14),inset 0 1px 0 rgba(255,255,255,.09);
+  animation:ivarBrandGlow 5.2s ease-in-out infinite;
+}
+.tb-brand .tb-pad{position:relative;z-index:1;filter:drop-shadow(0 0 7px rgba(34,211,238,.38)) drop-shadow(0 0 12px rgba(139,92,246,.42));animation:ivarPadGlow 3.8s ease-in-out infinite}
+@keyframes ivarBrandGlow{
+  0%,100%{border-color:rgba(34,211,238,.42);box-shadow:0 0 12px rgba(34,211,238,.14),0 0 22px rgba(139,92,246,.12),inset 0 1px 0 rgba(255,255,255,.09)}
+  50%{border-color:rgba(236,72,153,.48);box-shadow:0 0 17px rgba(139,92,246,.25),0 0 30px rgba(236,72,153,.16),inset 0 1px 0 rgba(255,255,255,.13)}
+}
+@keyframes ivarBrandSweep{0%{left:-65%;opacity:0}12%{opacity:.9}62%{opacity:.65}100%{left:145%;opacity:0}}
+@keyframes ivarMarkFloat{0%,100%{transform:translateY(0);filter:drop-shadow(0 0 6px rgba(34,211,238,.38)) drop-shadow(0 0 11px rgba(139,92,246,.35))}50%{transform:translateY(-2px);filter:drop-shadow(0 0 9px rgba(34,211,238,.62)) drop-shadow(0 0 16px rgba(139,92,246,.52))}}
+@keyframes ivarPadGlow{0%,100%{transform:translateY(0);filter:drop-shadow(0 0 5px rgba(34,211,238,.32)) drop-shadow(0 0 9px rgba(139,92,246,.34))}50%{transform:translateY(-2px);filter:drop-shadow(0 0 9px rgba(34,211,238,.58)) drop-shadow(0 0 15px rgba(236,72,153,.35))}}
+@media(max-width:620px){.brand{gap:8px;padding:6px 10px}.brand img{width:40px;height:40px}}
+@media(prefers-reduced-motion:reduce){
+  .brand,.brand:after,.brand img,.tb-brand,.tb-brand .tb-pad{animation:none!important}
 }
