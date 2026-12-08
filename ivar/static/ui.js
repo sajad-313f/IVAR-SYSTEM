@@ -191,7 +191,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '23';   // bump with sw.js VER when the interface changes
+const UI_VER = '24';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
@@ -200,8 +200,7 @@ function authShell(title, ...body) {
     h('div', {class: 'lounge-laptop'},
       h('div', {class: 'laptop-screen'},
         h('span', {class: 'laptop-screen-tag'}, state.business || 'IVAR GAMING'),
-        h('strong', {class: 'laptop-hall-name'}, 'صالة ألعاب'),
-        h('span', {class: 'laptop-screen-date'}, 'PLAY • MANAGE • GROW')),
+        h('strong', {class: 'laptop-hall-name'}, 'صالة ألعاب')),
       h('div', {class: 'laptop-base'})));
   return h('div', {class: 'auth'},
     h('div', {class: 'auth-hero'}, brandEl(state.business || 'IVAR GAMING'), loginArtwork,
