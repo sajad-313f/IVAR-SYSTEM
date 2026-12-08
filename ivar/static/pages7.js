@@ -30,7 +30,7 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
         finally { activate.disabled = false; }
       }, 'pri block');
       panel.append(h('label', {}, 'كود التفعيل الذي استلمته من مزوّد النظام'), code, activate,
-        h('p', {class:'small muted'}, 'يتطلب تشغيل المساعد المحلي على الكمبيوتر. إذا لم يكن مثبتاً، راجع تعليمات التثبيت ضمن مستودع IVAR GAMING.'));
+        h('p', {class:'small muted'}, 'على الكمبيوتر شغّل IVAR Device Helper، وعلى iPad افتح النظام من تطبيق IVAR Device الموقّع. متصفح Safari وحده لا يستطيع استخدام مفتاح Secure Enclave الخاص بالتطبيق.'));
     } else if (status.status === 'active') {
       panel.append(h('p', {class:'small muted'}, 'الإصدار: ' + status.generation + ' — حد الأجهزة: جهاز واحد'));
     } else if (status.status === 'unissued') {
