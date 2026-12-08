@@ -24,6 +24,8 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
           const signature = await signWithDevice(challenge.signing_message);
           const result = await POST('/api/license/customer/activate', {
             challenge_id:challenge.challenge_id, signature, device_label:navigator.platform || 'Device'});
+          state.deviceProofRequired = true;
+          localDeviceIdentity = identity; localDeviceIdentityAt = Date.now();
           toast(result.message || 'تم التفعيل', 'ok');
           PAGES.license.render(root);
         } catch (e) { fail(e); }
