@@ -17,18 +17,13 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
         activate.disabled = true;
         try {
           let identity;
-          try {
-            const ir = await fetch('http://127.0.0.1:38471/v1/identity', {cache: 'no-store'});
-            identity = await ir.json();
-            if (!ir.ok || !identity.ok) throw new Error(identity.error || 'مساعد الجهاز غير جاهز');
-          } catch (e) {
-            throw new Error('لم يتم العثور على مساعد الجهاز. ثبّت وشغّل IVAR Device Helper أولاً، ثم أعد المحاولة.');
-          }
-          const challenge = await POST('/api/license/customer/challenge', {activation_code: code.value.trim(), public_key: identity.public_key});
-          const sr = await fetch('http://127.0.0.1:38471/v1/sign', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:challenge.signing_message}), cache:'no-store'});
-          const signed = await sr.json();
-          if (!sr.ok || !signed.ok) throw new Error(signed.error || 'تعذر توقيع إثبات الجهاز');
-          const result = await POST('/api/license/customer/activate', {challenge_id:challenge.challenge_id, signature:signed.signature, device_label:navigator.platform || 'Desktop'});
+          try { identity = await getDeviceIdentity(); }
+          catch (e) { throw new Error('شغّل مساعد IVAR Device Helper على الكمبيوتر، أو افتح النظام من تطبيق IVAR Device على iPad.'); }
+          const challenge = await POST('/api/license/customer/challenge', {
+            activation_code: code.value.trim(), public_key: identity.public_key, algorithm: identity.algorithm || 'Ed25519'});
+          const signature = await signWithDevice(challenge.signing_message);
+          const result = await POST('/api/license/customer/activate', {
+            challenge_id:challenge.challenge_id, signature, device_label:navigator.platform || 'Device'});
           toast(result.message || 'تم التفعيل', 'ok');
           PAGES.license.render(root);
         } catch (e) { fail(e); }
