@@ -699,3 +699,15 @@ html,body{min-width:0}
   .login-home-hero .lounge-laptop{width:min(100%,340px)}
   .login-home-hero .laptop-screen{min-height:112px}
 }
+
+
+/* Make IVAR GAMING the primary laptop-screen title on the login artwork. */
+.login-home-hero .laptop-screen-tag{
+  font-size:14px;
+  letter-spacing:2px;
+  margin-bottom:5px;
+}
+.login-home-hero .laptop-hall-name{
+  font-size:clamp(15px,2.2vw,19px);
+  letter-spacing:.5px;
+}
