@@ -448,3 +448,86 @@ def tenants_action(tid, action):
         run('UPDATE sessions SET revoked=1 WHERE user_id IN (SELECT id FROM users WHERE tenant_id=?)', (tid,))
     audit('tenant_' + action, 'tenant', tid, tenant_id=None)
     return jsonify({'ok': True})
+
+
+# ================================================================ customer device licensing
+def _tenant_license_row(tid):
+    return qone('SELECT * FROM tenant_licenses WHERE tenant_id=?', (tid,))
+
+
+@bp.get('/platform/tenants/<int:tid>/license')
+@platform_only
+def tenant_license_status(tid):
+    _protect_operator_tenant(tid)
+    tenant = qone('SELECT id,name,status FROM tenants WHERE id=?', (tid,))
+    if not tenant:
+        raise ApiError('الصالة غير موجودة', 404)
+    lic = _tenant_license_row(tid)
+    codes = qall('SELECT generation,code_hint,issued_at,expires_at,consumed_at,revoked_at FROM tenant_license_codes '
+                 'WHERE tenant_id=? ORDER BY generation DESC LIMIT 10', (tid,))
+    return jsonify({'tenant': tenant, 'license': lic, 'codes': codes,
+                    'device_bound': bool(lic and lic.get('active_device_id'))})
+
+
+@bp.post('/platform/tenants/<int:tid>/license/issue')
+@platform_only
+def tenant_license_issue(tid):
+    """Create a single-use customer activation code. A replacement explicitly revokes the previous generation."""
+    _protect_operator_tenant(tid)
+    tenant = qone('SELECT id,name,status FROM tenants WHERE id=?', (tid,))
+    if not tenant:
+        raise ApiError('الصالة غير موجودة', 404)
+    if tenant['status'] != 'active':
+        raise ApiError('فعّل نسخة الزبون أولاً قبل إصدار كود الترخيص', 409)
+    d = body()
+    old = _tenant_license_row(tid)
+    replacing = bool(d.get('replace_device'))
+    if old and old.get('active_device_id') and not replacing:
+        raise ApiError('هذا الترخيص مرتبط بجهاز حالياً. أكد استبدال الجهاز لإصدار كود جديد.', 409)
+    if old and old['status'] == 'suspended':
+        raise ApiError('الترخيص موقوف. أعد تفعيله من إدارة الترخيص أولاً.', 409)
+    t = now()
+    generation = (old['generation'] if old else 0) + 1
+    # High-entropy, single-use secrets: only a SHA-256 digest is persisted.
+    raw = 'IVG-' + secrets.token_urlsafe(24)
+    digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
+    hint = raw[-6:]
+    if old:
+        run('UPDATE tenant_license_codes SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL AND consumed_at IS NULL', (t, tid))
+        run('UPDATE tenant_licenses SET status=?,generation=?,active_device_id=NULL,active_device_label=NULL,activated_at=NULL,last_seen_at=NULL,updated_at=? WHERE tenant_id=?',
+            ('pending', generation, t, tid))
+    else:
+        run('INSERT INTO tenant_licenses(tenant_id,status,generation,created_at,updated_at) VALUES(?,?,?,?,?)',
+            (tid, 'pending', generation, t, t))
+    run('INSERT INTO tenant_license_codes(tenant_id,generation,code_hash,code_hint,issued_by,issued_at) VALUES(?,?,?,?,?,?)',
+        (tid, generation, digest, hint, g.user['id'], t))
+    audit('tenant_license_issue', 'tenant', tid,
+          old={'generation': old['generation'], 'device_bound': bool(old.get('active_device_id'))} if old else None,
+          new={'generation': generation, 'replacement': replacing}, tenant_id=None)
+    return jsonify({'ok': True, 'tenant_id': tid, 'tenant_name': tenant['name'], 'generation': generation,
+                    'activation_code': raw, 'message': 'احفظ الكود الآن وسلمه لمالك الصالة. لن يُعرض كاملاً مرة ثانية.'})
+
+
+@bp.post('/platform/tenants/<int:tid>/license/suspend')
+@platform_only
+def tenant_license_suspend(tid):
+    _protect_operator_tenant(tid)
+    lic = _tenant_license_row(tid)
+    if not lic:
+        raise ApiError('لا يوجد ترخيص لهذه الصالة', 404)
+    run("UPDATE tenant_licenses SET status='suspended',updated_at=? WHERE tenant_id=?", (now(), tid))
+    audit('tenant_license_suspend', 'tenant', tid, old={'status': lic['status']}, new={'status': 'suspended'}, tenant_id=None)
+    return jsonify({'ok': True})
+
+
+@bp.post('/platform/tenants/<int:tid>/license/restore')
+@platform_only
+def tenant_license_restore(tid):
+    _protect_operator_tenant(tid)
+    lic = _tenant_license_row(tid)
+    if not lic:
+        raise ApiError('لا يوجد ترخيص لهذه الصالة', 404)
+    status = 'active' if lic.get('active_device_id') else 'pending'
+    run('UPDATE tenant_licenses SET status=?,updated_at=? WHERE tenant_id=?', (status, now(), tid))
+    audit('tenant_license_restore', 'tenant', tid, old={'status': lic['status']}, new={'status': status}, tenant_id=None)
+    return jsonify({'ok': True, 'status': status})
