@@ -660,9 +660,10 @@ def init_app(app):
                 'SELECT feature_key FROM tenant_features WHERE tenant_id=? AND enabled=0', (g.preview_tenant_id,))}
             for module in disabled:
                 g.perms.pop(module, None)
-            if request.path.startswith('/api/platform/') or request.path.startswith('/api/account/'):
+            if ((request.path.startswith('/api/platform/') and request.path != '/api/platform/preview/exit')
+                    or request.path.startswith('/api/account/')):
                 raise ApiError('هذه الصفحة غير متاحة أثناء معاينة نسخة الزبون', 403)
-            if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+            if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path != '/api/platform/preview/exit':
                 raise ApiError('المعاينة للقراءة فقط ولا تسمح بتغيير بيانات الزبون', 403)
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path not in PUBLIC_POST:
             if g.user and not hmac.compare_digest(request.headers.get('X-CSRF-Token', ''), g.sess['csrf']):
