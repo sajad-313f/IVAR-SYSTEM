@@ -546,7 +546,12 @@ def test_tenant_isolation_idor(env):
     assert o2.post('/api/public/order', {'lounge': 'second', 'items': []}).status_code == 403
     # Customer feature changes never restrict the developer's own original tenant.
     assert S['owner'].get('/api/products').status_code == 200
-    assert ok(S['owner'].get('/api/me'))['user']['is_platform_operator'] is True
+    owner_me = ok(S['owner'].get('/api/me'))['user']
+    assert owner_me['is_platform_operator'] is True
+    owner_tid = owner_me['tenant_id']
+    assert S['owner'].patch(f'/api/platform/tenants/{owner_tid}', {'plan': 'pro'}).status_code == 403
+    assert S['owner'].put(f'/api/platform/tenants/{owner_tid}/features', {'features': feature_profile}).status_code == 403
+    assert S['owner'].post(f'/api/platform/tenants/{owner_tid}/suspend').status_code == 403
     assert S['owner'].get('/api/platform/tenants').status_code == 200
     assert o2.get(f'/api/orders/{S["paid_order"]}').status_code == 404
     assert o2.get(f'/api/customers/{S["cust"]}').status_code == 404
