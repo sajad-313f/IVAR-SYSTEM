@@ -431,123 +431,29 @@ a.btn{text-decoration:none;color:var(--text)}
 }
 
 
-/* v7: order categories use a warm jewel palette, deliberately distinct from the cool item tiles. */
+
+/* v10: fresh café-menu palette — matte color blocks, no glossy gradients. */
 .cat-chips .cat-chip{
-  border-color:rgba(245,190,112,.28);
-  background:linear-gradient(145deg,rgba(180,112,48,.23),rgba(105,65,43,.18) 62%,rgba(255,255,255,.035));
-  box-shadow:0 9px 22px -16px rgba(230,155,75,.45),inset 0 1px 0 rgba(255,255,255,.07);
+  border:1px solid rgba(235,224,204,.16);background:#49352e;color:#fff1e5;
+  box-shadow:0 4px 10px rgba(0,0,0,.13);
 }
-.cat-chips .cat-chip::before{
-  background:rgba(245,190,112,.13);
-  color:#f2bd78;
-}
-.cat-chips .cat-chip:nth-child(4n+2){
-  background:linear-gradient(145deg,rgba(27,130,105,.25),rgba(25,83,78,.19) 62%,rgba(255,255,255,.035));
-  border-color:rgba(93,205,167,.28);
-}
-.cat-chips .cat-chip:nth-child(4n+2)::before{background:rgba(93,205,167,.14);color:#70d5ad}
-.cat-chips .cat-chip:nth-child(4n+3){
-  background:linear-gradient(145deg,rgba(178,83,64,.24),rgba(105,49,53,.19) 62%,rgba(255,255,255,.035));
-  border-color:rgba(238,139,112,.28);
-}
-.cat-chips .cat-chip:nth-child(4n+3)::before{background:rgba(238,139,112,.14);color:#f19a7c}
-.cat-chips .cat-chip:nth-child(4n){
-  background:linear-gradient(145deg,rgba(160,126,52,.25),rgba(91,77,40,.19) 62%,rgba(255,255,255,.035));
-  border-color:rgba(225,190,105,.28);
-}
-.cat-chips .cat-chip:nth-child(4n)::before{background:rgba(225,190,105,.14);color:#e6c36e}
+.cat-chips .cat-chip::before{background:rgba(255,235,215,.13);color:#ffe0c3}
+.cat-chips .cat-chip:nth-child(6n+2){background:#46502d;border-color:rgba(190,207,120,.25)}
+.cat-chips .cat-chip:nth-child(6n+2)::before{background:rgba(210,226,139,.15);color:#d9e69b}
+.cat-chips .cat-chip:nth-child(6n+3){background:#65472b;border-color:rgba(231,180,104,.25)}
+.cat-chips .cat-chip:nth-child(6n+3)::before{background:rgba(255,210,143,.15);color:#ffd394}
+.cat-chips .cat-chip:nth-child(6n+4){background:#493b58;border-color:rgba(194,164,218,.24)}
+.cat-chips .cat-chip:nth-child(6n+4)::before{background:rgba(211,187,233,.15);color:#dfc8f1}
+.cat-chips .cat-chip:nth-child(6n+5){background:#31504d;border-color:rgba(125,190,175,.24)}
+.cat-chips .cat-chip:nth-child(6n+5)::before{background:rgba(151,211,194,.14);color:#a8dfce}
+.cat-chips .cat-chip:nth-child(6n){background:#603b42;border-color:rgba(220,145,151,.24)}
+.cat-chips .cat-chip:nth-child(6n)::before{background:rgba(238,174,177,.14);color:#f1bfc0}
 .cat-chips .cat-chip.on{
-  border-color:rgba(246,190,112,.75);
-  background:linear-gradient(135deg,rgba(190,119,48,.46),rgba(111,70,43,.38) 65%,rgba(255,255,255,.06));
-  color:#fff8ec;
-  box-shadow:0 0 0 2px rgba(246,190,112,.13),0 12px 26px -15px rgba(224,151,73,.55),inset 0 1px 0 rgba(255,255,255,.12);
+  background:#e18a45;border-color:#f3b477;color:#24170f;
+  box-shadow:0 0 0 2px rgba(225,138,69,.18),0 6px 14px rgba(0,0,0,.2);
 }
-.cat-chips .cat-chip.on::before{background:rgba(246,190,112,.24);color:#fff4df}
+.cat-chips .cat-chip.on::before{background:rgba(44,27,16,.12);color:#352014}
 @media(hover:hover){
-  .cat-chips .cat-chip:hover{border-color:rgba(246,190,112,.62);box-shadow:0 13px 26px -16px rgba(224,151,73,.38),0 10px 24px -17px rgba(0,0,0,.5)}
-}
-
-
-/* v8 palette experiment: colorful glass category cards, each hue distinct from product tiles. */
-.cat-chips .cat-chip{
-  border:1px solid rgba(150,165,255,.27);
-  background:linear-gradient(145deg,rgba(83,105,196,.25),rgba(55,67,126,.18) 60%,rgba(255,255,255,.035));
-  box-shadow:0 10px 24px -17px rgba(91,112,218,.55),inset 0 1px 0 rgba(255,255,255,.09);
-}
-.cat-chips .cat-chip::before{
-  background:rgba(154,171,255,.15);
-  color:#b6c3ff;
-}
-.cat-chips .cat-chip:nth-child(5n+2){
-  background:linear-gradient(145deg,rgba(26,145,139,.25),rgba(30,92,105,.18) 62%,rgba(255,255,255,.035));
-  border-color:rgba(93,211,194,.3);
-}
-.cat-chips .cat-chip:nth-child(5n+2)::before{background:rgba(93,211,194,.15);color:#82e5d4}
-.cat-chips .cat-chip:nth-child(5n+3){
-  background:linear-gradient(145deg,rgba(154,91,190,.26),rgba(91,61,133,.19) 62%,rgba(255,255,255,.035));
-  border-color:rgba(202,145,235,.3);
-}
-.cat-chips .cat-chip:nth-child(5n+3)::before{background:rgba(202,145,235,.15);color:#d9a9f1}
-.cat-chips .cat-chip:nth-child(5n+4){
-  background:linear-gradient(145deg,rgba(190,83,117,.25),rgba(113,54,91,.18) 62%,rgba(255,255,255,.035));
-  border-color:rgba(239,135,167,.3);
-}
-.cat-chips .cat-chip:nth-child(5n+4)::before{background:rgba(239,135,167,.15);color:#f3a5bd}
-.cat-chips .cat-chip:nth-child(5n){
-  background:linear-gradient(145deg,rgba(54,139,183,.26),rgba(43,82,129,.19) 62%,rgba(255,255,255,.035));
-  border-color:rgba(111,190,230,.3);
-}
-.cat-chips .cat-chip:nth-child(5n)::before{background:rgba(111,190,230,.15);color:#9bd8f3}
-.cat-chips .cat-chip.on{
-  border-color:rgba(184,190,255,.78);
-  background:linear-gradient(135deg,rgba(91,104,207,.62),rgba(116,76,177,.48) 58%,rgba(63,146,167,.28));
-  color:#fff;
-  box-shadow:0 0 0 2px rgba(151,160,255,.16),0 13px 28px -15px rgba(105,111,221,.72),inset 0 1px 0 rgba(255,255,255,.16);
-}
-.cat-chips .cat-chip.on::before{background:rgba(255,255,255,.18);color:#fff}
-@media(hover:hover){
-  .cat-chips .cat-chip:hover{border-color:rgba(190,198,255,.65);box-shadow:0 14px 28px -16px rgba(105,125,226,.5),inset 0 1px 0 rgba(255,255,255,.12)}
-}
-
-
-/* v9: restrained hospitality palette — rich, warm colors with low-gloss surfaces. */
-.cat-chips .cat-chip{
-  border:1px solid rgba(214,185,132,.24);
-  background:linear-gradient(135deg,rgba(105,78,49,.34),rgba(69,57,48,.28));
-  color:#f1e8d8;
-  box-shadow:0 5px 14px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.045);
-}
-.cat-chips .cat-chip::before{
-  background:rgba(214,185,132,.13);
-  color:#e5c995;
-}
-.cat-chips .cat-chip:nth-child(4n+2){
-  background:linear-gradient(135deg,rgba(34,105,84,.38),rgba(27,73,65,.3));
-  border-color:rgba(111,190,151,.26);
-}
-.cat-chips .cat-chip:nth-child(4n+2)::before{background:rgba(111,190,151,.14);color:#a5d8b8}
-.cat-chips .cat-chip:nth-child(4n+3){
-  background:linear-gradient(135deg,rgba(145,69,65,.36),rgba(91,48,54,.3));
-  border-color:rgba(216,130,119,.26);
-}
-.cat-chips .cat-chip:nth-child(4n+3)::before{background:rgba(216,130,119,.14);color:#e5aaa0}
-.cat-chips .cat-chip:nth-child(4n){
-  background:linear-gradient(135deg,rgba(57,84,137,.38),rgba(43,59,96,.3));
-  border-color:rgba(127,157,210,.26);
-}
-.cat-chips .cat-chip:nth-child(4n)::before{background:rgba(127,157,210,.14);color:#b2c6e9}
-.cat-chips .cat-chip.on{
-  border-color:rgba(231,194,127,.72);
-  background:linear-gradient(135deg,rgba(153,111,52,.68),rgba(105,75,43,.58));
-  color:#fff7e8;
-  box-shadow:0 0 0 1px rgba(231,194,127,.14),0 7px 18px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.11);
-}
-.cat-chips .cat-chip.on::before{background:rgba(255,239,204,.18);color:#fff3d8}
-@media(hover:hover){
-  .cat-chips .cat-chip:hover{
-    filter:brightness(1.09);
-    transform:translateY(-1px);
-    box-shadow:0 8px 18px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.08);
-  }
+  .cat-chips .cat-chip:hover{filter:brightness(1.12);transform:translateY(-1px);box-shadow:0 7px 15px rgba(0,0,0,.2)}
 }
 .cat-chips .cat-chip:active{transform:scale(.985);filter:brightness(1.08)}
