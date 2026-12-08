@@ -291,6 +291,25 @@ def perms_of(user):
 def has(module, action='view'):
     return action in g.get('perms', {}).get(module, ())
 
+def require_feature(feature):
+    """Reject direct API access when a tenant feature is hidden; operator account is exempt."""
+    if not g.get('user') or qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
+        return
+    row = qone('SELECT enabled FROM tenant_features WHERE tenant_id=? AND feature_key=?',
+               (g.user['tenant_id'], feature))
+    if row and not row['enabled']:
+        raise ApiError('هذه الميزة غير متاحة في نسخة الصالة', 403)
+
+
+def _require_route_feature():
+    path = request.path
+    if path in ('/api/me/attendance', '/api/me/checkin', '/api/me/break', '/api/me/checkout'):
+        require_feature('attendance')
+    elif path.startswith('/api/performance'):
+        require_feature('performance')
+    elif path.startswith('/api/license'):
+        require_feature('license')
+
 
 def T():
     return g.user['tenant_id']
@@ -302,6 +321,7 @@ def need(module, action='view'):
         def w(*a, **k):
             if not g.get('user'):
                 raise ApiError('يجب تسجيل الدخول', 401)
+            _require_route_feature()
             if not has(module, action):
                 raise ApiError('لا تملك صلاحية لهذا الإجراء', 403)
             return f(*a, **k)
@@ -314,6 +334,7 @@ def login_required(f):
     def w(*a, **k):
         if not g.get('user'):
             raise ApiError('يجب تسجيل الدخول', 401)
+        _require_route_feature()
         return f(*a, **k)
     return w
 
@@ -323,6 +344,7 @@ def owner_or_dev(f):
     def w(*a, **k):
         if not g.get('user'):
             raise ApiError('يجب تسجيل الدخول', 401)
+        _require_route_feature()
         if g.user['role'] not in ('owner', 'developer_super_admin'):
             raise ApiError('هذا الإجراء للمالك أو مطوّر النظام فقط', 403)
         # Owner-only endpoints still obey the customer-wide module visibility switches.
