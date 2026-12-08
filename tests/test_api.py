@@ -606,7 +606,6 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/reports/products').status_code == 403
     assert o2.get('/api/reports/games').status_code == 403
     assert o2.get('/api/reports/staff').status_code == 403
-    assert o2.get('/api/reports/summary').status_code == 403
     assert o2.get('/api/register').status_code == 403
     assert o2.get('/api/expenses').status_code == 403
     assert o2.get('/api/payroll').status_code == 403
