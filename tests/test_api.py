@@ -573,7 +573,7 @@ def test_tenant_isolation_idor(env):
     assert S['owner'].get('/api/platform/tenants').status_code == 200
     # The operator's full access survives any change to the account's role label.
     conn = sqlite3.connect(env.config['DB_PATH'])
-    conn.execute("UPDATE users SET role='platform_super_admin' WHERE email='new@example.com'")
+    conn.execute("UPDATE users SET role='developer_super_admin' WHERE email='new@example.com'")
     conn.commit()
     conn.close()
     from ivar.core import MODULES
