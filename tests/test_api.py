@@ -690,34 +690,36 @@ def test_tenant_isolation_idor(env):
         'challenge_id': challenge['challenge_id'], 'signature': signature, 'device_label': 'Test desktop'}))
     assert activated['status'] == 'active'
     assert o2.get('/api/license/customer/status').get_json()['active'] is True
-    # Exercise the real production guard: no browser-only session can use business APIs.
+    # Bootstrap can report license state; business data requires device proof.
     env.config['TESTING'] = False
     try:
-        assert o2.get('/api/status').status_code == 403
+        bootstrap_status = ok(o2.get('/api/status'))
+        assert bootstrap_status['tenant_license']['status'] == 'active'
+        assert o2.get('/api/reports/summary').status_code == 403
         timestamp = str(int(__import__('time').time() * 1000))
         nonce = '0123456789abcdef0123456789abcdef'
-        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/status\\n\\n' + timestamp + '\\n' + nonce).encode()
+        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + timestamp + '\\n' + nonce).encode()
         headers = {
             'X-IVAR-Device-Public-Key': b64(public),
             'X-IVAR-Device-Signature': b64(key.sign(message)),
             'X-IVAR-Device-Timestamp': timestamp,
             'X-IVAR-Device-Nonce': nonce,
         }
-        signed_response = o2.get('/api/status', headers=headers)
+        signed_response = o2.get('/api/reports/summary', headers=headers)
         assert signed_response.status_code == 200, signed_response.get_data(as_text=True)
-        assert o2.get('/api/status', headers=headers).status_code == 403  # replay rejected
+        assert o2.get('/api/reports/summary', headers=headers).status_code == 403  # replay rejected
         other_key = Ed25519PrivateKey.generate()
         other_public = other_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         timestamp2 = str(int(__import__('time').time() * 1000))
         nonce2 = 'fedcba9876543210fedcba9876543210'
-        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/status\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
+        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
         other_headers = {
             'X-IVAR-Device-Public-Key': b64(other_public),
             'X-IVAR-Device-Signature': b64(other_key.sign(msg2)),
             'X-IVAR-Device-Timestamp': timestamp2,
             'X-IVAR-Device-Nonce': nonce2,
         }
-        assert o2.get('/api/status', headers=other_headers).status_code == 403
+        assert o2.get('/api/reports/summary', headers=other_headers).status_code == 403
     finally:
         env.config['TESTING'] = True
     assert pa.post(f'/api/platform/tenants/{tid}/license/issue', {}).status_code == 409
