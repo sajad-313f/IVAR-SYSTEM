@@ -320,8 +320,22 @@ a.btn{text-decoration:none;color:var(--text)}
 .ph-box{display:flex;align-items:center;gap:12px;margin:6px 0 4px}.ph-prev{width:84px;height:64px;border-radius:12px;overflow:hidden;flex:none;display:grid;place-items:center;font-size:26px;background:var(--panel);border:1px dashed var(--line2)}
 .ph-prev img{width:100%;height:100%;object-fit:cover}.ph-btns{display:flex;gap:8px;flex-wrap:wrap}
 
-.sec-list{display:grid;gap:8px;margin-top:8px}.sec-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
-.sec-ic{font-size:24px;width:36px;text-align:center}.sec-nm{flex:1;display:grid;min-width:0}.sec-nm b{overflow-wrap:anywhere}
+/* Product sections: compact responsive cards instead of long horizontal rows. */
+.sec-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin-top:12px}
+.sec-row{position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px;padding:15px 10px 11px;min-width:0;min-height:132px;overflow:hidden;border:1px solid rgba(167,139,250,.22);border-radius:19px;background:linear-gradient(145deg,rgba(139,92,246,.18),rgba(34,211,238,.07) 58%,rgba(255,255,255,.035));box-shadow:0 10px 24px -18px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.07);transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.sec-row::before{content:"";position:absolute;z-index:-1;inset:auto -22px -38px auto;width:105px;height:105px;border-radius:50%;background:radial-gradient(circle,rgba(139,92,246,.2),transparent 70%);pointer-events:none}
+.sec-row:nth-child(3n+2){background:linear-gradient(145deg,rgba(34,211,238,.15),rgba(139,92,246,.07) 58%,rgba(255,255,255,.035));border-color:rgba(34,211,238,.2)}
+.sec-row:nth-child(3n){background:linear-gradient(145deg,rgba(236,72,153,.14),rgba(139,92,246,.07) 58%,rgba(255,255,255,.035));border-color:rgba(236,72,153,.2)}
+.sec-row:active{transform:scale(.985)}
+.sec-ic{font-size:24px;width:36px;text-align:center}
+.sec-nm{grid-column:1/-1;display:grid;justify-items:center;align-content:center;gap:7px;min-width:0;min-height:76px;text-align:center}
+.sec-nm b{font-size:16px;line-height:1.5;font-weight:700;overflow-wrap:anywhere}
+.sec-nm small{font-size:11.5px;color:var(--mut);line-height:1.4}
+.sec-row .btn{width:100%;min-width:0;min-height:34px;padding:5px 7px;font-size:12px;border-radius:11px;background:rgba(255,255,255,.075)}
+.sec-row .btn.pri{background:var(--grad)}
+.sec-row .btn:active{transform:scale(.96)}
+@media(min-width:700px){.sec-list{grid-template-columns:repeat(3,minmax(0,1fr))}.sec-row{min-height:142px;padding:17px 12px 12px}}
+@media(prefers-reduced-motion:reduce){.sec-row,.sec-row .btn{transition:none}}
 .pthumb{display:grid;place-items:center;width:44px;height:44px;border-radius:10px;overflow:hidden;background:var(--panel);font-size:22px}.pthumb img{width:100%;height:100%;object-fit:cover}
 
 /* v5: shifts page, printable shift report, peak hours, printers */
