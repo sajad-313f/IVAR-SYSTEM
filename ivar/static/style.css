@@ -508,3 +508,46 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(hover:hover){
   .cat-chips .cat-chip:hover{border-color:rgba(190,198,255,.65);box-shadow:0 14px 28px -16px rgba(105,125,226,.5),inset 0 1px 0 rgba(255,255,255,.12)}
 }
+
+
+/* v9: restrained hospitality palette — rich, warm colors with low-gloss surfaces. */
+.cat-chips .cat-chip{
+  border:1px solid rgba(214,185,132,.24);
+  background:linear-gradient(135deg,rgba(105,78,49,.34),rgba(69,57,48,.28));
+  color:#f1e8d8;
+  box-shadow:0 5px 14px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.045);
+}
+.cat-chips .cat-chip::before{
+  background:rgba(214,185,132,.13);
+  color:#e5c995;
+}
+.cat-chips .cat-chip:nth-child(4n+2){
+  background:linear-gradient(135deg,rgba(34,105,84,.38),rgba(27,73,65,.3));
+  border-color:rgba(111,190,151,.26);
+}
+.cat-chips .cat-chip:nth-child(4n+2)::before{background:rgba(111,190,151,.14);color:#a5d8b8}
+.cat-chips .cat-chip:nth-child(4n+3){
+  background:linear-gradient(135deg,rgba(145,69,65,.36),rgba(91,48,54,.3));
+  border-color:rgba(216,130,119,.26);
+}
+.cat-chips .cat-chip:nth-child(4n+3)::before{background:rgba(216,130,119,.14);color:#e5aaa0}
+.cat-chips .cat-chip:nth-child(4n){
+  background:linear-gradient(135deg,rgba(57,84,137,.38),rgba(43,59,96,.3));
+  border-color:rgba(127,157,210,.26);
+}
+.cat-chips .cat-chip:nth-child(4n)::before{background:rgba(127,157,210,.14);color:#b2c6e9}
+.cat-chips .cat-chip.on{
+  border-color:rgba(231,194,127,.72);
+  background:linear-gradient(135deg,rgba(153,111,52,.68),rgba(105,75,43,.58));
+  color:#fff7e8;
+  box-shadow:0 0 0 1px rgba(231,194,127,.14),0 7px 18px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.11);
+}
+.cat-chips .cat-chip.on::before{background:rgba(255,239,204,.18);color:#fff3d8}
+@media(hover:hover){
+  .cat-chips .cat-chip:hover{
+    filter:brightness(1.09);
+    transform:translateY(-1px);
+    box-shadow:0 8px 18px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.08);
+  }
+}
+.cat-chips .cat-chip:active{transform:scale(.985);filter:brightness(1.08)}
