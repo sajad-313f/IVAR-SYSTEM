@@ -676,6 +676,25 @@ def test_tenant_isolation_idor(env):
     assert pa.post(f'/api/platform/tenants/{tid}/license/issue', {}).status_code == 409
     replacement = ok(pa.post(f'/api/platform/tenants/{tid}/license/issue', {'replace_device': True}))
     assert replacement['generation'] == 2 and replacement['activation_code'] != issued['activation_code']
+    # Customer activation requires a valid Ed25519 proof from its device companion.
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    b64 = lambda value: base64.urlsafe_b64encode(value).decode().rstrip('=')
+    challenge = ok(o2.post('/api/license/customer/challenge', {
+        'activation_code': replacement['activation_code'], 'public_key': b64(public)}))
+    message = base64.urlsafe_b64decode(challenge['signing_message'] + '=' * (-len(challenge['signing_message']) % 4))
+    signature = b64(key.sign(message))
+    activated = ok(o2.post('/api/license/customer/activate', {
+        'challenge_id': challenge['challenge_id'], 'signature': signature, 'device_label': 'Test desktop'}))
+    assert activated['status'] == 'active'
+    assert o2.get('/api/license/customer/status').get_json()['active'] is True
+    assert pa.post(f'/api/platform/tenants/{tid}/license/issue', {}).status_code == 409
+    new_device_code = ok(pa.post(f'/api/platform/tenants/{tid}/license/issue', {'replace_device': True}))
+    assert new_device_code['generation'] == 3
+    assert o2.get('/api/license/customer/status').get_json()['status'] == 'pending'
     assert o2.get(f'/api/platform/tenants/{tid}/license').status_code == 403
     assert pa.get(f'/api/platform/tenants/{ok(pa.get("/api/me"))["user"]["tenant_id"]}/license').status_code == 403
     # suspension locks the tenant out immediately
