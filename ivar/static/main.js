@@ -32,6 +32,7 @@ function drawShell() {
   root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('span', {class: 'clk', id: 'clk', title: 'التوقيت الحالي في بغداد'}, clockText()), (state.user.role === 'employee' ? h('a', {class: 'me', role: 'button', tabindex: '0', onclick: () => { const m = modal(state.user.full_name, h('div', {}, h('p', {class: 'muted'}, state.user.role_label || 'موظف'), btn('تسجيل الخروج', async () => { m.close(); await POST('/api/logout'); state.user = null; state.csrf = null; location.hash = '#/login'; route(); }, 'bad block'))); }}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0])
     : h('a', {href: state.user.is_preview ? '#/home' : '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0]))), state.user.is_preview ? h('div', {class: 'note', style: 'margin:10px'}, 'معاينة للقراءة فقط — ', state.user.preview_tenant_name || state.business,
       h('button', {class: 'btn sm', type: 'button', onclick: async () => {
+        try { await POST('/api/platform/preview/exit'); } catch (e) { /* expired token: still leave preview locally */ }
         sessionStorage.removeItem('ivar_preview_token');
         const me = await GET('/api/me');
         state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main';
@@ -71,7 +72,8 @@ async function route() {
     const first = ORDER.find(allowed); if (first && first !== id) { location.hash = '#/' + first; return; }
     const exit = state.user.is_preview
       ? h('button', {class: 'btn pri block', type: 'button', onclick: async () => {
-          sessionStorage.removeItem('ivar_preview_token');
+          try { await POST('/api/platform/preview/exit'); } catch (e) { /* expired token: still leave preview locally */ }
+        sessionStorage.removeItem('ivar_preview_token');
           const me = await GET('/api/me');
           state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main';
           location.hash = '#/platform'; route();
