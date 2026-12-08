@@ -15,7 +15,7 @@ struct IVARDeviceApp: App {
 
 struct DeviceHomeView: View {
     @AppStorage("ivarServerURL") private var serverURL = "https://your-ivar-domain.example"
-    @State private var openURL: URL?
+    @State private var systemURL: URL?\n    @State private var showSystem = false
 
     var body: some View {
         NavigationStack {
@@ -29,7 +29,7 @@ struct DeviceHomeView: View {
                 Button("فتح النظام بأمان") {
                     let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard let url = URL(string: trimmed), url.scheme == "https", url.host != nil else { return }
-                    openURL = url
+                    systemURL = url\n                    showSystem = true
                 }.buttonStyle(.borderedProminent).disabled(serverURL.isEmpty)
                 Text("يُحفظ مفتاح الجهاز داخل Secure Enclave وKeychain الخاص بهذا iPad. لا يغادر المفتاح الخاص الجهاز.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
