@@ -227,7 +227,7 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
             lic && lic.active_device_label ? h('p', {class: 'small'}, 'الجهاز المرتبط: ' + lic.active_device_label) : null,
             lic && lic.activated_at ? h('p', {class: 'small muted'}, 'تاريخ التفعيل: ' + lic.activated_at) : null,
             history, lic && lic.status !== 'suspended' ? issueBtn : null,
-            lic && lic.status !== 'suspended' ? btn('إيقاف الترخيص', async () => { if (await act(() => POST('/api/platform/tenants/' + r.id + '/license/suspend'), 'تم إيقاف الترخيص')) PAGES.platform.render(root); }, 'bad block') : null,
+            lic && ['pending', 'active'].includes(lic.status) ? btn('إيقاف الترخيص', async () => { if (await act(() => POST('/api/platform/tenants/' + r.id + '/license/suspend'), 'تم إيقاف الترخيص')) PAGES.platform.render(root); }, 'bad block') : null,
             lic && lic.status === 'suspended' ? btn('إعادة تفعيل الترخيص', async () => { if (await act(() => POST('/api/platform/tenants/' + r.id + '/license/restore'), 'تمت إعادة التفعيل')) PAGES.platform.render(root); }, 'pri block') : null);
           modal('إدارة ترخيص الزبون', controls);
         }, 'sm'),
@@ -276,7 +276,9 @@ page('licenses', {title: 'تراخيص الزبائن', icon: '🔐', perm: null
       {t: '', f: r => h('div', {class: 'row', style: 'flex-wrap:wrap'},
         r.license_status === 'suspended'
           ? btn('إعادة التفعيل', () => changeStatus(r, 'restore'), 'sm pri')
-          : btn('إيقاف الترخيص', () => changeStatus(r, 'suspend'), 'sm'),
+          : ['pending', 'active'].includes(r.license_status)
+            ? btn('إيقاف الترخيص', () => changeStatus(r, 'suspend'), 'sm')
+            : null,
         r.license_status !== 'suspended' && r.tenant_status === 'active'
           ? btn(r.active_device_id ? 'استبدال الجهاز' : 'إصدار كود', () => issueCode(r), 'sm pri')
           : null
