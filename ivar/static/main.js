@@ -9,6 +9,8 @@ const allowed = id => {
   if (id === 'account') return !state.user.is_preview && state.user.role !== 'employee' && !!PAGES.account;
   const p = PAGES[id];
   if (!p || p.hidden) return false;
+  // A standard employee works from the table screen only; the standalone POS is cashier-only.
+  if (id === 'pos' && state.user.role === 'employee' && state.user.job !== 'cashier') return false;
   const operator = state.user.is_platform_operator === true;
   if (p.platform) return operator;
   if (state.user.role === 'platform_super_admin') return id === 'account';
