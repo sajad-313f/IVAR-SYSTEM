@@ -518,6 +518,7 @@ def test_tenant_isolation_idor(env):
     assert pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': {'products': False}}).status_code == 400
     feature_profile = {key: True for key in MODULES}
     feature_profile['products'] = False
+    feature_profile['sessions'] = False
     feature_profile['bookings'] = False
     feature_profile['tournaments'] = False
     feature_profile['suppliers'] = False
@@ -526,6 +527,10 @@ def test_tenant_isolation_idor(env):
     ok(pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': feature_profile}))
     assert o2.get('/api/platform/tenants').status_code == 403  # role name alone never grants platform access
     assert o2.get('/api/products').status_code == 403
+    dev_id = ok(o2.post('/api/devices', {'name': 'PC-Second', 'kind': 'pc'}))['id']
+    assert o2.get(f'/api/devices/{dev_id}/table').status_code == 403
+    dashboard = ok(o2.get('/api/dashboard'))
+    assert 'active_sessions' not in dashboard
     assert o2.get('/api/bookings').status_code == 403
     assert o2.get('/api/tournaments').status_code == 403
     assert o2.get('/api/suppliers').status_code == 403
