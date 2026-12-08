@@ -1049,7 +1049,7 @@ html,body{min-width:0}
   height:100%;
   direction:ltr;
   will-change:transform;
-  transform:translateX(calc(-1 * var(--ticker-shift, 100%)));
+  transform:translateX(calc(0px - var(--ticker-shift, 100%)));
   animation:loginTickerLeftToRight var(--ticker-duration, 12s) linear infinite;
 }
 .auth.login-water-stage .brand-marquee-group{
@@ -1086,7 +1086,7 @@ html,body{min-width:0}
   text-shadow:0 0 10px rgba(251,191,36,.7);
 }
 @keyframes loginTickerLeftToRight{
-  from{transform:translate3d(calc(-1 * var(--ticker-shift, 100%)),-50%,0)}
+  from{transform:translate3d(calc(0px - var(--ticker-shift, 100%)),-50%,0)}
   to{transform:translate3d(0,-50%,0)}
 }
 @media(prefers-reduced-motion:reduce){
