@@ -290,7 +290,8 @@ def perms_of(user):
         disabled = {r['feature_key'] for r in qall(
             'SELECT feature_key FROM tenant_features WHERE tenant_id=? AND enabled=0', (user['tenant_id'],))}
         for module in disabled:
-            p.pop(module, None)
+            if module != 'license':
+                p.pop(module, None)
     return p
 
 def has(module, action='view'):
@@ -320,10 +321,8 @@ def _require_route_feature():
         require_feature('attendance')
     elif path.startswith('/api/performance'):
         require_feature('performance')
-    elif path.startswith('/api/license/customer/'):
-        return  # customer activation is a mandatory account-level control, not an optional business module
-    elif path.startswith('/api/license'):
-        require_feature('license')
+    elif path.startswith('/api/license/'):
+        return  # licensing is a mandatory system control, not an optional business module
 
 
 def T():
