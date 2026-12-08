@@ -406,6 +406,7 @@ def _game_block(d, partial=False):
 @bp.post('/games')
 @need('devices', 'create')
 def games_create():
+    require_feature('sessions')
     d = body()
     name = clean(d.get('name'))
     if not name or d.get('platform') not in ('pc', 'ps5'):
@@ -420,6 +421,7 @@ def games_create():
 @bp.patch('/games/<int:gid>')
 @need('devices', 'edit')
 def games_update(gid):
+    require_feature('sessions')
     own('games', gid, 'اللعبة')
     d = body()
     if clean(d.get('name')):
