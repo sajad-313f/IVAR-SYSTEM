@@ -177,12 +177,16 @@ def login_staff():
         # Customer tenants share this database, so multiple active tenants must
         # not disable the employee picker for the primary owner's login screen.
         tenants = tenants[:1]
-    if len(tenants) != 1 or setting('login_show_staff', tenants[0]['id']) != '1':
-        return jsonify({'enabled': False, 'staff': []})
+    if len(tenants) != 1:
+        return jsonify({'enabled': False, 'staff': [], 'business_name': 'IVAR GAMING'})
     t = tenants[0]
+    # The login screen is public, so expose only the tenant's display name (never settings or account data).
+    business_name = setting('business_name', t['id']) or t['name'] or 'IVAR GAMING'
+    if setting('login_show_staff', t['id']) != '1':
+        return jsonify({'enabled': False, 'staff': [], 'lounge': t['name'], 'business_name': business_name})
     rows = qall("SELECT id,full_name,role,job FROM users WHERE tenant_id=? AND status='active' AND deleted_at IS NULL AND role IN ('owner','manager','employee') "
                 "ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, full_name COLLATE NOCASE, id", (t['id'],))
-    return jsonify({'enabled': True, 'lounge': t['name'],
+    return jsonify({'enabled': True, 'lounge': t['name'], 'business_name': business_name,
                     'staff': [{'id': r['id'], 'name': r['full_name'], 'role': r['role'], 'role_label': role_label(r)} for r in rows]})
 
 
