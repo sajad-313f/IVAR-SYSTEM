@@ -137,9 +137,9 @@ def create_vendor_app(data_dir=None):
             d.commit() if resp.status_code < 400 else d.rollback()
             d.close()
         resp.headers['X-Content-Type-Options'] = 'nosniff'
-        resp.headers['X-Frame-Options'] = 'DENY'
+        resp.headers['X-Frame-Options'] = 'SAMEORIGIN'
         resp.headers['Referrer-Policy'] = 'no-referrer'
-        resp.headers['Content-Security-Policy'] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        resp.headers['Content-Security-Policy'] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
         if request.path.startswith('/api/'):
             resp.headers['Cache-Control'] = 'no-store'
         return resp
