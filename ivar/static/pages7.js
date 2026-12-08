@@ -4,6 +4,49 @@
 page('license', {title: 'الترخيص', icon: '🔑', perm: ['settings', 'configure'], async render(root) {
   const s = await GET('/api/license/status');
   clear(root);
+  if (state.user && !state.user.is_platform_operator && ['owner', 'developer_super_admin'].includes(state.user.role)) {
+    const status = await GET('/api/license/customer/status');
+    const panel = h('div', {class: 'card'},
+      h('h3', {}, 'ترخيص نسخة الصالة على جهاز واحد'),
+      h('p', {class: 'muted'}, 'يرتبط الترخيص بمفتاح تشفيري محفوظ في مخزن النظام الآمن، ويعمل عبر متصفحات الجهاز نفسه. لا تُحذف بيانات الصالة عند استبدال الجهاز.'),
+      h('p', {}, 'الحالة: ', badge(({unissued:'لم يصدر كود',pending:'بانتظار التفعيل',active:'مفعّل على هذا الجهاز',suspended:'موقوف'})[status.status] || status.status,
+        status.status === 'active' ? 'ok' : 'warn')));
+    if (status.status === 'pending') {
+      const code = h('input', {type: 'text', dir: 'ltr', autocomplete: 'off', placeholder: 'IVG-…', style: 'width:100%'});
+      const activate = btn('التحقق والتفعيل على هذا الجهاز', async () => {
+        activate.disabled = true;
+        try {
+          let identity;
+          try {
+            const ir = await fetch('http://127.0.0.1:38471/v1/identity', {cache: 'no-store'});
+            identity = await ir.json();
+            if (!ir.ok || !identity.ok) throw new Error(identity.error || 'مساعد الجهاز غير جاهز');
+          } catch (e) {
+            throw new Error('لم يتم العثور على مساعد الجهاز. ثبّت وشغّل IVAR Device Helper أولاً، ثم أعد المحاولة.');
+          }
+          const challenge = await POST('/api/license/customer/challenge', {activation_code: code.value.trim(), public_key: identity.public_key});
+          const sr = await fetch('http://127.0.0.1:38471/v1/sign', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:challenge.signing_message}), cache:'no-store'});
+          const signed = await sr.json();
+          if (!sr.ok || !signed.ok) throw new Error(signed.error || 'تعذر توقيع إثبات الجهاز');
+          const result = await POST('/api/license/customer/activate', {challenge_id:challenge.challenge_id, signature:signed.signature, device_label:navigator.platform || 'Desktop'});
+          toast(result.message || 'تم التفعيل', 'ok');
+          PAGES.license.render(root);
+        } catch (e) { fail(e); }
+        finally { activate.disabled = false; }
+      }, 'pri block');
+      panel.append(h('label', {}, 'كود التفعيل الذي استلمته من مزوّد النظام'), code, activate,
+        h('p', {class:'small muted'}, 'يتطلب تشغيل المساعد المحلي على الكمبيوتر. إذا لم يكن مثبتاً، راجع تعليمات التثبيت ضمن مستودع IVAR GAMING.'));
+    } else if (status.status === 'active') {
+      panel.append(h('p', {class:'small muted'}, 'الإصدار: ' + status.generation + ' — حد الأجهزة: جهاز واحد'));
+    } else if (status.status === 'unissued') {
+      panel.append(h('p', {class:'small muted'}, 'لم يصدر مزوّد النظام كود تفعيل لهذه النسخة بعد.'));
+    } else {
+      panel.append(h('p', {class:'small muted'}, 'تواصل مع مزوّد النظام لإعادة تفعيل الترخيص.'));
+    }
+    root.append(panel);
+  } else if (state.user && state.user.is_platform_operator) {
+    root.append(h('div', {class:'note'}, 'حساب إدارة المنصة: إصدار وإدارة تراخيص الزبائن يتم من قسم الزبائن. لا يُطلب ترخيص جهاز لنسختك الأساسية.'));
+  }
   if (!s.enforced) return root.append(s.suspended
     ? h('div', {class: 'card'}, h('h3', {}, 'أكواد التفعيل موقوفة مؤقتاً'), h('p', {class: 'muted'}, 'النظام يعمل الآن بدون كود تفعيل على كل الأجهزة. الميزة ما انحذفت وتنرجع لاحقاً بقرار منك.'))
     : h('div', {class: 'card'}, h('h3', {}, 'نسخة تطوير / تجربة'), h('p', {class: 'muted'}, 'هذي النسخة غير مقفلة بكود تفعيل. النسخ المبيعة للزبائن تُقفل وتحتاج كوداً يصدره مزوّد النظام.')));
