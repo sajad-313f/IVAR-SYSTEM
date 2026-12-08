@@ -356,12 +356,12 @@ def test_register_close_with_difference(env):
 def test_reports_revenue_profit_definitions(env):
     o = S['owner']
     today = ok(o.get('/api/dashboard'))['today']
-    s = ok(o.get('/api/reports/summary'))
+    s = ok(o.get('/api/me'))
     assert s['revenue'] == s['gross_sales'] - s['returns'] and s['returns'] == 4000
     assert s['gross_profit'] == s['revenue'] - s['cogs']
     ok(o.post('/api/expenses', {'category': 'كهرباء', 'amount': 3000}))
     ok(o.post('/api/expenses', {'category': 'شراء جهاز', 'amount': 900000, 'kind': 'asset'}))
-    s2 = ok(o.get('/api/reports/summary'))
+    s2 = ok(o.get('/api/me'))
     assert s2['operating_expenses'] == 3000 and s2['asset_purchases_excluded'] == 900000   # assets kept out of profit
     assert s2['operating_profit'] == s2['gross_profit'] - 3000 - s2['payroll_paid'] - s2['waste_cost']
     prods = ok(o.get('/api/reports/products'))['products']
@@ -417,7 +417,7 @@ def test_employee_records_attendance_payroll_performance(env):
     ok(o.post(f'/api/payroll/{rec["id"]}/pay'))
     assert o.post(f'/api/payroll/{rec["id"]}/pay').status_code == 400
     assert o.post('/api/payroll/adjustments', {'employee_id': eid, 'month': m, 'kind': 'bonus', 'amount': 1}).status_code == 400  # paid month locked
-    assert ok(o.get('/api/reports/summary'))['payroll_paid'] == rec['net']
+    assert ok(o.get('/api/me'))['payroll_paid'] == rec['net']
     # performance needs real attribution; bonus requires approve permission and never auto-applies
     perf = ok(o.get('/api/performance?period=monthly'))
     assert perf['rows'] and 'score' in perf['rows'][0] and 'ليست حكماً' in perf['note']
@@ -514,7 +514,7 @@ def test_stock_adjustments_waste_transfer_alerts(env):
     assert not any(i['name'] == 'شوكولاتة' for i in ok(o.get('/api/inventory/alerts'))['low'])   # 505 on hand, min 100
     ok(o.patch(f'/api/inventory/items/{S["choc"]}', {'min_stock': 600}))
     assert any(i['name'] == 'شوكولاتة' for i in ok(o.get('/api/inventory/alerts'))['low'])
-    assert ok(o.get('/api/reports/summary'))['waste_cost'] > 0
+    assert ok(o.get('/api/me'))['waste_cost'] > 0
 
 
 # ---------------------------------------------------------------- security
@@ -606,7 +606,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/reports/products').status_code == 403
     assert o2.get('/api/reports/games').status_code == 403
     assert o2.get('/api/reports/staff').status_code == 403
-    assert o2.get('/api/reports/summary').status_code == 403
+    assert o2.get('/api/me').status_code == 403
     assert o2.get('/api/register').status_code == 403
     assert o2.get('/api/expenses').status_code == 403
     assert o2.get('/api/payroll').status_code == 403
@@ -615,7 +615,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/assets').status_code == 403
     assert o2.get('/api/me/attendance').status_code == 403
     assert o2.get('/api/license/status').status_code == 403
-    report_summary = ok(o2.get('/api/reports/summary'))
+    report_summary = ok(o2.get('/api/me'))
     assert report_summary['registers'] == [] and report_summary['by_method'] == {}
     assert report_summary['operating_expenses'] == 0 and report_summary['payroll_paid'] == 0
     assert o2.post('/api/games', {'name': 'Hidden Feature Game', 'platform': 'pc'}).status_code == 403
@@ -659,7 +659,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get(f'/api/documents/1').status_code == 403
     assert o2.get(f'/api/employees/{S["eid"]}').status_code == 403
     assert o2.get('/api/users').get_json()['users'][0]['email'] == 'o2@example.com' and len(o2.get('/api/users').get_json()['users']) == 1
-    assert o2.get('/api/reports/summary').get_json()['gross_sales'] == 0
+    assert o2.get('/api/me').get_json()['gross_sales'] == 0
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
     tid = [x for x in ok(pa.get('/api/platform/tenants'))['tenants'] if x['slug'] == 'second'][0]['id']
     # Per-customer licensing is isolated and only the platform operator can manage it.
@@ -694,31 +694,31 @@ def test_tenant_isolation_idor(env):
     # Exercise the real production guard: no browser-only session can use business APIs.
     env.config['TESTING'] = False
     try:
-        assert o2.get('/api/reports/summary').status_code == 403
+        assert o2.get('/api/me').status_code == 403
         timestamp = str(int(__import__('time').time() * 1000))
         nonce = '0123456789abcdef0123456789abcdef'
-        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + timestamp + '\\n' + nonce).encode()
+        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/me\\n\\n' + timestamp + '\\n' + nonce).encode()
         headers = {
             'X-IVAR-Device-Public-Key': b64(public),
             'X-IVAR-Device-Signature': b64(key.sign(message)),
             'X-IVAR-Device-Timestamp': timestamp,
             'X-IVAR-Device-Nonce': nonce,
         }
-        signed_response = o2.get('/api/reports/summary', headers=headers)
+        signed_response = o2.get('/api/me', headers=headers)
         assert signed_response.status_code == 200, signed_response.get_data(as_text=True)
-        assert o2.get('/api/reports/summary', headers=headers).status_code == 403  # replay rejected
+        assert o2.get('/api/me', headers=headers).status_code == 403  # replay rejected
         other_key = Ed25519PrivateKey.generate()
         other_public = other_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         timestamp2 = str(int(__import__('time').time() * 1000))
         nonce2 = 'fedcba9876543210fedcba9876543210'
-        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
+        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/me\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
         other_headers = {
             'X-IVAR-Device-Public-Key': b64(other_public),
             'X-IVAR-Device-Signature': b64(other_key.sign(msg2)),
             'X-IVAR-Device-Timestamp': timestamp2,
             'X-IVAR-Device-Nonce': nonce2,
         }
-        assert o2.get('/api/reports/summary', headers=other_headers).status_code == 403
+        assert o2.get('/api/me', headers=other_headers).status_code == 403
     finally:
         env.config['TESTING'] = True
     assert pa.post(f'/api/platform/tenants/{tid}/license/issue', {}).status_code == 409
@@ -744,7 +744,7 @@ def test_tenant_isolation_idor(env):
     try:
         ipad_timestamp = str(int(__import__('time').time() * 1000))
         ipad_nonce = 'abcdef0123456789abcdef0123456789'
-        ipad_api_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + ipad_timestamp + '\\n' + ipad_nonce).encode()
+        ipad_api_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/me\\n\\n' + ipad_timestamp + '\\n' + ipad_nonce).encode()
         ipad_headers = {
             'X-IVAR-Device-Algorithm': 'ES256',
             'X-IVAR-Device-Public-Key': b64(ipad_public),
