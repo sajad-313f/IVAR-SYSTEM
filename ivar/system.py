@@ -306,6 +306,20 @@ def tenants_list():
     return jsonify({'tenants': rows, 'plans': PLANS})
 
 
+@bp.get('/platform/licenses')
+@platform_only
+def platform_licenses_list():
+    """Dedicated license console; returns tenant metadata only, never customer business records or raw activation codes."""
+    rows = qall(
+        'SELECT t.id,t.name,t.slug,t.status tenant_status,l.status license_status,l.generation,'
+        'l.active_device_label,l.active_device_id,l.activated_at,l.last_seen_at '
+        'FROM tenants t LEFT JOIN tenant_licenses l ON l.tenant_id=t.id '
+        'WHERE NOT EXISTS (SELECT 1 FROM platform_operators po JOIN users u ON u.id=po.user_id '
+        'WHERE u.tenant_id=t.id) ORDER BY t.name,t.id'
+    )
+    return jsonify({'licenses': rows})
+
+
 @bp.patch('/platform/tenants/<int:tid>')
 @platform_only
 def tenants_update(tid):
