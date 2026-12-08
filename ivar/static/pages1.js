@@ -4,14 +4,21 @@ const cleanups = [];
 function live(fn, ms) { const t = setInterval(fn, ms); cleanups.push(() => clearInterval(t)); }
 
 /* ---------------- home ---------------- */
-const greet = () => { const hh = Number(new Intl.DateTimeFormat('en-GB', {timeZone: TZ, hour: '2-digit', hourCycle: 'h23'}).format(new Date())); return hh < 5 ? 'مساء الخير' : hh < 12 ? 'صباح الخير' : hh < 18 ? 'نهارك سعيد' : 'مساء الخير'; };
+
 const hr12 = n => (n % 12 || 12) + (n >= 12 ? ' م' : ' ص');
 const pct = (a, b) => b > 0 ? Math.round((a - b) / b * 100) : null;
 page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view'], async render(root) {
   const d = await GET('/api/dashboard');
   let devs = []; try { devs = (await GET('/api/devices')).devices; } catch (e) { /* no device permission */ }
   const first = state.user.full_name.split(' ')[0];
-  const out = [h('div', {class: 'hero-banner'}, h('h1', {}, `${greet()} ${first}`), h('p', {}, `${state.business} • ${p4DateLong(today())}`))];
+  const out = [h('section', {class: 'home-gaming-hero'},
+     h('div', {class: 'home-greeting'}, h('span', {class: 'home-greeting-kicker'}, 'مرحباً بك'), h('h1', {}, first)),
+     h('div', {class: 'lounge-laptop'},
+       h('div', {class: 'laptop-screen'},
+         h('span', {class: 'laptop-screen-tag'}, 'GAMING LOUNGE'),
+         h('strong', {class: 'laptop-hall-name'}, state.business),
+         h('span', {class: 'laptop-screen-date'}, p4DateLong(today()))),
+       h('div', {class: 'laptop-base'})))];
   const qa = ['lounge', 'pos', 'kitchen', 'bookings', 'customers', 'tournaments', 'marketing', 'reports'].filter(id => allowed(id)).slice(0, 8);
   if (qa.length) out.push(h('div', {class: 'qa'}, qa.map(id => h('a', {href: '#/' + id}, iconTile(PAGES[id].icon), PAGES[id].title))));
   const kpi = (label, value, series, color, delta, ic) => h('div', {class: 'kpi'}, h('div', {class: 'l'}, ic, label), h('div', {class: 'v num'}, value),
