@@ -153,18 +153,80 @@ page('maintenance', {title: 'صيانة النظام', icon: '🧰', perm: ['mai
     btn('عرض سجل التطبيق', async () => { const l = (await GET('/api/maintenance/logs')).lines; modal('سجل التطبيق', h('pre', {class: 'small num', style: 'white-space:pre-wrap'}, l.join('\n') || 'فارغ')); }, 'block'));
 }});
 
-/* ---------------- platform (SaaS) ---------------- */
+/* ---------------- customers / platform management ---------------- */
 const PLAN_L = {trial: 'تجريبية', mini: 'Mini (10)', start: 'Start (20)', business: 'Business (35)', pro: 'Pro (60)', custom: 'مخصصة'};
-page('platform', {title: 'المنصة', icon: '🏢', perm: null, platform: true, async render(root) {
-  const t = (await GET('/api/platform/tenants')).tenants;
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الصالات (المستأجرون)'), btn('+ صالة', () => openForm('صالة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'slug', label: 'الرمز (لاتيني)', required: true}, {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك', type: 'email', required: true}, sel('plan', 'الباقة', Object.entries(PLAN_L)), {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة فقط، 0 = بلا حد)', type: 'number'}],
-    async v => { const r = await POST('/api/platform/tenants', v); if (r.setup_link) modal('رابط تفعيل المالك', h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link)); PAGES.platform.render(root); }), 'sm pri')),
-    h('div', {class: 'note small'}, 'مشرف المنصة يدير الاشتراكات فقط ولا يرى بيانات أعمال الصالات.'),
-    h('div', {class: 'card'}, table([{t: 'الصالة', k: 'name'}, {t: 'الرمز', k: 'slug'}, {t: 'الباقة', f: r => `${PLAN_L[r.plan] || r.plan} • ${r.max_devices ? r.max_devices + ' جهاز' : 'بلا حد'}`}, {t: 'الأجهزة', f: r => `${r.devices}${r.max_devices ? ' / ' + r.max_devices : ''}`}, {t: 'مستخدمون', k: 'users'}, {t: 'الحالة', f: r => badge(r.status === 'active' ? 'فعّالة' : 'موقوفة', r.status === 'active' ? 'ok' : 'bad')},
-      {t: '', f: r => h('div', {class: 'row'}, btn('الباقة', () => openForm('باقة ' + r.name, [{name: 'plan', label: 'الباقة', type: 'select', options: Object.entries(PLAN_L), value: r.plan}, {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة، 0 = بلا حد)', type: 'number', value: r.max_devices}],
-        async v => { const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0; await PATCH('/api/platform/tenants/' + r.id, o); toast('تم تحديث الباقة', 'ok'); PAGES.platform.render(root); }), 'sm'), btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm'))}], t)));
+page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: true, async render(root) {
+  let tenants = (await GET('/api/platform/tenants')).tenants;
+  async function showFeatures(customer) {
+    const body = h('div', {});
+    const m = modal('مميزات ' + customer.name, body);
+    async function refresh() {
+      const data = await GET('/api/platform/tenants/' + customer.id + '/features');
+      clear(body);
+      body.append(h('div', {class: 'note small'}, 'فعّل أو أوقف كل ميزة لهذا الزبون وحده. التغييرات لا تؤثر على حسابك الشخصي أو بقية الزبائن.'));
+      data.features.forEach(f => body.append(h('div', {class: 'card row sb'},
+        h('div', {}, h('b', {}, f.label), h('div', {class: 'small muted'}, 'الإصدار ' + f.version)),
+        btn(f.enabled ? 'مفعّلة — إيقاف' : 'متوقفة — تفعيل', async () => {
+          const note = prompt('ملاحظة التحديث (اختياري):', '') || '';
+          await act(() => PATCH('/api/platform/tenants/' + customer.id + '/features/' + f.key, {enabled: !f.enabled, note}), 'تم تحديث ميزة الزبون');
+          await refresh();
+        }, f.enabled ? 'sm' : 'sm pri'))));
+      if (data.releases.length) body.append(h('h3', {}, 'سجل التحديثات'), table([
+        {t: 'الميزة', f: r => (data.features.find(x => x.key === r.feature_key) || {}).label || r.feature_key},
+        {t: 'الحالة', f: r => r.enabled ? 'تفعيل' : 'إيقاف'},
+        {t: 'الإصدار', k: 'version'}, {t: 'الملاحظة', f: r => r.note || '—'}, {t: 'التاريخ', f: r => fdt(r.created_at)}
+      ], data.releases));
+    }
+    await refresh();
+  }
+  async function previewCustomer(customer) {
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) return toast('اسمح بفتح نافذة جديدة للمعاينة', 'err');
+    try {
+      const r = await POST('/api/platform/tenants/' + customer.id + '/preview');
+      tab.location.href = r.url;
+    } catch (e) { tab.close(); fail(e); }
+  }
+  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الزبائن'), btn('+ إضافة زبون', () => openForm('إضافة زبون جديد', [
+    {name: 'name', label: 'اسم الصالة / الزبون', required: true},
+    {name: 'slug', label: 'رمز النظام (إنكليزي)', required: true},
+    {name: 'owner_name', label: 'اسم الزبون', required: true},
+    {name: 'owner_email', label: 'البريد الإلكتروني للزبون', type: 'email', required: true},
+    sel('plan', 'الباقة', Object.entries(PLAN_L)),
+    {name: 'max_devices', label: 'حد الأجهزة (0 = بلا حد)', type: 'number'}
+  ], async v => {
+    const r = await POST('/api/platform/tenants', v);
+    if (r.setup_link) modal('رابط تفعيل حساب الزبون', h('div', {}, h('p', {}, 'أرسل هذا الرابط للزبون حتى يعيّن كلمة المرور:'), h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link)));
+    toast('تم إنشاء حساب الزبون', 'ok');
+    PAGES.platform.render(root);
+  }), 'sm pri')),
+  h('div', {class: 'note small'}, 'هذا القسم خاص بك بصفتك مالك ومطوّر النظام. بيانات كل زبون وصلاحياته منفصلة. معاينة النظام تفتح للقراءة فقط ولا تسمح بتعديل بيانات الزبون.'),
+  h('div', {class: 'card'}, table([
+    {t: 'الزبون / الصالة', k: 'name'},
+    {t: 'اسم المالك', f: r => r.owner_name || '—'},
+    {t: 'البريد', f: r => r.owner_email || '—'},
+    {t: 'الرمز', k: 'slug'},
+    {t: 'الباقة', f: r => PLAN_L[r.plan] || r.plan},
+    {t: 'الأجهزة', f: r => r.devices + (r.max_devices ? ' / ' + r.max_devices : '')},
+    {t: 'الحالة', f: r => badge(r.status === 'active' ? 'فعّالة' : 'موقوفة', r.status === 'active' ? 'ok' : 'bad')},
+    {t: 'إجراءات', f: r => h('div', {class: 'row'},
+      btn('المميزات', () => showFeatures(r), 'sm'),
+      btn('معاينة النظام', () => previewCustomer(r), 'sm pri'),
+      btn('الباقة', () => openForm('باقة ' + r.name, [
+        sel('plan', 'الباقة', Object.entries(PLAN_L), r.plan),
+        {name: 'max_devices', label: 'حد الأجهزة (0 = بلا حد)', type: 'number', value: r.max_devices}
+      ], async v => {
+        const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0;
+        await PATCH('/api/platform/tenants/' + r.id, o);
+        PAGES.platform.render(root);
+      }), 'sm'),
+      btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف نظام هذا الزبون؟' : 'إعادة تفعيل نظام الزبون؟', async () => {
+        await act(() => POST('/api/platform/tenants/' + r.id + '/' + (r.status === 'active' ? 'suspend' : 'activate')));
+        PAGES.platform.render(root);
+      }), 'sm'))
+    )}
+  ], tenants, 'ماكو زبائن مضافين حالياً'))
 }});
-
 /* ---------------- public QR menu (no login) ---------------- */
 async function screenMenu(root, lounge) {
   let data; try { data = await GET('/api/public/menu?lounge=' + encodeURIComponent(lounge || 'main')); } catch (e) { return clear(root).append(authShell('القائمة غير متاحة')); }
