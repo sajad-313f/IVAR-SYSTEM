@@ -1,6 +1,6 @@
 'use strict';
 /* IVAR GAMING UI toolkit. All dynamic text is inserted with textContent (no innerHTML) to avoid XSS. */
-const state = {user: null, csrf: null, business: 'IVAR GAMING', pwMin: 10};
+const state = {user: null, csrf: null, business: 'IVAR GAMING', pwMin: 10, deviceProofRequired: false};
 /* native append() prints "null"/"false"; make it skip empty values and accept nested arrays */
 (() => { const orig = Element.prototype.append; Element.prototype.append = function (...a) { return orig.apply(this, a.flat(9).filter(c => c != null && c !== false)); }; })();
 const TZ = 'Asia/Baghdad';
@@ -96,7 +96,7 @@ async function deviceProofHeaders(method, url) {
 async function api(method, url, data) {
   const o = {method, headers: {}, credentials: 'same-origin'};
   if (state.csrf) o.headers['X-CSRF-Token'] = state.csrf;
-  Object.assign(o.headers, await deviceProofHeaders(method, url));
+  if (state.deviceProofRequired) Object.assign(o.headers, await deviceProofHeaders(method, url));
   const previewToken = sessionStorage.getItem('ivar_preview_token');
   if (previewToken) o.headers['X-IVAR-Preview'] = previewToken;
   if (data instanceof FormData) o.body = data;
