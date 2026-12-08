@@ -629,11 +629,15 @@ def _tenant_license_request_guard():
         return
     path = request.path
     status = lic['status']
+    # Merely deploying the licensing schema must never lock existing customers out.
+    # Enforcement starts only after the platform operator explicitly issues a code (pending).
+    if status == 'unissued':
+        return
     if status != 'active':
         allowed = {'/api/me', '/api/status', '/api/login', '/api/logout', '/api/account/password',
                    '/api/license/status', '/api/license/customer/status',
                    '/api/license/customer/challenge', '/api/license/customer/activate'}
-        if path in allowed and status in ('unissued', 'pending'):
+        if path in allowed and status == 'pending':
             return
         if path in {'/api/me', '/api/status', '/api/logout', '/api/license/status', '/api/license/customer/status'} and status == 'suspended':
             return
