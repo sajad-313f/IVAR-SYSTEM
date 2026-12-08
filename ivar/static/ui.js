@@ -45,6 +45,10 @@ async function api(method, url, data) {
   let j = null;
   try { j = await r.json(); } catch (e) { /* non-json */ }
   if (!r.ok) {
+    if (r.status === 403 && previewToken && j && (String(j.error || '').includes('انتهت صلاحية المعاينة') || String(j.error || '').includes('رمز المعاينة غير صالح'))) {
+      sessionStorage.removeItem('ivar_preview_token');
+      state.user = null; state.csrf = null; location.hash = '#/login';
+    }
     if (r.status === 401 && state.user) { state.user = null; state.csrf = null; location.hash = '#/login'; }
     if (r.status === 402 && j && j.license_required) setTimeout(() => location.reload(), 300);     // the copy lost its activation (moved / cancelled): back to the activation screen
     const err = new Error((j && j.error) || 'حدث خطأ'); err.status = r.status; throw err;
