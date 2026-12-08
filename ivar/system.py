@@ -495,7 +495,7 @@ def tenant_license_issue(tid):
     hint = raw[-6:]
     if old:
         run('UPDATE tenant_license_codes SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL AND consumed_at IS NULL', (t, tid))
-        run('UPDATE tenant_licenses SET status=?,generation=?,active_device_id=NULL,active_device_label=NULL,activated_at=NULL,last_seen_at=NULL,updated_at=? WHERE tenant_id=?',
+        run('UPDATE tenant_licenses SET status=?,generation=?,active_device_id=NULL,active_device_label=NULL,active_public_key=NULL,activated_at=NULL,last_seen_at=NULL,updated_at=? WHERE tenant_id=?',
             ('pending', generation, t, tid))
     else:
         run('INSERT INTO tenant_licenses(tenant_id,status,generation,created_at,updated_at) VALUES(?,?,?,?,?)',
@@ -646,9 +646,9 @@ def customer_license_activate():
     if consumed.rowcount != 1:
         raise ApiError('تم استخدام كود التفعيل بالفعل', 409)
     device_id = hashlib.sha256(pub).hexdigest()
-    changed = run("UPDATE tenant_licenses SET status='active',active_device_id=?,active_device_label=?,activated_at=?,last_seen_at=?,updated_at=? "
+    changed = run("UPDATE tenant_licenses SET status='active',active_device_id=?,active_device_label=?,active_public_key=?,active_algorithm='Ed25519',activated_at=?,last_seen_at=?,updated_at=? "
                   "WHERE tenant_id=? AND generation=? AND status='pending'",
-                  (device_id, str(d.get('device_label') or 'الجهاز المفعّل')[:80], t, t, t, tid, challenge['generation']))
+                  (device_id, str(d.get('device_label') or 'الجهاز المفعّل')[:80], challenge['public_key'], t, t, t, tid, challenge['generation']))
     if changed.rowcount != 1:
         raise ApiError('تغيّرت حالة الترخيص أثناء التفعيل. أعد المحاولة.', 409)
     run('UPDATE tenant_license_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL', (t, challenge_id))
