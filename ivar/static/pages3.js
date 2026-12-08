@@ -182,7 +182,25 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
     async v => { const r = await POST('/api/platform/tenants', v); if (r.setup_link) modal('رابط تفعيل المالك', h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link)); PAGES.platform.render(root); }), 'sm pri')),
     h('div', {class: 'note small'}, 'هذا القسم خاص بحساب مطوّر النظام. كل زبون يحصل على صالة وحساب وبيانات مستقلة، وتُحدد مميزات نسخته من هنا.'),
     h('div', {class: 'card'}, table([{t: 'الصالة', k: 'name'}, {t: 'الرمز', k: 'slug'}, {t: 'الباقة', f: r => `${PLAN_L[r.plan] || r.plan} • ${r.max_devices ? r.max_devices + ' جهاز' : 'بلا حد'}`}, {t: 'الأجهزة', f: r => `${r.devices}${r.max_devices ? ' / ' + r.max_devices : ''}`}, {t: 'مستخدمون', k: 'users'}, {t: 'الحالة', f: r => badge(r.status === 'active' ? 'فعّالة' : 'موقوفة', r.status === 'active' ? 'ok' : 'bad')},
-      {t: '', f: r => h('div', {class: 'row'},
+      {t: '', f: r => h('div', {class: 'row', style: 'flex-wrap:wrap'},
+        btn('تسليم النسخة', async () => {
+          const delivery = await act(() => POST('/api/platform/tenants/' + r.id + '/delivery'));
+          if (!delivery) return;
+          const loginUrl = window.location.origin + delivery.login_path;
+          modal('تسليم نسخة ' + delivery.tenant_name,
+            h('div', {},
+              h('p', {}, 'أرسل هذه البيانات إلى الزبون حتى يستلم نسخته ويدخل بحسابه الخاص.'),
+              h('div', {class: 'note'}, 'اسم المالك: ' + delivery.owner_name,
+                h('br'), 'بريد الدخول: ' + delivery.owner_email,
+                h('br'), 'رابط الدخول: ', h('span', {class: 'num small', dir: 'ltr', style: 'word-break:break-all'}, loginUrl)),
+              h('div', {class: 'note'}, delivery.email_sent
+                ? 'تم إرسال رابط تعيين كلمة المرور إلى بريد الزبون، وتكدر أيضاً تنسخه وتسلمه إله مباشرة.'
+                : 'تعذر إرسال البريد تلقائياً؛ انسخ رابط تعيين كلمة المرور وسلمه للزبون مباشرة.'),
+              h('p', {class: 'small muted'}, 'رابط تعيين كلمة المرور صالح 72 ساعة ويُستخدم مرة واحدة. لا تشارك هذا الرابط إلا مع مالك الصالة.'),
+              h('div', {class: 'row', style: 'flex-wrap:wrap'},
+                btn('نسخ رابط الدخول', () => copyText(loginUrl, 'تم نسخ رابط الدخول'), 'sm'),
+                btn('نسخ رابط تعيين كلمة المرور', () => copyText(delivery.setup_link, 'تم نسخ رابط التعيين'), 'sm pri'))));
+        }, 'sm pri'),
         btn('معاينة النسخة', async () => {
           const tab = window.open('about:blank', '_blank');
           if (!tab) return toast('اسمح بفتح نافذة جديدة لمعاينة النسخة', 'err');
