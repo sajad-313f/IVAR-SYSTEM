@@ -891,3 +891,33 @@ html,body{min-width:0}
   .auth.login-water-stage .login-welcome-slogan,
   .auth.login-water-stage .login-welcome-slogan:before{animation:none}
 }
+
+
+/* Continuous rightward marquee for the login brand title. */
+.auth.login-water-stage .auth-hero>.brand{
+  width:min(100%,520px);
+  margin-inline:auto;
+  padding-inline:8px;
+  overflow:hidden;
+  justify-content:flex-start;
+  gap:10px;
+}
+.auth.login-water-stage .auth-hero>.brand img{flex:0 0 46px}
+.auth.login-water-stage .auth-hero>.brand b{
+  display:block;
+  flex:1 1 auto;
+  min-width:0;
+  overflow:visible;
+  white-space:nowrap;
+  text-align:center;
+  direction:ltr;
+  will-change:transform;
+  animation:loginBrandMarquee 8s linear infinite;
+}
+@keyframes loginBrandMarquee{
+  from{transform:translateX(-115%)}
+  to{transform:translateX(115%)}
+}
+@media(prefers-reduced-motion:reduce){
+  .auth.login-water-stage .auth-hero>.brand b{animation:none;transform:none}
+}
