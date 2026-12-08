@@ -19,7 +19,8 @@ def public_user(u):
     return {'id': u['id'], 'role': u['role'], 'job': u.get('job'), 'role_label': role_label(u), 'full_name': u['full_name'],
             'email': u['email'], 'email_verified': bool(u['email_verified']), 'phone': u['phone'],
             'status': u['status'], 'must_change_password': bool(u['must_change_password']),
-            'perms': {m: sorted(a) for m, a in p.items()}, 'tenant_id': u['tenant_id'],\n            'is_platform_operator': bool(qone('SELECT 1 FROM platform_operators WHERE user_id=?', (u['id'],)))}
+            'perms': {m: sorted(a) for m, a in p.items()}, 'tenant_id': u['tenant_id'],
+            'is_platform_operator': bool(qone('SELECT 1 FROM platform_operators WHERE user_id=?', (u['id'],)))}
 
 
 # ---------------------------------------------------------------- setup (first run)
