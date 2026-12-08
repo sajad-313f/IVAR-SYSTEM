@@ -708,6 +708,19 @@ def test_tenant_isolation_idor(env):
         signed_response = o2.get('/api/reports/summary', headers=headers)
         assert signed_response.status_code == 200, signed_response.get_data(as_text=True)
         assert o2.get('/api/reports/summary', headers=headers).status_code == 403  # replay rejected
+        # A second browser session on the same computer uses the same OS-held key.
+        browser_two = Client(env)
+        ok(browser_two.login('o2@example.com', 'Second-Pass-123'))
+        browser_timestamp = str(int(__import__('time').time() * 1000))
+        browser_nonce = '11112222333344445555666677778888'
+        browser_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + browser_timestamp + '\\n' + browser_nonce).encode()
+        browser_headers = {
+            'X-IVAR-Device-Public-Key': b64(public),
+            'X-IVAR-Device-Signature': b64(key.sign(browser_message)),
+            'X-IVAR-Device-Timestamp': browser_timestamp,
+            'X-IVAR-Device-Nonce': browser_nonce,
+        }
+        assert browser_two.get('/api/reports/summary', headers=browser_headers).status_code == 200
         other_key = Ed25519PrivateKey.generate()
         other_public = other_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         timestamp2 = str(int(__import__('time').time() * 1000))
@@ -740,6 +753,27 @@ def test_tenant_isolation_idor(env):
     ipad_active = ok(o2.post('/api/license/customer/activate', {
         'challenge_id': ipad_challenge['challenge_id'], 'signature': ipad_signature, 'device_label': 'iPad Secure Enclave'}))
     assert ipad_active['status'] == 'active'
+    # Replacing the license does not reset or migrate the customer's business database.
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    saved_name = conn.execute("SELECT value FROM settings WHERE tenant_id=? AND key='business_name'", (tid,)).fetchone()[0]
+    saved_devices = conn.execute("SELECT COUNT(*) FROM devices WHERE tenant_id=?", (tid,)).fetchone()[0]
+    assert saved_name == 'صالة ثانية' and saved_devices == 1
+    conn.close()
+    # The old desktop key is rejected after the iPad replacement is activated.
+    env.config['TESTING'] = False
+    try:
+        old_timestamp = str(int(__import__('time').time() * 1000))
+        old_nonce = '99998888777766665555444433332222'
+        old_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + old_timestamp + '\\n' + old_nonce).encode()
+        old_headers = {
+            'X-IVAR-Device-Public-Key': b64(public),
+            'X-IVAR-Device-Signature': b64(key.sign(old_message)),
+            'X-IVAR-Device-Timestamp': old_timestamp,
+            'X-IVAR-Device-Nonce': old_nonce,
+        }
+        assert o2.get('/api/reports/summary', headers=old_headers).status_code == 403
+    finally:
+        env.config['TESTING'] = True
     # The iPad key must also sign ordinary authenticated API requests.
     env.config['TESTING'] = False
     try:
