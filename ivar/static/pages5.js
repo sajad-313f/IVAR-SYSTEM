@@ -571,14 +571,19 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
   }
   /* the «الألعاب» section: a tile is the game's name and price. Tapping it asks for the time and the price, then adds it to the table */
   const gameLine = g => g.price != null ? money(g.price) + (g.minutes ? ' • ' + g.minutes + ' د' : '') : (g.minutes ? g.minutes + ' د' : (g.platform === 'pc' ? 'كمبيوتر' : 'PS5'));
-  async function reloadGames() { try { games = (await GET('/api/games')).games; } catch (e) { games = []; } }
+  async function reloadGames() {
+    // Always refresh from the server when opening/redrawing the games section; a saved game must not stay hidden in stale page state.
+    const result = await GET('/api/games');
+    games = Array.isArray(result.games) ? result.games : [];
+  }
   async function drawGames() {
     const grid = document.getElementById('tpgrid'); if (!grid) return;
-    if (!games) await reloadGames();
+    try { await reloadGames(); } catch (e) { fail(e); return; }
     clear(grid);
-    const s = tb && tb.session, kind = tb && tb.device.kind, canStart = !s && can('sessions', 'create');
-    // Keep PC and PS5 catalogues separate. Do not leak PS5 titles into a PC table when no PC title exists (or vice versa).
-    const list = kind === 'pc' || kind === 'ps5' ? games.filter(g => g.platform === kind) : games;
+    const s = tb && tb.session, kind = String(tb && tb.device.kind || '').trim().toLowerCase(), canStart = !s && can('sessions', 'create');
+    // Normalize platform values before filtering, while keeping PC and PS5 catalogues separate.
+    const platformOf = g => String(g.platform || 'pc').trim().toLowerCase();
+    const list = kind === 'pc' || kind === 'ps5' ? games.filter(g => platformOf(g) === kind) : games;
     if (canStart) grid.append(h('div', {class: 'note small', style: 'grid-column:1/-1'}, 'الطاولة فاضية. اختر لعبة وحدّد الوقت والسعر حتى تبدأ الجلسة.'));
     if (canStart && !editItems) grid.append(p4Btn(h('span', {class: 'pr'}, h('b', {}, 'بدء بدون لعبة'), h('small', {class: 'muted'}, 'وقت وسعر')), async () => playDialog(null), 'prod nopic'));
     if (!list.length) grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1;padding:10px 0'}, 'ما في ألعاب بعد.' + (can('devices', 'create') ? ' اضغط «+ لعبة جديدة» لإضافة أول لعبة.' : ' اطلب من المدير يضيفها.')));
