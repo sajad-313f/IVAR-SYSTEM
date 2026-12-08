@@ -35,36 +35,62 @@ const METHODS = {cash: 'نقداً', card: 'بطاقة', zaincash: 'زين كا�
 /* ---------- api ---------- */
 let localDeviceIdentity = null, localDeviceIdentityAt = 0;
 const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+window.__ivarDevicePending = window.__ivarDevicePending || {};
+window.__ivarDeviceResolve = (id, result) => {
+  const done = window.__ivarDevicePending[id];
+  if (done) { delete window.__ivarDevicePending[id]; done(result); }
+};
+function ivarNativeDeviceCall(action, payload = {}) {
+  return new Promise((resolve, reject) => {
+    const requestId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    const timer = setTimeout(() => { delete window.__ivarDevicePending[requestId]; reject(new Error('انتهت مهلة تطبيق IVAR Device على iPad')); }, 15000);
+    window.__ivarDevicePending[requestId] = result => { clearTimeout(timer); result && result.ok ? resolve(result) : reject(new Error((result && result.error) || 'تعذّر على تطبيق الجهاز تنفيذ الطلب')); };
+    window.webkit.messageHandlers.ivarDevice.postMessage({action, requestId, ...payload});
+  });
+}
+async function getDeviceIdentity() {
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ivarDevice) {
+    return await ivarNativeDeviceCall('identity');
+  }
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 1500);
+  try {
+    const response = await fetch('http://127.0.0.1:38471/v1/identity', {cache:'no-store', signal:ctl.signal});
+    const identity = await response.json();
+    if (!response.ok || !identity.ok || !identity.public_key) throw new Error(identity.error || 'مساعد الجهاز غير جاهز');
+    return identity;
+  } finally { clearTimeout(timer); }
+}
+async function signWithDevice(message) {
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ivarDevice) {
+    return (await ivarNativeDeviceCall('sign', {message})).signature;
+  }
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 1500);
+  try {
+    const response = await fetch('http://127.0.0.1:38471/v1/sign', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({message}), cache:'no-store', signal:ctl.signal
+    });
+    const signed = await response.json();
+    if (!response.ok || !signed.ok || !signed.signature) throw new Error(signed.error || 'تعذّر توقيع إثبات الجهاز');
+    return signed.signature;
+  } finally { clearTimeout(timer); }
+}
 async function deviceProofHeaders(method, url) {
   try {
     const now = Date.now();
     if (!localDeviceIdentity || now - localDeviceIdentityAt > 30000) {
-      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 1200);
-      try {
-        const response = await fetch('http://127.0.0.1:38471/v1/identity', {cache:'no-store', signal:ctl.signal});
-        const identity = await response.json();
-        if (!response.ok || !identity.ok || !identity.public_key) return {};
-        localDeviceIdentity = identity.public_key;
-        localDeviceIdentityAt = now;
-      } finally { clearTimeout(timer); }
+      localDeviceIdentity = await getDeviceIdentity();
+      localDeviceIdentityAt = now;
     }
     const target = new URL(url, location.href);
     const timestamp = String(Date.now());
     const nonce = (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join(''));
     const message = 'IVAR-API-REQUEST-v1\\n' + method.toUpperCase() + '\\n' + target.pathname + '\\n' +
       target.search.replace(/^\?/, '') + '\\n' + timestamp + '\\n' + nonce;
-    const bytes = new TextEncoder().encode(message);
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 1200);
-    try {
-      const response = await fetch('http://127.0.0.1:38471/v1/sign', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({message:b64url(bytes)}), cache:'no-store', signal:ctl.signal
-      });
-      const signed = await response.json();
-      if (!response.ok || !signed.ok || !signed.signature) return {};
-      return {'X-IVAR-Device-Public-Key':localDeviceIdentity, 'X-IVAR-Device-Signature':signed.signature,
-        'X-IVAR-Device-Timestamp':timestamp, 'X-IVAR-Device-Nonce':nonce};
-    } finally { clearTimeout(timer); }
+    const signature = await signWithDevice(b64url(new TextEncoder().encode(message)));
+    return {'X-IVAR-Device-Algorithm':localDeviceIdentity.algorithm || 'Ed25519',
+      'X-IVAR-Device-Public-Key':localDeviceIdentity.public_key, 'X-IVAR-Device-Signature':signature,
+      'X-IVAR-Device-Timestamp':timestamp, 'X-IVAR-Device-Nonce':nonce};
   } catch (e) { return {}; }
 }
 async function api(method, url, data) {
