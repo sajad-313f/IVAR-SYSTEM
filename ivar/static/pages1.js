@@ -9,7 +9,7 @@ const hr12 = n => (n % 12 || 12) + (n >= 12 ? ' م' : ' ص');
 const pct = (a, b) => b > 0 ? Math.round((a - b) / b * 100) : null;
 page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view'], async render(root) {
   const d = await GET('/api/dashboard');
-  let devs = []; try { devs = (await GET('/api/devices')).devices; } catch (e) { /* no device permission */ }
+  let devs = []; if (can('devices', 'view')) { try { devs = (await GET('/api/devices')).devices; } catch (e) { /* no device permission */ } }
   const first = state.user.full_name.split(' ')[0];
   const out = [h('section', {class: 'home-gaming-hero'},
      h('div', {class: 'home-greeting'}, h('span', {class: 'home-greeting-kicker'}, 'مرحباً بك'), h('h1', {}, first)),
@@ -23,8 +23,11 @@ page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view
   if (qa.length) out.push(h('div', {class: 'qa'}, qa.map(id => h('a', {href: '#/' + id}, iconTile(PAGES[id].icon), PAGES[id].title))));
   const kpi = (label, value, series, color, delta, ic) => h('div', {class: 'kpi'}, h('div', {class: 'l'}, ic, label), h('div', {class: 'v num'}, value),
     delta != null ? h('div', {class: 'd ' + (delta >= 0 ? 'up' : 'dn')}, (delta >= 0 ? '▲ ' : '▼ ') + Math.abs(delta) + '% عن أمس') : null, series ? sparkline(series, color) : null);
-  out.push(h('div', {class: 'kpis'}, kpi('جلسات جارية', `${d.active_sessions} / ${d.devices}`, null, null, null, '🎮'), kpi('طلبات مفتوحة', d.open_orders, null, null, null, '🧾'),
-    kpi('طلبات QR بانتظارك', d.pending_qr, null, null, null, '📱'), kpi('أجهزة معطّلة', d.broken_devices, null, null, null, '🛠')));
+  const summaryKpis = [];
+  if (can('sessions', 'view')) summaryKpis.push(kpi('جلسات جارية', can('devices', 'view') ? \`${d.active_sessions} / ${d.devices}\` : d.active_sessions, null, null, null, '🎮'));
+  if (can('pos', 'view')) summaryKpis.push(kpi('طلبات مفتوحة', d.open_orders, null, null, null, '🧾'), kpi('طلبات QR بانتظارك', d.pending_qr, null, null, null, '📱'));
+  if (can('devices', 'view')) summaryKpis.push(kpi('أجهزة معطّلة', d.broken_devices, null, null, null, '🛠'));
+  if (summaryKpis.length) out.push(h('div', {class: 'kpis'}, ...summaryKpis));
   const insights = [];
   if (d.today) {
     const t = d.today, w = d.week, rv = w.map(x => x.revenue), yest = w[5] ? w[5].revenue : 0, dl = pct(t.revenue, yest);
@@ -32,9 +35,11 @@ page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view
       kpi('عدد الفواتير', t.orders, w.map(x => x.orders), '#8b5cf6', null, '🧾'), kpi('متوسط الفاتورة', money(t.avg_invoice), null, null, null, '🧮')));
     const occ = devs.filter(x => x.state === 'occupied').length, av = devs.filter(x => x.state === 'available').length, oth = devs.filter(x => x.state === 'paused' || x.state === 'reserved').length, br = devs.filter(x => x.state === 'broken').length;
     const left = h('div', {class: 'card'}, h('h3', {}, 'إيراد آخر 7 أيام'), areaChart(rv, w.map(x => x.from.slice(5).replace('-', '/'))));
-    const right = h('div', {class: 'card'}, h('h3', {}, 'حالة الأجهزة الآن'), devs.length ? h('div', {class: 'ringwrap'}, ring([{v: occ, c: '#22d3ee'}, {v: oth, c: '#fbbf24'}, {v: av, c: '#34d399'}, {v: br, c: '#fb7185'}], occ, 'مشغول'),
-      h('div', {class: 'small', style: 'display:grid;gap:6px'}, [['#22d3ee', 'مشغول', occ], ['#34d399', 'متاح', av], ['#fbbf24', 'متوقف/محجوز', oth], ['#fb7185', 'معطّل', br]].map(([c, l, n]) => h('div', {}, h('span', {style: `display:inline-block;width:9px;height:9px;border-radius:50%;background:${c};margin-inline-end:7px`}), `${l}: ${n}`)))) : h('div', {class: 'muted'}, 'لا توجد أجهزة بعد.'));
-    out.push(h('div', {class: 'split'}, left, right));
+    if (can('devices', 'view')) {
+      const right = h('div', {class: 'card'}, h('h3', {}, 'حالة الأجهزة الآن'), devs.length ? h('div', {class: 'ringwrap'}, ring([{v: occ, c: '#22d3ee'}, {v: oth, c: '#fbbf24'}, {v: av, c: '#34d399'}, {v: br, c: '#fb7185'}], occ, 'مشغول'),
+        h('div', {class: 'small', style: 'display:grid;gap:6px'}, [['#22d3ee', 'مشغول', occ], ['#34d399', 'متاح', av], ['#fbbf24', 'متوقف/محجوز', oth], ['#fb7185', 'معطّل', br]].map(([c, l, n]) => h('div', {}, h('span', {style: \`display:inline-block;width:9px;height:9px;border-radius:50%;background:\${c};margin-inline-end:7px\`}), \`\${l}: \${n}\`)))) : h('div', {class: 'muted'}, 'لا توجد أجهزة بعد.'));
+      out.push(h('div', {class: 'split'}, left, right));
+    } else out.push(left);
     if (d.hours && d.hours.some(Boolean)) {
       const mx = Math.max(...d.hours), top = new Set([...d.hours.keys()].sort((a, b) => d.hours[b] - d.hours[a]).slice(0, 3));
       out.push(h('div', {class: 'card'}, h('h3', {}, 'أوقات الذروة (آخر 14 يوماً)'), h('div', {class: 'hours'}, d.hours.map((v, i) => h('i', {class: top.has(i) && v ? 'pk' : '', style: `height:${Math.max(4, v / mx * 100)}%`, title: hr12(i) + ': ' + v + ' فاتورة'}))),
@@ -43,7 +48,7 @@ page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view
       insights.push(['⏰', `ذروة الزبائن عندك عادةً حوالي الساعة ${hr12(best)}. خلّي الموظفين الكافيين بهالوقت.`]);
     }
     if (dl != null && Math.abs(dl) >= 10) insights.push([dl > 0 ? '🚀' : '📉', dl > 0 ? `إيراد اليوم أعلى من أمس بنسبة ${dl}%.` : `إيراد اليوم أقل من أمس بنسبة ${Math.abs(dl)}% (قد يكون اليوم لم ينتهِ بعد).`]);
-    if (d.top_products.length) {
+    if (d.top_products && d.top_products.length) {
       const mxr = Math.max(1, ...d.top_products.map(x => x.revenue));
       out.push(h('div', {class: 'card'}, h('h3', {}, 'الأكثر مبيعاً اليوم'), h('div', {class: 'rank'}, d.top_products.map(x => h('div', {class: 'r'}, h('span', {}, `${x.name} × ${num(x.units, 0)}`), h('b', {class: 'num'}, money(x.revenue)), h('div', {class: 'prog'}, h('i', {style: `width:${Math.max(4, x.revenue / mxr * 100)}%`}))))))); 
     }
@@ -53,7 +58,7 @@ page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view
   if (d.pending_qr) insights.push(['📱', `${d.pending_qr} طلب من الزبائن (QR) بانتظار القبول. `, ['pos', 'فتح الكاشير']]);
   if (d.birthdays_today) insights.push(['🎂', `${d.birthdays_today} من زبائنك عيد ميلادهم اليوم. أرسل لهم تهنئة. `, ['marketing', 'التسويق']]);
   if (d.broken_devices) insights.push(['🛠', `${d.broken_devices} جهاز معطّل. `, ['lounge', 'الصالة']]);
-  if (!d.devices) insights.unshift(['🚀', 'ابدأ بإضافة الأجهزة من صفحة الصالة، ثم المنتجات من صفحة المنتجات. ', ['lounge', 'الصالة']]);
+  if (can('devices', 'view') && d.devices === 0) insights.unshift(['🚀', 'ابدأ بإضافة الأجهزة من صفحة الصالة، ثم المنتجات من صفحة المنتجات. ', ['lounge', 'الصالة']]);
   out.push(h('div', {class: 'card'}, h('h3', {}, '✨ ملاحظات ذكية'), insights.length ? insights.map(([ic, t, l]) => h('div', {class: 'insight'}, iconTile(ic), h('p', {}, t, l ? h('a', {href: '#/' + l[0]}, l[1]) : null))) : h('div', {class: 'muted'}, 'كل شيء على ما يرام. لا توجد تنبيهات الآن.')));
   clear(root).append(...out);
 }});
