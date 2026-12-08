@@ -276,7 +276,7 @@ function p6PrinterForm(p, done) {
     const net = ['lan', 'wifi'].includes(sel.value);
     box('ip').style.display = box('port').style.display = net ? '' : 'none';
     note.textContent = sel.value === 'browser' ? 'الطباعة تتم من نافذة الطباعة بجهازك (AirPrint بالآيفون أو الطابعة المربوطة بالكمبيوتر). هذا الخيار يشتغل فوراً.'
-      : net ? 'تُحفظ معلومات الطابعة. الطباعة المباشرة من الموقع إلى عنوان IP تحتاج برنامج طباعة محلي (غير مضمّن بعد)، لذلك الآن اطبع عبر نافذة الجهاز.'
+      : net ? 'تذاكر الأقسام (مشروبات / أركيلة) تنرسل لهذي الطابعة مباشرة عبر عنوان IP (المنفذ 9100 غالباً)، بشرط أن يكون السيرفر بنفس شبكة الطابعة. بعد الحفظ اضغط «جرّب الإرسال». الفواتير والتقارير تُطبع من نافذة الجهاز.'
       : 'الاتصال المباشر USB/بلوتوث من المتصفح غير مدعوم بعد. تُحفظ المعلومات، والطباعة الآن عبر نافذة الجهاز.';
   };
   sel.addEventListener('change', sync); sync();
@@ -291,6 +291,7 @@ page('printers', {title: 'الطابعات', icon: '🖨', perm: ['printers', 'v
     (r.manufacturer || r.model || r.ip) ? h('div', {class: 'pr-info'}, [r.manufacturer, r.model].filter(Boolean).join(' ') + (r.ip ? ` • ${r.ip}${r.port ? ':' + r.port : ''}` : '')) : null,
     r.departments ? h('div', {class: 'pr-info'}, 'تطبع: ' + r.departments.split(',').filter(Boolean).map(d => T[d]).join('، ')) : null,
     h('div', {class: 'row'}, btn('🖨 صفحة تجربة', () => p6PrintTest(r), 'sm pri'),
+      cfg && ['lan', 'wifi'].includes(r.connection) ? p4Btn('📡 جرّب الإرسال', async () => { const x = await POST(`/api/printers/${r.id}/test`, {}); modal(x.ok ? 'تم الإرسال' : 'فشل الإرسال', h('div', {}, h('p', {}, x.detail))); reload(); }, 'sm') : null,
       cfg && !r.is_default ? btn('⭐ اجعلها الافتراضية', () => act(async () => { await PATCH('/api/printers/' + r.id, {is_default: true}); state.paper = r.paper; reload(); }, 'تم'), 'sm') : null,
       cfg ? btn('✏️ تعديل', () => p6PrinterForm(r, reload), 'sm') : null,
       cfg ? btn('حذف', () => confirmBox('حذف الطابعة؟', async () => { await act(() => DEL('/api/printers/' + r.id)); reload(); }), 'sm') : null))) :
@@ -298,9 +299,10 @@ page('printers', {title: 'الطابعات', icon: '🖨', perm: ['printers', 'v
   const hdr = h('input', {value: state.rcHeader || '', placeholder: 'مثلاً: بغداد - الكرادة • 0770 000 0000', maxlength: 120}), ftr = h('input', {value: state.rcFooter == null ? 'شكراً لزيارتكم' : state.rcFooter, maxlength: 120});
   const look = can('settings', 'configure') ? h('div', {class: 'card'}, h('h3', {}, 'شكل الفاتورة والتقرير'), h('label', {}, 'سطر تحت اسم الصالة (عنوان / هاتف)'), hdr, h('label', {}, 'سطر آخر الفاتورة'), ftr,
     btn('حفظ', () => act(async () => { await PUT('/api/settings', {receipt_header: hdr.value, receipt_footer: ftr.value}); state.rcHeader = hdr.value.trim(); state.rcFooter = ftr.value.trim(); }, 'انحفظ'), 'sm pri block')) : null;
-  const jobs = h('div', {class: 'card'}, table([{t: 'الطلب', k: 'number'}, {t: 'القسم', f: r => T[r.department] || r.department}, {t: 'النوع', f: r => r.kind === 'invoice' ? 'فاتورة' : 'تذكرة'}, {t: 'الحالة', f: r => badge({queued: 'بالانتظار', printed: 'طُبعت', failed: 'فشلت'}[r.status], r.status === 'printed' ? 'ok' : r.status === 'failed' ? 'bad' : 'warn')},
-    {t: '', f: r => h('div', {class: 'row'}, r.status !== 'printed' ? btn('تم الطبع', () => act(async () => { await POST(`/api/print-jobs/${r.id}/mark`, {status: 'printed'}); reload('jobs'); }), 'sm ok') : '', can('printers', 'approve') ? btn('إعادة طباعة', () => act(async () => { await POST(`/api/print-jobs/${r.id}/reprint`); reload('jobs'); }), 'sm') : '')}], j.jobs, 'لا توجد مهام'));
+  const jobs = h('div', {class: 'card'}, table([{t: 'الطلب', k: 'number'}, {t: 'القسم', f: r => T[r.department] || r.department}, {t: 'النوع', f: r => r.kind === 'invoice' ? 'فاتورة' : 'تذكرة'}, {t: 'الحالة', f: r => badge({queued: 'بالانتظار', printed: 'أُرسلت / طُبعت', failed: 'فشلت'}[r.status], r.status === 'printed' ? 'ok' : r.status === 'failed' ? 'bad' : 'warn')},
+    {t: 'ملاحظة', f: r => h('span', {class: 'small muted'}, [r.printer_name, r.detail].filter(Boolean).join(' — '))},
+    {t: '', f: r => h('div', {class: 'row'}, r.status !== 'printed' && r.kind === 'ticket' && ['lan', 'wifi'].includes(r.printer_connection) ? btn('↻ إعادة المحاولة', () => act(async () => { await POST(`/api/print-jobs/${r.id}/retry`, {}); reload('jobs'); }), 'sm pri') : '', r.kind === 'ticket' && r.payload ? btn('🖨 من جهازي', () => { let pl = null; try { pl = JSON.parse(r.payload); } catch (e) { /* damaged payload */ } if (pl) p5Print(p5TicketSlip(pl, r.printer_paper), r.printer_paper); }, 'sm') : '', r.status !== 'printed' ? btn('تم الطبع', () => act(async () => { await POST(`/api/print-jobs/${r.id}/mark`, {status: 'printed'}); reload('jobs'); }), 'sm ok') : '', can('printers', 'approve') ? btn('إعادة طباعة', () => act(async () => { await POST(`/api/print-jobs/${r.id}/reprint`); reload('jobs'); }), 'sm') : '')}], j.jobs, 'لا توجد مهام'));
   clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الطابعات'), cfg ? btn('+ إضافة طابعة', () => p6PrinterForm(null, reload), 'sm pri') : null),
-    h('div', {class: 'note small'}, 'كيف تشتغل الطباعة؟ تضغط «طباعة» فتفتح نافذة الطباعة بجهازك (AirPrint بالآيفون، أو الطابعة المربوطة بالكمبيوتر). الطباعة المباشرة من الموقع إلى طابعة IP/USB/بلوتوث غير مضمّنة بعد وتحتاج برنامج طباعة محلي.'),
+    h('div', {class: 'note small'}, 'كيف تشتغل الطباعة؟ تضغط «طباعة» فتفتح نافذة الطباعة بجهازك (AirPrint بالآيفون، أو الطابعة المربوطة بالكمبيوتر). تذاكر الأقسام (المشروبات/الأركيلة) عند «إغلاق ← نعم» تنرسل مباشرة للطابعات المربوطة بعنوان IP إذا كان السيرفر بنفس شبكتها؛ غير ذلك تبقى بالطابور وتطبعها من جهازك. الاتصال المباشر USB/بلوتوث غير مدعوم.'),
     tabs([['printers', 'الطابعات'], ['jobs', 'طابور الطباعة']], tab, reload), tab === 'jobs' ? jobs : [...cards, look]);
 }});

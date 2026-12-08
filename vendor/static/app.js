@@ -48,7 +48,7 @@ function loginView() {
 function mainView(st) {
   const body = h('div', {});
   const tabs = h('div', { class: 'tabs' }, [['issue', 'كود جديد'], ['list', 'الزبائن'], ['set', 'الإعدادات']].map(([k, t]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; mainView(st); } }, t)));
-  clear(app).append(tabs, body);
+  clear(app).append(h('div', { class: 'card muted small' }, '⏸ أكواد التفعيل موقوفة مؤقتاً في النظام: الأكواد التي تصدرها الآن لا تُطلب من أي زبون، وكل النسخ تعمل بدون كود. الميزة سليمة وتنرجع عند التشغيل بـ IVAR_LICENSE=on.'), tabs, body);
   if (tab === 'issue') issueView(body);
   else if (tab === 'list') listView(body);
   else settingsView(body, st);

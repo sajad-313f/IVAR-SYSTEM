@@ -112,7 +112,7 @@ pip install pytest && python -m pytest tests -q     # 57 اختبار
 - **قاعدة البيانات:** SQLite وليست PostgreSQL، وعامل واحد (worker) فقط.
 - **بدون عمل دون اتصال:** الـ Service Worker يخزّن واجهة التطبيق فقط. **لا توجد عمليات بيع دون إنترنت ولا مزامنة.**
 - **الوصول عن بعد / VPN:** غير مبني. الوصول عبر الرابط العام فقط.
-- **الطابعات:** طابور طباعة وإيصال من المتصفح (AirPrint/طباعة). لا يوجد ربط مباشر بطابعات حرارية ولا وكيل طباعة محلي، ولم يُجرَّب على طابعة حقيقية.
+- **الطابعات:** تذاكر الأقسام (مشروبات/أركيلة) تنرسل مباشرة لطابعات LAN/Wi-Fi عبر IP والمنفذ (عادةً 9100) **بشرط أن يكون السيرفر بنفس شبكة الطابعة**؛ السيرفر السحابي أو الـCodespace لا يصل لشبكة الصالة فتظهر «فشل الإرسال» بسببه. الشبكة لا تُرجع تأكيد خروج الورق، فـ«أُرسلت» تعني أن الطابعة استلمت البيانات. جُرّب مع طابعة وهمية على نفس الجهاز فقط، **لم يُجرَّب على طابعة حرارية حقيقية**. الفواتير والتقارير تُطبع من نافذة الجهاز؛ USB/بلوتوث المباشر غير مدعوم.
 - **PDF:** عبر طباعة المتصفح وليس مولّد PDF عربي.
 - **المصادقة الثنائية (2FA):** غير موجودة.
 - **الفروع:** أساسية (ربط الأجهزة والمخازن) بدون تقارير لكل فرع.
@@ -187,6 +187,8 @@ Covered by `tests/test_venue.py` (57 tests in total, run with `python -m pytest 
 
 ## بيع النسخ: كود التفعيل (Activation) / Selling copies
 
+> **⏸ موقوفة مؤقتاً (قرار المالك، 8 ديسمبر 2026):** ما في أي نسخة تطلب كود تفعيل الآن، حتى لو فيها المفتاح العام. ما انحذف أي شي (التحقق، شاشة التفعيل، برنامج الإصدار، الاختبارات). للإرجاع: غيّر `LICENSING_SUSPENDED = False` في `ivar/license.py` أو شغّل السيرفر بالمتغير `IVAR_LICENSE=on`.
+
 **الفكرة:** كل نسخة تبيعها تنقفل بكود تفعيل يصدره برنامج خاص بك (`vendor/`). الكود يُدخل مرة واحدة ولا يُطلب بعدها أبداً، ويشتغل على **جهاز واحد** وللصالة والمالك المسجّلين فيه فقط.
 
 1. **تجهيز (مرة وحدة):** شغّل `python -m vendor` وافتح المنفذ 8800. أنشئ عبارة مرور (تكتبها أنت بنفسك، لا ترسلها بأي محادثة). يتولّد مفتاح التوقيع **مشفّراً بعبارتك** داخل `vendor_data/` (خارج Git). من «الإعدادات» اضغط *تثبيت المفتاح بالنظام*: يُكتب المفتاح **العام** في `ivar/license_pubkey.txt` (آمن للنشر، يتحقق فقط ولا يصنع أكواداً) فاعمل له Commit/Push. من هذه اللحظة أي نسخة فيها هذا الملف تنقفل حتى تُفعَّل (ومنها نسختك التجريبية: فعّلها بكود لنفسك).
@@ -204,3 +206,12 @@ Covered by `tests/test_venue.py` (57 tests in total, run with `python -m pytest 
 - بصمة الجهاز في الحاويات (Docker/Codespaces) التي لا تملك machine-id تُحفظ بملف `.ivar-device` بجانب قاعدة البيانات.
 
 Covered by `tests/test_license.py` (15 tests: RFC vectors, forged/edited codes, one device only, restart, copied database, move/release, replaced-by-vendor check, same lounge+owner, rate limit, the vendor console) and by a real two-browser run (vendor console + customer phone).
+
+
+## Department tickets: «إغلاق» → «نعم» → each department's printer
+
+- On the table page «إغلاق» keeps every line on the table. If there are **new food / drink lines** (games are never sent) it asks once: **«نعم، أرسل وأغلق»** sends them (`POST /api/orders/<id>/send`), one ticket per department, to the printer whose *departments* include it (mini bar → mini-bar printer, hookah → hookah printer); **«أغلق بدون إرسال»** only leaves (the lines stay unsent and the question comes back next time); the window's own close keeps you on the table. Then back to the tables.
+- A ticket is drawn as a **bitmap** on the server (`ivar/printing.py`: Arabic shaping + right-to-left order, bundled DejaVu Sans Bold, Pillow) and sent as ESC/POS over TCP (default port 9100). Only private-network addresses are accepted (no host names, no internet).
+- Result per ticket: **printed** (the printer accepted the bytes; the network gives no paper-out feedback), **failed** (with the reason: wrong address, printer off, server not on the printer's network) or **queued** (no printer for that department, or the printer prints from the device). A failed / queued ticket can be retried (`POST /api/print-jobs/<id>/retry`, needs *printers › view*) or printed on the current device (browser print dialog) from the report window or from «الطابعات › طابور الطباعة». «📡 جرّب الإرسال» on a printer card sends a test slip (`POST /api/printers/<id>/test`).
+- The server must run **on the same network as the printers** (e.g. a PC in the lounge). Tested with pretend network printers (pytest + Chromium); **never with a real thermal printer** — the first real test is a test slip.
+- Development only: `IVAR_PRINT_ALLOW_LOOPBACK=1` lets a printer point at 127.0.0.1 (a fake printer on the same machine).

@@ -36,6 +36,7 @@ def world():
     pubfile = os.path.join(d, 'license_pubkey.txt')
     mp.setenv('IVAR_LICENSE_PUBKEY_FILE', pubfile)                  # nothing there yet: copies run unlocked until the key is published
     mp.setenv('IVAR_SETUP_TOKEN', SETUP_TOKEN)
+    mp.setenv('IVAR_LICENSE', 'on')                                  # activation is suspended by default: these tests are about it, so switch it on
     mp.delenv('IVAR_LICENSE_PUBKEY', raising=False)
     mp.delenv('VENDOR_PASSPHRASE', raising=False)
     machine = {'id': 'machine-A-0123456789abcdef'}
@@ -382,3 +383,17 @@ def test_guessing_activation_codes_is_rate_limited(world):
     app, c = fresh_copy(world, 'e.db')
     codes = [c.post('/api/license/activate', {'code': 'IVAR1.x.y'}).status_code for _ in range(16)]
     assert codes[:15] == [400] * 15 and codes[15] == 429
+
+
+def test_activation_is_suspended_by_default_even_when_a_key_is_installed(world, monkeypatch):
+    """The owner paused the feature: a copy holding the vendor key still runs without a code; switching it on locks it again."""
+    L = world['license']
+    monkeypatch.setenv('IVAR_LICENSE_PUBKEY', '11' * 32)
+    monkeypatch.delenv('IVAR_LICENSE')
+    assert L.suspended() and not L.enforced()
+    st = L.summary()
+    assert st['enforced'] is False and st['active'] is True and st['suspended'] is True and 'موقوفة' in st['message']
+    monkeypatch.setenv('IVAR_LICENSE', 'on')
+    assert not L.suspended() and L.enforced()
+    monkeypatch.setenv('IVAR_LICENSE', 'off')
+    assert L.suspended() and not L.enforced()

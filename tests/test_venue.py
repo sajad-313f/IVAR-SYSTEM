@@ -7,6 +7,8 @@ import sqlite3
 import tempfile
 from datetime import timedelta
 
+import pytest
+
 from conftest import DEV_PW, OWNER_PW, SETUP_TOKEN, Client
 
 V = {}
@@ -99,7 +101,7 @@ def test_migration_upgrades_a_database_that_only_has_the_first_schema(env):
     assert c.execute("SELECT name,kind,hourly_rate FROM devices").fetchall() == [('OLD-PS', 'ps5', 5000)]
     c.execute("INSERT INTO devices(tenant_id,name,kind) VALUES(1,'Table',?)", ('billiard',))     # new kind now allowed
     assert c.execute("SELECT birthday,marketing_opt_out FROM customers").fetchall() == [(None, 0)]
-    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till', '006_staff_roles', '007_license', '008_game_prices_employee_delete'}
+    assert {r[0] for r in c.execute('SELECT version FROM schema_migrations')} == {'001_schema', '002_venue_features', '003_tables', '004_catalog', '005_till', '006_staff_roles', '007_license', '008_game_prices_employee_delete', '009_print_job_detail'}
     assert c.execute("SELECT device_id FROM orders WHERE number='S-OLD'").fetchall() == [(1,)]   # old session invoices are tied to their table
     assert c.execute("SELECT module,actions FROM user_permissions WHERE user_id=1").fetchall() == [('checkout', 'view,create')]   # an existing manager keeps the right to take payment
     assert c.execute('PRAGMA foreign_key_check').fetchall() == []
@@ -1273,3 +1275,97 @@ def test_hr_employee_permanent_delete_and_cascade_from_users(env):
     ok(o.post(f'/api/users/{uid2}/delete', pw))
     assert eid2 not in [x['id'] for x in ok(o.get('/api/employees?all=1'))['employees']]
     assert any(a['action'] == 'employee_delete' for a in ok(o.get('/api/audit?limit=30'))['log'])
+
+
+# ---------------------------------------------------------------- «إغلاق» → department tickets reach each department's printer
+def _listen(port=0):
+    """A pretend network printer on this machine: remembers every byte it receives."""
+    import socket
+    import threading
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(('127.0.0.1', port))
+    srv.listen(1)
+    got = []
+
+    def serve():
+        c, _ = srv.accept()
+        buf = b''
+        while True:
+            chunk = c.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        got.append(buf)
+        c.close()
+        srv.close()
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    return srv.getsockname()[1], got, th
+
+
+def _free_port():
+    import socket
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def test_closing_a_table_sends_new_drinks_and_hookah_to_their_own_printers(env):
+    pytest.importorskip('PIL')
+    from ivar import printing
+    o, e = V['o'], V['e']
+    hc = ok(o.post('/api/categories', {'name': 'أراكيل التذاكر', 'department': 'hookah'}))['id']
+    hk = ok(o.post('/api/products', {'name': 'أركيلة تفاح', 'price': 10000, 'cost': 2000, 'category_id': hc}))['id']
+    bar_port, bar_got, bar_t = _listen()
+    hook_port = _free_port()                                                 # nothing listens: this printer is "off"
+    bar = ok(o.post('/api/printers', {'name': 'طابعة البار', 'paper': '80', 'connection': 'lan', 'ip': '127.0.0.1', 'port': bar_port, 'departments': ['mini_bar']}))['id']
+    hook = ok(o.post('/api/printers', {'name': 'طابعة الأركيلة', 'paper': '58', 'connection': 'lan', 'ip': '127.0.0.1', 'port': hook_port, 'departments': ['hookah']}))['id']
+    dev = ok(o.get('/api/devices'))['devices'][0]
+    oid = ok(e.post(f"/api/devices/{dev['id']}/order", {}))['id']
+    ok(e.post(f'/api/orders/{oid}/items', {'product_id': V['shake'], 'qty': 2, 'note': 'بدون سكر'}))
+    ok(e.post(f'/api/orders/{oid}/items', {'product_id': hk, 'qty': 1}))
+    r = ok(e.post(f'/api/orders/{oid}/send'))                                # an employee closes the table and answers «نعم»
+    t = {x['department']: x for x in r['tickets']}
+    assert set(t) == {'mini_bar', 'hookah'} and r['jobs'] == 2
+    # mini bar: delivered, the printer received exactly the bitmap of this ticket
+    assert t['mini_bar']['status'] == 'printed' and t['mini_bar']['printer_name'] == 'طابعة البار' and f'127.0.0.1:{bar_port}' in t['mini_bar']['detail']
+    pl = t['mini_bar']['payload']
+    assert pl['order'] and pl['table'] and pl['items'] == [{'name': 'شيك فينيو', 'qty': 2, 'note': 'بدون سكر'}] and pl['by']
+    bar_t.join(5)
+    assert bar_got and bar_got[0] == printing.ticket_bytes(pl, '80')
+    # hookah: the printer is off -> failed with the reason, never "printed"
+    assert t['hookah']['status'] == 'failed' and 'تعذّر' in t['hookah']['detail'] and t['hookah']['payload']['items'][0]['name'] == 'أركيلة تفاح'
+    assert ok(e.post(f'/api/orders/{oid}/send'))['tickets'] == []           # nothing is sent twice
+    assert e.post(f"/api/print-jobs/{t['hookah']['id']}/retry").status_code == 403                 # employees cannot manage the queue
+    # the printer is switched on, the manager retries from the queue
+    _, hook_got, hook_t = _listen(hook_port)
+    rt = ok(o.post(f"/api/print-jobs/{t['hookah']['id']}/retry"))['ticket']
+    assert rt['status'] == 'printed'
+    hook_t.join(5)
+    assert hook_got and hook_got[0] == printing.ticket_bytes(rt['payload'], '58')
+    assert o.post(f"/api/print-jobs/{t['hookah']['id']}/retry").status_code == 400                # already printed
+    jobs = {j['id']: j for j in ok(o.get('/api/print-jobs'))['jobs']}
+    assert jobs[t['hookah']['id']]['printer_name'] == 'طابعة الأركيلة' and jobs[t['hookah']['id']]['detail']
+    # test page from the printers screen
+    bar_port2, bar_got2, bar_t2 = _listen(bar_port)
+    x = ok(o.post(f'/api/printers/{bar}/test'))
+    bar_t2.join(5)
+    assert x['ok'] is True and bar_got2 and bar_got2[0].startswith(b'\x1b@')
+    assert ok(o.post(f'/api/printers/{hook}/test'))['ok'] is False                                # that printer is off again
+    assert e.post(f'/api/printers/{bar}/test').status_code == 403
+    # no printer for a department / a printer that prints from the device: the ticket waits in the queue and says why
+    ok(o.delete(f'/api/printers/{hook}'))
+    br = ok(o.post('/api/printers', {'name': 'طابعة الجهاز', 'paper': '80', 'connection': 'browser', 'departments': ['mini_bar']}))['id']
+    ok(o.delete(f'/api/printers/{bar}'))
+    oid2 = ok(e.post(f"/api/devices/{dev['id']}/order", {}))['id']
+    assert oid2 == oid
+    ok(e.post(f'/api/orders/{oid2}/items', {'product_id': hk, 'qty': 1}))
+    ok(e.post(f'/api/orders/{oid2}/items', {'product_id': V['shake'], 'qty': 1}))
+    t2 = {x['department']: x for x in ok(e.post(f'/api/orders/{oid2}/send'))['tickets']}
+    assert t2['hookah']['status'] == 'queued' and 'لا توجد طابعة' in t2['hookah']['detail']
+    assert t2['mini_bar']['status'] == 'queued' and 'الجهاز' in t2['mini_bar']['detail']
+    assert o.post(f'/api/printers/{br}/test').status_code == 400                                    # a device printer has no network test
+    ok(o.delete(f'/api/printers/{br}'))

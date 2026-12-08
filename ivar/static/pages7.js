@@ -4,7 +4,9 @@
 page('license', {title: 'الترخيص', icon: '🔑', perm: ['settings', 'configure'], async render(root) {
   const s = await GET('/api/license/status');
   clear(root);
-  if (!s.enforced) return root.append(h('div', {class: 'card'}, h('h3', {}, 'نسخة تطوير / تجربة'), h('p', {class: 'muted'}, 'هذي النسخة غير مقفلة بكود تفعيل. النسخ المبيعة للزبائن تُقفل وتحتاج كوداً يصدره مزوّد النظام.')));
+  if (!s.enforced) return root.append(s.suspended
+    ? h('div', {class: 'card'}, h('h3', {}, 'أكواد التفعيل موقوفة مؤقتاً'), h('p', {class: 'muted'}, 'النظام يعمل الآن بدون كود تفعيل على كل الأجهزة. الميزة ما انحذفت وتنرجع لاحقاً بقرار منك.'))
+    : h('div', {class: 'card'}, h('h3', {}, 'نسخة تطوير / تجربة'), h('p', {class: 'muted'}, 'هذي النسخة غير مقفلة بكود تفعيل. النسخ المبيعة للزبائن تُقفل وتحتاج كوداً يصدره مزوّد النظام.')));
   const kv = (k, v) => v ? [h('dt', {}, k), h('dd', {}, v)] : null;
   const when = t => t ? ftime(new Date(t)) + ' ' + fdate(new Date(t)) : '';
   const checkTxt = !s.online_check ? 'غير مفعّل (الكود ما يحمل عنوان سيرفر)' : (s.last_check_at ? `${{ok: 'سليم', offline: 'تعذّر الاتصال (النظام يستمر بالعمل)', replaced: 'استُبدل', revoked: 'أُلغي'}[s.last_check_status] || s.last_check_status} — ${when(s.last_check_at)}` : 'لم يُفحص بعد');

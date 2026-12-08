@@ -115,9 +115,26 @@ def _pubkey_raw():
     return _pk_cache['raw']
 
 
+# ---------------------------------------------------------------- ON / OFF switch
+# Activation codes are SUSPENDED (the owner's decision, 8 Dec 2026): no copy asks for a code, whatever key file it holds.
+# Nothing was removed: the checks, the activation screen, the vendor console and the tests are all still here.
+# To bring the feature back set LICENSING_SUSPENDED = False below, or start the server with IVAR_LICENSE=on
+# (IVAR_LICENSE=off suspends it again). A copy that holds a vendor public key is then locked until it is activated.
+LICENSING_SUSPENDED = True
+
+
+def suspended():
+    v = (os.environ.get('IVAR_LICENSE') or '').strip().lower()
+    if v in ('on', '1', 'true', 'yes'):
+        return False
+    if v in ('off', '0', 'false', 'no'):
+        return True
+    return LICENSING_SUSPENDED
+
+
 def enforced():
-    """True when this copy has a vendor public key installed, i.e. it was sold and must be activated."""
-    return _pubkey_raw() is not None
+    """True when activation is switched on AND this copy has a vendor public key installed (i.e. it was sold and must be activated)."""
+    return not suspended() and _pubkey_raw() is not None
 
 
 def pubkey():
@@ -247,7 +264,9 @@ def summary(detail=False):
     c = current()
     st, p, r = c['state'], c['payload'], c['row'] or {}
     out = {'enforced': st != 'unconfigured', 'state': st, 'active': st in ('active', 'unconfigured'), 'device_code': device_code() if st != 'unconfigured' else None,
-           'message': STATE_TEXT[st]}
+           'message': STATE_TEXT[st], 'suspended': suspended()}
+    if st == 'unconfigured' and out['suspended']:
+        out['message'] = 'أكواد التفعيل موقوفة مؤقتاً: النسخة تعمل بدون كود.'
     if st == 'active':
         out['venue'] = p['venue']
         if not detail and not qone('SELECT 1 FROM users LIMIT 1'):

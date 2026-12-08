@@ -10,6 +10,7 @@ from flask import Blueprint, current_app, g, jsonify, request
 
 from datetime import datetime, timedelta
 
+from . import printing
 from .core import (ApiError, T, audit, body, client_ip, commit, get_db, has, iso, local_now, need, now, now_dt, own,
                    parse, qall, qone, rate_limit, run, setting, to_int, to_num, today_local)
 
@@ -1198,25 +1199,74 @@ def order_customer(oid):
 @bp.post('/orders/<int:oid>/send')
 @need('pos', 'create')
 def order_send(oid):
-    """Create department tickets for items not yet sent (one shared order number)."""
+    """Create department tickets for items not yet sent (one shared order number) and push each to its department's printer."""
     o = _order(oid, ('open',))
     items = qall("SELECT * FROM order_items WHERE order_id=? AND sent_batch IS NULL AND kind='product'", (oid,))
     if not items:
-        return jsonify({'jobs': 0, 'message': 'لا توجد بنود جديدة للإرسال'})
+        return jsonify({'jobs': 0, 'tickets': [], 'message': 'لا توجد بنود جديدة للإرسال'})
     batch = (qone('SELECT COALESCE(MAX(sent_batch),0)+1 b FROM order_items WHERE order_id=?', (oid,))['b'])
     by = {}
     for it in items:
         by.setdefault(it['department'], []).append(it)
-    n = 0
+    dev = qone('SELECT name FROM devices WHERE id=?', (o['device_id'],)) if o.get('device_id') else None
+    table = (dev['name'] if dev else '') or ''
+    if re.fullmatch(r'\d+', table):
+        table = 'طاولة ' + table
+    n, ids = 0, []
     for dept, its in by.items():
-        payload = {'order': o['number'], 'department': dept, 'time': local_now().strftime('%H:%M'),
+        payload = {'order': o['number'], 'department': dept, 'time': local_now().strftime('%H:%M'), 'table': table,
+                   'by': (g.user.get('full_name') or '')[:40], 'business': setting('business_name') or '',
                    'items': [{'name': i['name'], 'qty': i['qty'], 'note': i['note']} for i in its]}
         pr = _printer_for(dept)
         cur = run('INSERT OR IGNORE INTO print_jobs(tenant_id,order_id,department,kind,printer_id,batch,payload,created_at) '
                   'VALUES(?,?,?,?,?,?,?,?)', (T(), oid, dept, 'ticket', pr, batch, json.dumps(payload, ensure_ascii=False), now()))
         n += cur.rowcount
+        if cur.rowcount:
+            ids.append(cur.lastrowid)
     run('UPDATE order_items SET sent_batch=?,sent_at=? WHERE order_id=? AND sent_batch IS NULL AND kind=?', (batch, now(), oid, 'product'))
-    return jsonify({'jobs': n, 'batch': batch})
+    audit('order_send', 'order', oid, new={'batch': batch, 'departments': sorted(by)})
+    commit()                                   # the order is saved before any network call, so a slow printer never holds the database
+    tickets = [_deliver(j) for j in ids]
+    return jsonify({'jobs': n, 'batch': batch, 'tickets': tickets})
+
+
+def _allow_loopback():
+    return current_app.testing or os.environ.get('IVAR_PRINT_ALLOW_LOOPBACK') == '1'      # a fake printer on this machine; never for real use
+
+
+def _ticket_view(jid):
+    j = qone('SELECT j.*,p.name printer_name,p.connection printer_connection,p.paper printer_paper FROM print_jobs j '
+             'LEFT JOIN printers p ON p.id=j.printer_id WHERE j.id=?', (jid,))
+    try:
+        j['payload'] = json.loads(j['payload']) if j.get('payload') else None
+    except ValueError:
+        j['payload'] = None
+    return j
+
+
+def _deliver(jid):
+    """Try to send one ticket to its printer. Only LAN / Wi-Fi printers can be reached from the server; for any other kind (or no
+    printer for the department) the ticket stays queued so the device can print it. Returns the ticket as shown to the UI."""
+    j = qone('SELECT * FROM print_jobs WHERE id=?', (jid,))
+    pr = qone('SELECT * FROM printers WHERE id=? AND active=1', (j['printer_id'],)) if j['printer_id'] else None
+    if j['kind'] != 'ticket' or j['status'] == 'printed':
+        return _ticket_view(jid)
+    if not pr:
+        run('UPDATE print_jobs SET detail=? WHERE id=?', ('لا توجد طابعة مربوطة بهذا القسم', jid))
+    elif pr['connection'] not in ('lan', 'wifi'):
+        run('UPDATE print_jobs SET detail=? WHERE id=?', ('الطابعة تُطبع من نافذة الجهاز', jid))
+    else:
+        try:
+            where = printing.print_ticket(pr, json.loads(j['payload'] or '{}'), _allow_loopback())
+            run("UPDATE print_jobs SET status='printed',attempts=attempts+1,printed_at=?,detail=? WHERE id=?",
+                (now(), f'أُرسلت إلى الطابعة {where} (الشبكة لا تُرجع تأكيد خروج الورق)', jid))
+        except printing.PrintError as e:
+            run("UPDATE print_jobs SET status='failed',attempts=attempts+1,detail=? WHERE id=?", (str(e)[:300], jid))
+        except Exception:                                                     # noqa: BLE001 - never let a printer break the order
+            current_app.logger.exception('print ticket %s failed unexpectedly', jid)
+            run("UPDATE print_jobs SET status='failed',attempts=attempts+1,detail=? WHERE id=?", ('خطأ غير متوقع أثناء الطباعة، راجع سجل السيرفر', jid))
+    commit()
+    return _ticket_view(jid)
 
 
 def _printer_for(dept):
@@ -1530,7 +1580,8 @@ def printers_delete(pid):
 @need('printers', 'view')
 def jobs_list():
     st = request.args.get('status')
-    sql, args = 'SELECT j.*,o.number FROM print_jobs j JOIN orders o ON o.id=j.order_id WHERE j.tenant_id=?', [T()]
+    sql, args = ('SELECT j.*,o.number,p.name printer_name,p.connection printer_connection,p.paper printer_paper FROM print_jobs j '
+                 'JOIN orders o ON o.id=j.order_id LEFT JOIN printers p ON p.id=j.printer_id WHERE j.tenant_id=?'), [T()]
     if st in ('queued', 'printed', 'failed'):
         sql += ' AND j.status=?'
         args.append(st)
@@ -1554,7 +1605,39 @@ def job_reprint(jid):
     own('print_jobs', jid, 'مهمة الطباعة')
     run("UPDATE print_jobs SET status='queued',reprints=reprints+1 WHERE id=?", (jid,))
     audit('print_reprint', 'print_job', jid)
-    return jsonify({'ok': True})
+    commit()
+    return jsonify({'ok': True, 'ticket': _deliver(jid)})
+
+
+@bp.post('/print-jobs/<int:jid>/retry')
+@need('printers', 'view')
+def job_retry(jid):
+    """Send a waiting / failed ticket to its printer again (a reprint of one already printed needs approval, see /reprint)."""
+    j = own('print_jobs', jid, 'مهمة الطباعة')
+    if j['status'] == 'printed':
+        raise ApiError('هذي التذكرة انطبعت. إعادة الطباعة تحتاج صلاحية الاعتماد')
+    return jsonify({'ok': True, 'ticket': _deliver(jid)})
+
+
+@bp.post('/printers/<int:pid>/test')
+@need('printers', 'configure')
+def printers_test(pid):
+    """Send a test slip to a LAN / Wi-Fi printer so the owner knows the wiring works before relying on orders."""
+    p = own('printers', pid, 'الطابعة', 'AND active=1')
+    if p['connection'] not in ('lan', 'wifi'):
+        raise ApiError('هذي الطابعة تُطبع من نافذة الجهاز؛ استخدم زر «صفحة تجربة»')
+    t = {'title': 'تجربة الطابعة', 'time': local_now().strftime('%H:%M'), 'business': setting('business_name') or '', 'by': g.user.get('full_name') or '',
+         'items': [{'name': 'ماء', 'qty': 2}, {'name': 'شاي', 'qty': 1}], 'footer': [f'الطابعة: {p["name"]}', 'إذا وصلك هذا فالربط سليم']}
+    try:
+        where = printing.print_ticket(p, t, _allow_loopback())
+    except printing.PrintError as e:
+        run('UPDATE printers SET status=? WHERE id=?', ('error', pid))
+        audit('printer_test', 'printer', pid, new={'ok': False, 'error': str(e)[:200]})
+        commit()
+        return jsonify({'ok': False, 'detail': str(e)})
+    run('UPDATE printers SET status=? WHERE id=?', ('ok', pid))
+    audit('printer_test', 'printer', pid, new={'ok': True})
+    return jsonify({'ok': True, 'detail': f'أُرسلت صفحة التجربة إلى {where}. إذا خرجت الورقة فالربط سليم.'})
 
 
 # ================================================================ QR ordering (public)

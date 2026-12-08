@@ -92,6 +92,45 @@ function p5Print(el, paper) {
   setTimeout(end, 180000);
   window.print();
 }
+/* ---------------- department tickets: new food / drink lines go to the mini-bar / hookah printers ---------------- */
+function p5TicketSlip(t, paper) {
+  const p = (t && t.payload) || t || {};
+  return h('div', {class: 'receipt paper-' + (paper || state.paper || '80')},
+    h('div', {class: 'rc-h'}, p.title || T[p.department] || ''),
+    p.table ? h('div', {class: 'rc-h', style: 'font-size:24px'}, p.table) : null,
+    h('div', {class: 'rc-c'}, [p.order ? 'طلب ' + p.order : '', p.time].filter(Boolean).join('  •  ')),
+    p.by ? h('div', {class: 'rc-c small'}, 'الموظف: ' + p.by) : null,
+    h('hr'),
+    ...(p.items || []).map(i => h('div', {class: 'rc-item'}, h('div', {class: 'rc-row'}, h('b', {}, i.name), h('b', {}, '× ' + num(i.qty, 2))), i.note ? h('div', {class: 'small'}, '» ' + i.note) : null)),
+    h('hr'), p.business ? h('div', {class: 'rc-c small'}, p.business) : null);
+}
+const P5_TK = {printed: ['أُرسلت للطابعة', 'ok'], failed: ['فشل الإرسال', 'bad'], queued: ['بانتظار الطباعة', 'warn']};
+/* shown after «نعم» when at least one ticket did not reach a printer by itself: retry, or print it on this device, then leave */
+function p5SendReport(tickets, onleave) {
+  const list = h('div', {});
+  let left = false;
+  const m = modal('إرسال الطلبات للأقسام', h('div', {}, list), {onclose: () => { if (!left) { left = true; onleave(); } }});
+  const draw = () => {
+    clear(list);
+    tickets.forEach(t => {
+      const [lab, kind] = P5_TK[t.status] || [t.status, ''], net = ['lan', 'wifi'].includes(t.printer_connection), its = (t.payload && t.payload.items) || [];
+      list.append(h('div', {class: 'card'},
+        h('div', {class: 'row sb'}, h('b', {}, (T[t.department] || t.department) + (t.printer_name ? ' ← ' + t.printer_name : '')), badge(lab, kind)),
+        h('div', {class: 'small muted'}, its.map(i => `${num(i.qty, 2)} × ${i.name}`).join('، ')),
+        t.detail ? h('div', {class: 'small', style: 'margin-top:4px'}, t.detail) : null,
+        t.status === 'printed' ? null : h('div', {class: 'row', style: 'margin-top:8px'},
+          net && can('printers', 'view') ? p4Btn('↻ إعادة المحاولة', async () => { const r = await POST(`/api/print-jobs/${t.id}/retry`, {}); Object.assign(t, r.ticket); draw(); }, 'sm pri') : null,
+          p4Btn('🖨 اطبع من جهازي', async () => {
+            p5Print(p5TicketSlip(t, t.printer_paper), t.printer_paper);
+            t.status = 'printed'; t.detail = 'طُبعت من نافذة الجهاز'; draw();
+            if (can('printers', 'view')) { try { await POST(`/api/print-jobs/${t.id}/mark`, {status: 'printed'}); } catch (e) { /* the ticket was printed; only the log entry failed */ } }
+          }, 'sm'))));
+    });
+    list.append(h('div', {class: 'note small'}, 'الطلبات انحفظت على الطاولة. الطباعة المباشرة تحتاج أن يكون السيرفر بنفس شبكة الطابعة.'),
+      p4Btn('تمام، ارجع للطاولات', async () => m.close(), 'pri block'));
+  };
+  draw();
+}
 const p5AutoPrint = () => { try { return localStorage.getItem('ivar_autoprint') === '1'; } catch (e) { return false; } };
 function p5ShowReceipt(o, opt = {}) {
   const rc = p5Receipt(o, !!opt.preview);
@@ -444,8 +483,8 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
       canCancel ? btn('إلغاء الفاتورة', () => openForm('إلغاء الفاتورة', [{name: 'reason', label: 'سبب الإلغاء (إلزامي)', required: true}], async v => { await POST(`/api/orders/${o.id}/cancel`, v); toast('أُلغيت الفاتورة', 'ok'); await load(); }, 'إلغاء الفاتورة'), 'sp bad') : null));
     if (!canCancel) billBox.append(h('div', {class: 'small muted', style: 'margin-top:6px'}, '🔒 إلغاء أي صنف أو الفاتورة يكون من المدير فقط، بسبب مكتوب.'));
     const closeBtn = p4Btn('🔒 إغلاق', closeTable, 'bad big');
-    if (canPay) bar.append(h('div', {class: 'tp-act'}, p4Btn('💰 تسوية الحساب', settle, 'ok big'), closeBtn), h('div', {class: 'small muted', style: 'margin-top:6px'}, '«إغلاق» يحفظ الطلبات على الطاولة ويرجعك للطاولات. «تسوية الحساب» يقبض المبلغ ويقفل الفاتورة.'));
-    else bar.append(h('div', {class: 'tp-act one'}, closeBtn), h('div', {class: 'small muted', style: 'margin-top:6px'}, '«إغلاق» يحفظ كل ما أضفته على الطاولة ويرجعك للطاولات. المحاسبة من الكاشير أو المدير.'));
+    if (canPay) bar.append(h('div', {class: 'tp-act'}, p4Btn('💰 تسوية الحساب', settle, 'ok big'), closeBtn), h('div', {class: 'small muted', style: 'margin-top:6px'}, '«إغلاق» يحفظ الطلبات، ويسألك إن تريد إرسال الجديد منها (مشروبات/أركيلة) لطابعات الأقسام، ثم يرجعك للطاولات. «تسوية الحساب» يقبض المبلغ ويقفل الفاتورة.'));
+    else bar.append(h('div', {class: 'tp-act one'}, closeBtn), h('div', {class: 'small muted', style: 'margin-top:6px'}, '«إغلاق» يحفظ كل ما أضفته، ويسألك إن تريد إرسال الجديد لطابعات الأقسام، ثم يرجعك للطاولات. المحاسبة من الكاشير أو المدير.'));
   }
   async function changeQty(i, qty) {
     const url = `/api/orders/${tb.order.id}/items/${i.id}`;
@@ -455,7 +494,31 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
     openForm(gone ? `إلغاء «${i.name}» من الفاتورة` : `تخفيض «${i.name}» إلى ${num(qty, 2)}`, [{name: 'reason', label: 'السبب (إلزامي)', required: true}],
       async v => { if (gone) await DEL(url + '?reason=' + encodeURIComponent(v.reason)); else await PATCH(url, {qty, reason: v.reason}); toast(gone ? 'أُلغي الصنف' : 'تم التخفيض', 'ok'); await load(); }, gone ? 'إلغاء الصنف' : 'تخفيض');
   }
-  function closeTable() { toast('انحفظت الطلبات على الطاولة', 'ok'); location.hash = '#/lounge'; }
+  /* «إغلاق»: everything is already saved; new food / drink lines can be sent to each department's printer first, then back to the tables */
+  async function closeTable() {
+    await load();
+    const o = tb.order, unsent = o && o.status === 'open' ? o.items.filter(i => i.kind === 'product' && i.sent_batch == null) : [];
+    const leave = (msg, kind) => { toast(msg, kind || 'ok'); location.hash = '#/lounge'; };
+    if (!unsent.length || !can('pos', 'create')) return leave('انحفظت الطلبات على الطاولة');
+    const by = {}; unsent.forEach(i => { (by[i.department] = by[i.department] || []).push(i); });
+    const choice = await new Promise(resolve => {
+      let done = false; const fin = v => { if (!done) { done = true; resolve(v); } };
+      const m = modal('إغلاق الطاولة', h('div', {},
+        h('p', {}, 'عندك طلبات جديدة ما انرسلت للتحضير. تريد ترسلها الحين لطابعة كل قسم؟'),
+        Object.entries(by).map(([d, its]) => h('div', {class: 'card'}, h('b', {}, T[d] || d), h('div', {class: 'small muted'}, its.map(i => `${num(i.qty, 2)} × ${i.name}`).join('، ')))),
+        h('div', {class: 'row'},
+          h('button', {class: 'btn pri sp', type: 'button', onclick: () => { fin('send'); m.close(); }}, 'نعم، أرسل وأغلق'),
+          h('button', {class: 'btn sp', type: 'button', onclick: () => { fin('skip'); m.close(); }}, 'أغلق بدون إرسال'))), {onclose: () => fin('stay')});
+    });
+    if (choice === 'stay') return;
+    if (choice === 'skip') return leave('انحفظت الطلبات على الطاولة (لم تُرسل للأقسام بعد)');
+    let r;
+    try { r = await POST(`/api/orders/${o.id}/send`, {}); } catch (e) { return toast(e.message, 'err'); }
+    const tk = r.tickets || [];
+    if (!tk.length) return leave('انحفظت الطلبات على الطاولة');
+    if (tk.every(t => t.status === 'printed')) return leave('أُرسلت الطلبات: ' + tk.map(t => `${T[t.department] || t.department} ← ${t.printer_name}`).join('، '));
+    p5SendReport(tk, () => { location.hash = '#/lounge'; });
+  }
   async function settle() {
     await load();
     if (!tb.order) throw new Error('لا توجد فاتورة على هذه الطاولة');
