@@ -550,8 +550,16 @@ a.btn{text-decoration:none;color:var(--text)}
   to{opacity:.46;filter:blur(10px)}
 }
 @keyframes homeLightningSteady{
-  from{opacity:.68;filter:drop-shadow(0 0 4px rgba(56,189,248,.8)) drop-shadow(0 0 10px rgba(129,140,248,.45))}
-  to{opacity:.9;filter:drop-shadow(0 0 7px rgba(56,189,248,1)) drop-shadow(0 0 16px rgba(129,140,248,.7))}
+  from{
+    opacity:.76;
+    transform:translate3d(-3px,2px,0) skewX(-4deg) scaleY(.96);
+    filter:drop-shadow(0 0 5px rgba(56,189,248,.9)) drop-shadow(0 0 11px rgba(129,140,248,.5));
+  }
+  to{
+    opacity:.96;
+    transform:translate3d(3px,-2px,0) skewX(4deg) scaleY(1.04);
+    filter:drop-shadow(0 0 8px rgba(56,189,248,1)) drop-shadow(0 0 17px rgba(129,140,248,.75));
+  }
 }
 @media(prefers-reduced-motion:reduce){
   .home-gaming-hero:before,.laptop-screen:before,.laptop-screen:after{animation:none}
