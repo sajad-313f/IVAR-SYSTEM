@@ -356,12 +356,12 @@ def test_register_close_with_difference(env):
 def test_reports_revenue_profit_definitions(env):
     o = S['owner']
     today = ok(o.get('/api/dashboard'))['today']
-    s = ok(o.get('/api/me'))
+    s = ok(o.get('/api/reports/summary'))
     assert s['revenue'] == s['gross_sales'] - s['returns'] and s['returns'] == 4000
     assert s['gross_profit'] == s['revenue'] - s['cogs']
     ok(o.post('/api/expenses', {'category': 'كهرباء', 'amount': 3000}))
     ok(o.post('/api/expenses', {'category': 'شراء جهاز', 'amount': 900000, 'kind': 'asset'}))
-    s2 = ok(o.get('/api/me'))
+    s2 = ok(o.get('/api/reports/summary'))
     assert s2['operating_expenses'] == 3000 and s2['asset_purchases_excluded'] == 900000   # assets kept out of profit
     assert s2['operating_profit'] == s2['gross_profit'] - 3000 - s2['payroll_paid'] - s2['waste_cost']
     prods = ok(o.get('/api/reports/products'))['products']
@@ -417,7 +417,7 @@ def test_employee_records_attendance_payroll_performance(env):
     ok(o.post(f'/api/payroll/{rec["id"]}/pay'))
     assert o.post(f'/api/payroll/{rec["id"]}/pay').status_code == 400
     assert o.post('/api/payroll/adjustments', {'employee_id': eid, 'month': m, 'kind': 'bonus', 'amount': 1}).status_code == 400  # paid month locked
-    assert ok(o.get('/api/me'))['payroll_paid'] == rec['net']
+    assert ok(o.get('/api/reports/summary'))['payroll_paid'] == rec['net']
     # performance needs real attribution; bonus requires approve permission and never auto-applies
     perf = ok(o.get('/api/performance?period=monthly'))
     assert perf['rows'] and 'score' in perf['rows'][0] and 'ليست حكماً' in perf['note']
@@ -514,7 +514,7 @@ def test_stock_adjustments_waste_transfer_alerts(env):
     assert not any(i['name'] == 'شوكولاتة' for i in ok(o.get('/api/inventory/alerts'))['low'])   # 505 on hand, min 100
     ok(o.patch(f'/api/inventory/items/{S["choc"]}', {'min_stock': 600}))
     assert any(i['name'] == 'شوكولاتة' for i in ok(o.get('/api/inventory/alerts'))['low'])
-    assert ok(o.get('/api/me'))['waste_cost'] > 0
+    assert ok(o.get('/api/reports/summary'))['waste_cost'] > 0
 
 
 # ---------------------------------------------------------------- security
