@@ -30,7 +30,13 @@ function drawShell() {
     h('a', {onclick: () => { const m = modal('القائمة', h('div', {}, h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title))), h('div', {class: 'small muted', style: 'text-align:center;margin-top:14px'}, versionText()))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
   const main = h('main', {id: 'main'});
   root.append(h('div', {class: 'shell'}, side, h('div', {}, h('div', {class: 'topbar'}, h('b', {id: 'ttl'}, ''), h('span', {class: 'clk', id: 'clk', title: 'التوقيت الحالي في بغداد'}, clockText()), (state.user.role === 'employee' ? h('a', {class: 'me', role: 'button', tabindex: '0', onclick: () => { const m = modal(state.user.full_name, h('div', {}, h('p', {class: 'muted'}, state.user.role_label || 'موظف'), btn('تسجيل الخروج', async () => { m.close(); await POST('/api/logout'); state.user = null; state.csrf = null; location.hash = '#/login'; route(); }, 'bad block'))); }}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0])
-    : h('a', {href: '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0]))), main)), bottom);
+    : h('a', {href: '#/account', class: 'me'}, h('span', {class: 'av'}, initials(state.user.full_name)), state.user.full_name.split(' ')[0]))), state.user.is_preview ? h('div', {class: 'note', style: 'margin:10px'}, 'معاينة للقراءة فقط — ', state.user.preview_tenant_name || state.business,
+      h('button', {class: 'btn sm', type: 'button', onclick: async () => {
+        sessionStorage.removeItem('ivar_preview_token');
+        const me = await GET('/api/me');
+        state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main';
+        location.hash = '#/platform'; route();
+      }}, 'إنهاء المعاينة')) : null, main)), bottom);
   return main;
 }
 
