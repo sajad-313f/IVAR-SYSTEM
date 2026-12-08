@@ -24,7 +24,7 @@ page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view
   const kpi = (label, value, series, color, delta, ic) => h('div', {class: 'kpi'}, h('div', {class: 'l'}, ic, label), h('div', {class: 'v num'}, value),
     delta != null ? h('div', {class: 'd ' + (delta >= 0 ? 'up' : 'dn')}, (delta >= 0 ? '▲ ' : '▼ ') + Math.abs(delta) + '% عن أمس') : null, series ? sparkline(series, color) : null);
   const summaryKpis = [];
-  if (can('sessions', 'view')) summaryKpis.push(kpi('جلسات جارية', can('devices', 'view') ? \`${d.active_sessions} / ${d.devices}\` : d.active_sessions, null, null, null, '🎮'));
+  if (can('sessions', 'view')) summaryKpis.push(kpi('جلسات جارية', can('devices', 'view') ? `${d.active_sessions} / ${d.devices}` : d.active_sessions, null, null, null, '🎮'));
   if (can('pos', 'view')) summaryKpis.push(kpi('طلبات مفتوحة', d.open_orders, null, null, null, '🧾'), kpi('طلبات QR بانتظارك', d.pending_qr, null, null, null, '📱'));
   if (can('devices', 'view')) summaryKpis.push(kpi('أجهزة معطّلة', d.broken_devices, null, null, null, '🛠'));
   if (summaryKpis.length) out.push(h('div', {class: 'kpis'}, ...summaryKpis));
@@ -37,7 +37,7 @@ page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view
     const left = h('div', {class: 'card'}, h('h3', {}, 'إيراد آخر 7 أيام'), areaChart(rv, w.map(x => x.from.slice(5).replace('-', '/'))));
     if (can('devices', 'view')) {
       const right = h('div', {class: 'card'}, h('h3', {}, 'حالة الأجهزة الآن'), devs.length ? h('div', {class: 'ringwrap'}, ring([{v: occ, c: '#22d3ee'}, {v: oth, c: '#fbbf24'}, {v: av, c: '#34d399'}, {v: br, c: '#fb7185'}], occ, 'مشغول'),
-        h('div', {class: 'small', style: 'display:grid;gap:6px'}, [['#22d3ee', 'مشغول', occ], ['#34d399', 'متاح', av], ['#fbbf24', 'متوقف/محجوز', oth], ['#fb7185', 'معطّل', br]].map(([c, l, n]) => h('div', {}, h('span', {style: \`display:inline-block;width:9px;height:9px;border-radius:50%;background:\${c};margin-inline-end:7px\`}), \`\${l}: \${n}\`)))) : h('div', {class: 'muted'}, 'لا توجد أجهزة بعد.'));
+        h('div', {class: 'small', style: 'display:grid;gap:6px'}, [['#22d3ee', 'مشغول', occ], ['#34d399', 'متاح', av], ['#fbbf24', 'متوقف/محجوز', oth], ['#fb7185', 'معطّل', br]].map(([c, l, n]) => h('div', {}, h('span', {style: `display:inline-block;width:9px;height:9px;border-radius:50%;background:${c};margin-inline-end:7px`}), `${l}: ${n}`)))) : h('div', {class: 'muted'}, 'لا توجد أجهزة بعد.'));
       out.push(h('div', {class: 'split'}, left, right));
     } else out.push(left);
     if (d.hours && d.hours.some(Boolean)) {
