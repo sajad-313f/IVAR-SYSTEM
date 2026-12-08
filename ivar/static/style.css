@@ -159,8 +159,8 @@ input[type=checkbox]{accent-color:var(--acc)}
 .rank{display:grid;gap:12px}.rank .r{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:14px}.rank .prog{grid-column:1/-1}
 
 @media(min-width:700px){.qa{grid-template-columns:repeat(8,minmax(0,1fr))}.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.split{grid-template-columns:1fr 1fr}}
-@media(min-width:900px){
-  .shell{grid-template-columns:260px minmax(0,1fr);padding-bottom:0}.bottom{display:none}
+@media(min-width:1024px){
+  .shell{grid-template-columns:clamp(210px,22vw,260px) minmax(0,1fr);padding-bottom:0}.bottom{display:none}
   .side{display:block;background:rgba(10,14,44,.55);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-inline-end:1px solid var(--line);padding:16px 12px;position:sticky;top:0;height:100vh;overflow:auto}
   .side .brand{justify-content:flex-start;padding:4px 8px 14px}.side .brand img{width:38px;height:38px}.side .brand b{font-size:19px}
   .side a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:14px;color:var(--text);text-decoration:none;cursor:pointer;font-size:15px}
@@ -625,4 +625,37 @@ a.btn{text-decoration:none;color:var(--text)}
 @media(max-width:620px){.brand{gap:8px;padding:6px 10px}.brand img{width:40px;height:40px}}
 @media(prefers-reduced-motion:reduce){
   .brand,.brand:after,.brand img,.tb-brand,.tb-brand .tb-pad{animation:none!important}
+}
+
+/* Responsive stability and low-cost rendering on narrow/zoomed viewports. */
+html,body{min-width:320px;max-width:100%;overflow-x:hidden}
+#app,.shell,.shell>div,main{min-width:0;max-width:100%}
+.shell{min-height:100vh;min-height:100dvh}
+main{overflow-wrap:anywhere}
+img,svg,video,canvas{max-width:100%}
+.auth{min-height:100vh;min-height:100dvh}
+.modal>div{max-height:92vh;max-height:calc(100dvh - 16px - env(safe-area-inset-top))}
+@media(max-width:1023px){
+  .topbar,.bottom,.side,.modal,.modal>div,.toast,.auth-card{
+    -webkit-backdrop-filter:none!important;
+    backdrop-filter:none!important;
+  }
+  .topbar{background:rgba(5,7,26,.96)}
+  .bottom{background:rgba(12,16,44,.97);box-shadow:0 8px 22px -12px rgba(0,0,0,.7)}
+  .home-greeting:before,.home-gaming-hero:before,.laptop-screen:before{
+    animation:none!important;filter:none!important;opacity:.28
+  }
+  .home-greeting:after,.laptop-screen:after{
+    filter:none!important;
+  }
+  .brand,.brand:after,.brand img,.tb-brand,.tb-brand .tb-pad{
+    animation:none!important;filter:none!important;
+  }
+  .brand,.tb-brand{box-shadow:0 0 10px rgba(139,92,246,.12),inset 0 1px 0 rgba(255,255,255,.08)}
+}
+@media(max-width:620px){
+  main{padding:12px}
+  .card{padding:13px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tbl{min-width:560px}
 }
