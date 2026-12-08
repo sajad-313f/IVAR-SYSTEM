@@ -40,7 +40,21 @@ The service does not collect serial numbers, MAC addresses, files, or browsing d
 
 ## Build packages
 
-The repository workflow **Build IVAR Device Helper** packages standalone binaries for Windows, macOS and Linux. After its GitHub Actions run succeeds, download the matching `ivar-device-helper-*` artifact from the workflow run. These are unsigned preview binaries; the operating system may show a security warning until a trusted code-signing identity is configured. The helper still requires the exact allowed origin to be configured before launch.
+The repository workflow **Build IVAR Device Helper** packages standalone binaries for Windows, macOS and Linux. After its GitHub Actions run succeeds, open the run and download the matching `ivar-device-helper-*` artifact from **Artifacts**. These are unsigned preview binaries; the operating system may show a security warning until a trusted code-signing identity is configured. The helper still requires the exact allowed origin to be configured before launch.
+
+Run the packaged binary from the folder where you extracted it:
+
+Windows PowerShell:
+```powershell
+$env:IVAR_DEVICE_ALLOWED_ORIGINS="https://your-ivar-domain.example"
+.\\IVARDeviceHelper.exe
+```
+
+macOS/Linux:
+```bash
+export IVAR_DEVICE_ALLOWED_ORIGINS="https://your-ivar-domain.example"
+./IVARDeviceHelper
+```
 
 ## Important platform status
 
