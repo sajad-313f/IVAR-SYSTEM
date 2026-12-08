@@ -241,6 +241,50 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
         async v => { const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0; await PATCH('/api/platform/tenants/' + r.id, o); toast('تم تحديث الباقة', 'ok'); PAGES.platform.render(root); }), 'sm'), btn('إدارة المميزات', () => openForm('مميزات نسخة ' + r.name + ' — أزل علامة الصح لإخفاء الميزة', Object.entries(CUSTOMER_FEATURES).map(([k,label]) => ({name:k,label,type:'checkbox',value:!(r.features && r.features[k] === false)})), async v => { await PUT('/api/platform/tenants/' + r.id + '/features', {features:v}); toast('تم تحديث مميزات نسخة الزبون','ok'); PAGES.platform.render(root); }), 'sm'), btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm'))}], t)));
 }});
 
+page('licenses', {title: 'تراخيص الزبائن', icon: '🔐', perm: null, platform: true, async render(root) {
+  const data = await GET('/api/platform/licenses');
+  const reload = () => PAGES.licenses.render(root);
+  const statusText = s => ({unissued: 'لم يصدر', pending: 'بانتظار التفعيل', active: 'مفعّل', suspended: 'موقوف'})[s] || 'لم يصدر';
+  const statusTone = s => s === 'active' ? 'ok' : s === 'suspended' ? 'bad' : 'warn';
+  const issueCode = async r => {
+    if (r.tenant_status !== 'active') return toast('فعّل نسخة الزبون أولاً قبل إصدار كود الترخيص', 'err');
+    if (r.license_status === 'suspended') return toast('أعد تفعيل الترخيص الموقوف أولاً', 'err');
+    if (r.active_device_id && !confirm('سيُلغى ارتباط الجهاز الحالي فوراً. بيانات الصالة تبقى محفوظة. هل تريد استبدال الجهاز؟')) return;
+    const issued = await act(() => POST('/api/platform/tenants/' + r.id + '/license/issue', {replace_device: !!r.active_device_id}));
+    if (!issued) return;
+    modal('كود تفعيل ' + r.name, h('div', {},
+      h('p', {}, 'الإصدار رقم ' + issued.generation + '. احفظ الكود وسلمه لمالك الصالة. يظهر كاملاً الآن فقط.'),
+      h('div', {class: 'num', dir: 'ltr', style: 'word-break:break-all;padding:14px;background:var(--panel);border-radius:10px'}, issued.activation_code),
+      btn('نسخ كود التفعيل', () => copyText(issued.activation_code, 'تم نسخ كود التفعيل'), 'pri block'),
+      h('p', {class: 'small muted'}, 'الكود يُستخدم مرة واحدة. تغيير الجهاز يلغي الجهاز السابق فوراً، ولا يحذف أي بيانات من الصالة.')));
+    reload();
+  };
+  const changeStatus = async (r, action) => {
+    const label = action === 'suspend' ? 'إيقاف الترخيص' : 'إعادة تفعيل الترخيص';
+    if (await act(() => POST('/api/platform/tenants/' + r.id + '/license/' + action), label + ' تم')) reload();
+  };
+  clear(root).append(
+    h('div', {class: 'row sb'}, h('h1', {}, 'تراخيص الزبائن'), btn('↻ تحديث', reload, 'sm')),
+    h('div', {class: 'note small'}, 'من هنا تصدر كوداً مستقلاً لكل زبون. كل كود يُستخدم مرة واحدة ويربط الصالة بجهاز واحد. عند الاستبدال يتوقف الجهاز القديم وتبقى قاعدة بيانات الصالة كما هي.'),
+    h('div', {class: 'card'}, table([
+      {t: 'الصالة', k: 'name'},
+      {t: 'حالة النسخة', f: r => badge(r.tenant_status === 'active' ? 'فعّالة' : 'موقوفة', r.tenant_status === 'active' ? 'ok' : 'bad')},
+      {t: 'الترخيص', f: r => badge(statusText(r.license_status), statusTone(r.license_status))},
+      {t: 'الإصدار', f: r => r.generation || 0},
+      {t: 'الجهاز المرتبط', f: r => r.active_device_label || '—'},
+      {t: 'آخر اتصال', f: r => r.last_seen_at || '—'},
+      {t: '', f: r => h('div', {class: 'row', style: 'flex-wrap:wrap'},
+        r.license_status === 'suspended'
+          ? btn('إعادة التفعيل', () => changeStatus(r, 'restore'), 'sm pri')
+          : btn('إيقاف الترخيص', () => changeStatus(r, 'suspend'), 'sm'),
+        r.license_status !== 'suspended' && r.tenant_status === 'active'
+          ? btn(r.active_device_id ? 'استبدال الجهاز' : 'إصدار كود', () => issueCode(r), 'sm pri')
+          : null
+      )}
+    ], data.licenses, 'ماكو زبائن مسجلين بعد'))
+  );
+}});
+
 /* ---------------- public QR menu (no login) ---------------- */
 async function screenMenu(root, lounge) {
   let data; try { data = await GET('/api/public/menu?lounge=' + encodeURIComponent(lounge || 'main')); } catch (e) { return clear(root).append(authShell('القائمة غير متاحة')); }
