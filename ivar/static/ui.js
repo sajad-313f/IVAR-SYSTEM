@@ -200,7 +200,7 @@ function authShell(title, ...body) {
     h('div', {class: 'lounge-laptop'},
       h('div', {class: 'laptop-screen'},
         h('span', {class: 'laptop-screen-tag'}, state.business || 'IVAR GAMING'),
-        h('strong', {class: 'laptop-hall-name'}, 'GAMING LOUNGE'),
+        h('strong', {class: 'laptop-hall-name'}, 'صالة ألعاب'),
         h('span', {class: 'laptop-screen-date'}, 'PLAY • MANAGE • GROW')),
       h('div', {class: 'laptop-base'})));
   return h('div', {class: 'auth'},
