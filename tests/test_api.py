@@ -494,6 +494,9 @@ def test_tenant_isolation_idor(env):
     from ivar.core import hash_pw, now, norm_name
     conn.execute("INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,password_hash,created_at) "
                  "VALUES(NULL,'platform_super_admin','plat@example.com',1,'Platform Admin','platform admin',?,?)", (hash_pw('Plat-Pass-12345'), now()))
+    # Platform-wide access is an explicit operator assignment, not a role-name bypass.
+    conn.execute("INSERT OR IGNORE INTO platform_operators(user_id,created_at) "
+                 "SELECT id,? FROM users WHERE email='plat@example.com'", (now(),))
     conn.commit()
     conn.close()
     pa = Client(env)
