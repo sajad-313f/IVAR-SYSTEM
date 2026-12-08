@@ -648,10 +648,15 @@ def _tenant_license_request_guard():
         signature = base64.urlsafe_b64decode(signature_value + '=' * (-len(signature_value) % 4))
         timestamp = int(request.headers.get('X-IVAR-Device-Timestamp', '0'))
         nonce = request.headers.get('X-IVAR-Device-Nonce', '')
+        algorithm = request.headers.get('X-IVAR-Device-Algorithm', 'Ed25519')
     except Exception:
         raise ApiError('تعذّر إثبات هوية الجهاز. شغّل مساعد IVAR Device Helper.', 403,
                        device_proof_required=True)
-    if (len(public_key) != 32 or len(signature) != 64 or
+    expected_algorithm = lic.get('active_algorithm') or 'Ed25519'
+    valid_lengths = ((len(public_key) == 32 and len(signature) == 64) if expected_algorithm == 'Ed25519'
+                    else (80 <= len(public_key) <= 160 and 64 <= len(signature) <= 80) if expected_algorithm == 'ES256'
+                    else False)
+    if (algorithm != expected_algorithm or not valid_lengths or
             hashlib.sha256(public_key).hexdigest() != lic.get('active_device_id') or
             base64.urlsafe_b64encode(public_key).decode().rstrip('=') != lic.get('active_public_key') or
             not re.fullmatch(r'[0-9a-fA-F-]{32,64}', nonce) or
@@ -662,8 +667,18 @@ def _tenant_license_request_guard():
     message = (f'IVAR-API-REQUEST-v1\\n{request.method}\\n{request.path}\\n{query}\\n'
                f'{timestamp}\\n{nonce}').encode('utf-8')
     try:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-        Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        if expected_algorithm == 'Ed25519':
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+            Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)
+        elif expected_algorithm == 'ES256':
+            parsed_public = serialization.load_der_public_key(public_key)
+            if not isinstance(parsed_public, ec.EllipticCurvePublicKey) or not isinstance(parsed_public.curve, ec.SECP256R1):
+                raise ValueError('curve')
+            parsed_public.verify(signature, message, ec.ECDSA(hashes.SHA256()))
+        else:
+            raise ValueError('algorithm')
     except Exception:
         raise ApiError('فشل التحقق من توقيع الجهاز. أعد تحميل الصفحة وحاول مرة أخرى.', 403,
                        device_proof_required=True)
