@@ -550,7 +550,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/expenses').status_code == 403
     assert o2.get('/api/payroll').status_code == 403
     assert o2.get('/api/shifts').status_code == 403
-    assert o2.get('/api/inventory').status_code == 403
+    assert o2.get('/api/inventory/items').status_code == 403
     assert o2.get('/api/assets').status_code == 403
     assert o2.get('/api/me/attendance').status_code == 403
     report_summary = ok(o2.get('/api/reports/summary'))
