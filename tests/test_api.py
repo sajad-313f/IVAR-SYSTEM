@@ -691,6 +691,35 @@ def test_tenant_isolation_idor(env):
         'challenge_id': challenge['challenge_id'], 'signature': signature, 'device_label': 'Test desktop'}))
     assert activated['status'] == 'active'
     assert o2.get('/api/license/customer/status').get_json()['active'] is True
+    # Exercise the real production guard: no browser-only session can use business APIs.
+    env.config['TESTING'] = False
+    try:
+        assert o2.get('/api/products').status_code == 403
+        timestamp = str(int(__import__('time').time() * 1000))
+        nonce = '0123456789abcdef0123456789abcdef'
+        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/products\\n\\n' + timestamp + '\\n' + nonce).encode()
+        headers = {
+            'X-IVAR-Device-Public-Key': b64(public),
+            'X-IVAR-Device-Signature': b64(key.sign(message)),
+            'X-IVAR-Device-Timestamp': timestamp,
+            'X-IVAR-Device-Nonce': nonce,
+        }
+        assert o2.get('/api/products', headers=headers).status_code == 200
+        assert o2.get('/api/products', headers=headers).status_code == 403  # replay rejected
+        other_key = Ed25519PrivateKey.generate()
+        other_public = other_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        timestamp2 = str(int(__import__('time').time() * 1000))
+        nonce2 = 'fedcba9876543210fedcba9876543210'
+        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/products\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
+        other_headers = {
+            'X-IVAR-Device-Public-Key': b64(other_public),
+            'X-IVAR-Device-Signature': b64(other_key.sign(msg2)),
+            'X-IVAR-Device-Timestamp': timestamp2,
+            'X-IVAR-Device-Nonce': nonce2,
+        }
+        assert o2.get('/api/products', headers=other_headers).status_code == 403
+    finally:
+        env.config['TESTING'] = True
     assert pa.post(f'/api/platform/tenants/{tid}/license/issue', {}).status_code == 409
     new_device_code = ok(pa.post(f'/api/platform/tenants/{tid}/license/issue', {'replace_device': True}))
     assert new_device_code['generation'] == 3
