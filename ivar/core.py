@@ -668,8 +668,9 @@ def _tenant_license_request_guard():
         raise ApiError('هذا الجهاز غير مرتبط بترخيص الصالة. استخدم الجهاز المفعّل أو اطلب كوداً جديداً.', 403,
                        device_proof_required=True)
     query = request.query_string.decode('latin-1')
+    body_hash = hashlib.sha256(request.get_data(cache=True) or b'').hexdigest()
     message = (f'IVAR-API-REQUEST-v1\\n{request.method}\\n{request.path}\\n{query}\\n'
-               f'{timestamp}\\n{nonce}').encode('utf-8')
+               f'{timestamp}\\n{nonce}\\n{body_hash}').encode('utf-8')
     try:
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import ec
