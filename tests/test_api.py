@@ -694,30 +694,30 @@ def test_tenant_isolation_idor(env):
     # Exercise the real production guard: no browser-only session can use business APIs.
     env.config['TESTING'] = False
     try:
-        assert o2.get('/api/products').status_code == 403
+        assert o2.get('/api/settings').status_code == 403
         timestamp = str(int(__import__('time').time() * 1000))
         nonce = '0123456789abcdef0123456789abcdef'
-        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/products\\n\\n' + timestamp + '\\n' + nonce).encode()
+        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/settings\\n\\n' + timestamp + '\\n' + nonce).encode()
         headers = {
             'X-IVAR-Device-Public-Key': b64(public),
             'X-IVAR-Device-Signature': b64(key.sign(message)),
             'X-IVAR-Device-Timestamp': timestamp,
             'X-IVAR-Device-Nonce': nonce,
         }
-        assert o2.get('/api/products', headers=headers).status_code == 200
-        assert o2.get('/api/products', headers=headers).status_code == 403  # replay rejected
+        assert o2.get('/api/settings', headers=headers).status_code == 200
+        assert o2.get('/api/settings', headers=headers).status_code == 403  # replay rejected
         other_key = Ed25519PrivateKey.generate()
         other_public = other_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         timestamp2 = str(int(__import__('time').time() * 1000))
         nonce2 = 'fedcba9876543210fedcba9876543210'
-        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/products\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
+        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/settings\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
         other_headers = {
             'X-IVAR-Device-Public-Key': b64(other_public),
             'X-IVAR-Device-Signature': b64(other_key.sign(msg2)),
             'X-IVAR-Device-Timestamp': timestamp2,
             'X-IVAR-Device-Nonce': nonce2,
         }
-        assert o2.get('/api/products', headers=other_headers).status_code == 403
+        assert o2.get('/api/settings', headers=other_headers).status_code == 403
     finally:
         env.config['TESTING'] = True
     assert pa.post(f'/api/platform/tenants/{tid}/license/issue', {}).status_code == 409
@@ -743,7 +743,7 @@ def test_tenant_isolation_idor(env):
     try:
         ipad_timestamp = str(int(__import__('time').time() * 1000))
         ipad_nonce = 'abcdef0123456789abcdef0123456789'
-        ipad_api_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/products\\n\\n' + ipad_timestamp + '\\n' + ipad_nonce).encode()
+        ipad_api_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/settings\\n\\n' + ipad_timestamp + '\\n' + ipad_nonce).encode()
         ipad_headers = {
             'X-IVAR-Device-Algorithm': 'ES256',
             'X-IVAR-Device-Public-Key': b64(ipad_public),
