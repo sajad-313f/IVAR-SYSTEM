@@ -191,7 +191,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '22';   // bump with sw.js VER when the interface changes
+const UI_VER = '23';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('b', {}, name || 'IVAR GAMING'));
 const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
@@ -199,12 +199,12 @@ function authShell(title, ...body) {
   const loginArtwork = h('section', {class: 'home-gaming-hero login-home-hero'},
     h('div', {class: 'lounge-laptop'},
       h('div', {class: 'laptop-screen'},
-        h('span', {class: 'laptop-screen-tag'}, 'IVAR GAMING'),
+        h('span', {class: 'laptop-screen-tag'}, state.business || 'IVAR GAMING'),
         h('strong', {class: 'laptop-hall-name'}, 'GAMING LOUNGE'),
         h('span', {class: 'laptop-screen-date'}, 'PLAY • MANAGE • GROW')),
       h('div', {class: 'laptop-base'})));
   return h('div', {class: 'auth'},
-    h('div', {class: 'auth-hero'}, brandEl(), loginArtwork,
+    h('div', {class: 'auth-hero'}, brandEl(state.business || 'IVAR GAMING'), loginArtwork,
       h('h2', {}, 'أدِر صالتك من شاشة واحدة'),
       h('p', {}, 'الجلسات والكاشير والمخزون والموظفون والتقارير بمكان واحد، بأرقام حقيقية وصلاحيات دقيقة.'),
       h('div', {class: 'chips'}, FEATURES.map(f => h('span', {class: 'chip'}, f)))),
@@ -219,7 +219,12 @@ const pwRule = () => { const n = state.pwMin || 10, w = n === 1 ? 'حرف واح
 
 async function screenLogin(root) {
   let staff = null;
-  try { const j = await GET('/api/login/staff'); if (j.enabled && j.staff.length) staff = j.staff; } catch (e) { /* classic form */ }
+  state.business = 'IVAR GAMING';
+  try {
+    const j = await GET('/api/login/staff');
+    state.business = j.business_name || j.lounge || 'IVAR GAMING';
+    if (j.enabled && j.staff.length) staff = j.staff;
+  } catch (e) { /* classic form with the default brand */ }
   const signIn = async (body, pwInput) => {
     try {
       const j = await POST('/api/login', body);
