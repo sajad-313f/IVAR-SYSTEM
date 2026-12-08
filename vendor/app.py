@@ -310,6 +310,24 @@ def create_vendor_app(data_dir=None):
         event('revoke', row['lid'], reason)
         return jsonify({'ok': True})
 
+    @app.post('/api/reactivate')
+    def reactivate():
+        """Restore the same license and its latest issued code; never creates a new code."""
+        seed()
+        d = body()
+        lid = str(d.get('lid') or '').strip()
+        row = one('SELECT * FROM licenses WHERE lid=?', (lid,))
+        if not row:
+            raise VErr('الترخيص غير موجود', 404)
+        if row['status'] == 'active':
+            raise VErr('هذا الترخيص فعّال بالفعل', 409)
+        latest = one('SELECT gen,code FROM issues WHERE lid=? ORDER BY gen DESC LIMIT 1', (lid,))
+        if not latest:
+            raise VErr('ماكو كود سابق لهذا الترخيص', 409)
+        db().execute("UPDATE licenses SET status='active', revoked_at=NULL, revoked_reason=NULL WHERE lid=?", (lid,))
+        event('reactivate', lid, f"إعادة تفعيل نفس الكود — الإصدار {latest['gen']}")
+        return jsonify({'ok': True, 'lid': lid, 'gen': latest['gen'], 'code': latest['code']})
+
     @app.get('/api/licenses')
     def licenses():
         seed()
