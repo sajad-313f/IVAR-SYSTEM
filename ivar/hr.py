@@ -21,7 +21,7 @@ def _emp(eid):
 @bp.get('/employees')
 @need('employees', 'view')
 def emp_list():
-    rows = qall('SELECT e.*,u.email login_email FROM employees e LEFT JOIN users u ON u.id=e.user_id WHERE e.tenant_id=? AND e.deleted_at IS NULL ORDER BY e.id', (T(),))
+    rows = qall('SELECT e.*,u.email login_email,u.job account_type FROM employees e LEFT JOIN users u ON u.id=e.user_id WHERE e.tenant_id=? AND e.deleted_at IS NULL ORDER BY e.id', (T(),))
     show = request.args.get('all') == '1'
     sal = has('payroll', 'view')
     out = []
@@ -41,15 +41,17 @@ def emp_list():
 def emp_create():
     d = body()
     name = clean(d.get('full_name'))
-    if len(name.split()) < 3:
-        raise ApiError('أدخل الاسم الثلاثي للموظف')
+    if len(name) < 2:
+        raise ApiError('اسم الموظف مطلوب')
+    account_type = d.get('account_type')
+    if account_type not in ('employee', 'cashier'):
+        raise ApiError('حدد نوع الحساب: موظف أو كاشير')
+    password = d.get('password')
+    validate_password(password, T(), 'employee')
     salary = to_int(d.get('base_salary', 0), 'الراتب', 0) if has('payroll', 'edit') else 0
-    uid = None
-    if d.get('password'):
-        validate_password(d['password'], T(), 'employee')
-        uid = run("INSERT INTO users(tenant_id,role,full_name,name_norm,phone,password_hash,must_change_password,created_at) "
-                  "VALUES(?,?,?,?,?,?,?,?)",
-                  (T(), 'employee', name, norm_name(name), clean(d.get('phone'), 30), hash_pw(d['password']), 1, now())).lastrowid
+    uid = run("INSERT INTO users(tenant_id,role,job,full_name,name_norm,phone,password_hash,must_change_password,perm_mode,created_at) "
+              "VALUES(?,?,?,?,?,?,?,?,?,?)",
+              (T(), 'employee', account_type, name, norm_name(name), clean(d.get('phone'), 30), hash_pw(password), 0, 'default', now())).lastrowid
     eid = run('INSERT INTO employees(tenant_id,user_id,full_name,phone,address,job_title,department,base_salary,contract_type,notes,created_at) '
               'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
               (T(), uid, name, clean(d.get('phone'), 30), clean(d.get('address'), 200), clean(d.get('job_title'), 60),
@@ -57,8 +59,8 @@ def emp_create():
     run('INSERT INTO employment_periods(employee_id,applied_on,interviewed_on,accepted_on,hired_on,started_on) VALUES(?,?,?,?,?,?)',
         (eid, d.get('applied_on'), d.get('interviewed_on'), d.get('accepted_on'), d.get('hired_on') or today_local(),
          d.get('started_on') or today_local()))
-    audit('employee_create', 'employee', eid, new={'name': name, 'login': bool(uid)})
-    return jsonify({'id': eid})
+    audit('employee_create', 'employee', eid, new={'name': name, 'account_type': account_type, 'login': True})
+    return jsonify({'id': eid, 'user_id': uid, 'account_type': account_type, 'message': 'تم إنشاء حساب دخول دائم'})
 
 
 @bp.get('/employees/<int:eid>')
