@@ -1,0 +1,61 @@
+import base64
+import hashlib
+import time
+import uuid
+
+import pytest
+from flask import g
+
+from ivar import core
+from ivar.core import ApiError
+
+
+def _b64(value):
+    return base64.urlsafe_b64encode(value).decode().rstrip('=')
+
+
+def test_active_tenant_requires_signed_device_proof(env, monkeypatch):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    public_text = _b64(public)
+    tenant_id = 88771
+    nonce = uuid.uuid4().hex
+    timestamp = str(int(time.time() * 1000))
+    message = (f'IVAR-API-REQUEST-v1\\nGET\\n/api/products\\n\\n{timestamp}\\n{nonce}').encode()
+    signature = _b64(key.sign(message))
+    license_row = {'status': 'active', 'active_device_id': hashlib.sha256(public).hexdigest(),
+                   'active_public_key': public_text}
+
+    def fake_qone(sql, args=()):
+        if 'platform_operators' in sql:
+            return None
+        if 'tenant_licenses' in sql:
+            return license_row
+        if 'tenant_license_request_nonces' in sql:
+            return None
+        raise AssertionError('Unexpected query: ' + sql)
+
+    writes = []
+    monkeypatch.setattr(core, 'qone', fake_qone)
+    monkeypatch.setattr(core, 'run', lambda sql, args=(): writes.append((sql, args)))
+    monkeypatch.setitem(env.config, 'TESTING', False)
+
+    headers = {
+        'X-IVAR-Device-Public-Key': public_text,
+        'X-IVAR-Device-Signature': signature,
+        'X-IVAR-Device-Timestamp': timestamp,
+        'X-IVAR-Device-Nonce': nonce,
+    }
+    with env.test_request_context('/api/products', method='GET', headers=headers):
+        g.user = {'id': 77, 'tenant_id': tenant_id}
+        core._tenant_license_request_guard()
+    assert any('INSERT INTO tenant_license_request_nonces' in sql for sql, _ in writes)
+
+    with env.test_request_context('/api/products', method='GET'):
+        g.user = {'id': 77, 'tenant_id': tenant_id}
+        with pytest.raises(ApiError) as error:
+            core._tenant_license_request_guard()
+        assert error.value.status == 403
