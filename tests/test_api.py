@@ -520,8 +520,17 @@ def test_tenant_isolation_idor(env):
     feature_profile['products'] = False
     feature_profile['bookings'] = False
     feature_profile['tournaments'] = False
+    feature_profile['suppliers'] = False
+    feature_profile['imports'] = False
+    feature_profile['settings'] = False
     ok(pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': feature_profile}))
+    assert o2.get('/api/platform/tenants').status_code == 403  # role name alone never grants platform access
     assert o2.get('/api/products').status_code == 403
+    assert o2.get('/api/bookings').status_code == 403
+    assert o2.get('/api/tournaments').status_code == 403
+    assert o2.get('/api/suppliers').status_code == 403
+    assert o2.get('/api/settings').status_code == 403
+    assert o2.post('/api/import/customers', {'csv': ''}).status_code == 403
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
     assert o2.get('/api/public/booking-info?lounge=second').status_code == 403
     assert o2.get('/api/public/tournaments?lounge=second').status_code == 403
