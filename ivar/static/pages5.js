@@ -174,7 +174,7 @@ page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'vie
       {name: 'price', label: 'السعر المعتاد (د.ع، اختياري)', type: 'number', keepEmpty: true, hint: 'إذا كتبت السعر، اكتب الوقت أيضاً.'}],
       async v => { await POST('/api/games', {...v, platform: String(v.platform || 'pc').toLowerCase()}); toast('تمت الإضافة', 'ok'); load(); });
   }
-  function drawShellName() { document.querySelectorAll('.side .brand b').forEach(b => b.textContent = state.business); }
+  function drawShellName() { document.querySelectorAll('.brand-marquee-name').forEach(el => { el.textContent = state.business || 'IVAR GAMING'; }); }
   function drawHead() {
     const pad = side => h('img', {class: 'tb-pad ' + side, src: '/art/gamepad.svg', alt: '', width: 72, height: 52});
     clear(head).append(h('div', {class: 'tb-brand'}, pad('l'),
