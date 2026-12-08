@@ -562,7 +562,10 @@ def test_tenant_isolation_idor(env):
     assert o2.post('/api/import/customers', {'csv': ''}).status_code == 403
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
     assert o2.get('/api/public/booking-info?lounge=second').status_code == 403
+    assert o2.post('/api/public/booking', {'lounge': 'second'}).status_code == 403
     assert o2.get('/api/public/tournaments?lounge=second').status_code == 403
+    assert o2.get('/api/public/tournaments/1?lounge=second').status_code == 403
+    assert o2.post('/api/public/tournaments/1/register', {'lounge': 'second'}).status_code == 403
     assert o2.post('/api/public/order', {'lounge': 'second', 'items': []}).status_code == 403
     # Customer feature changes never restrict the developer's own original tenant.
     assert S['owner'].get('/api/products').status_code == 200
