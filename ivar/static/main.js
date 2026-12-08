@@ -101,6 +101,7 @@ async function boot() {
   }
   try {
     const st = await GET('/api/status'); state.build = st.build; state.license = st.license;
+    state.deviceProofRequired = !!(st.tenant_license && st.tenant_license.status === 'active');
     if (st.license && st.license.enforced && !st.license.active) return route();
     if (st.needs_setup && !/^#\/(setup|menu|book|t)\b/.test(location.hash)) { location.hash = '#/setup'; }
   } catch (e) { toast(e.message, 'err'); }
