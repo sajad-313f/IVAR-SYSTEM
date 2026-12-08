@@ -266,7 +266,11 @@ def role_label(u):
 
 
 def perms_of(user):
-    if user['role'] in ('owner', 'developer_super_admin'):
+    # The explicitly registered platform operator is the same privileged account
+    # regardless of whether its displayed role is owner, developer, or platform admin.
+    is_platform_operator = bool(qone(
+        'SELECT 1 FROM platform_operators WHERE user_id=?', (user['id'],)))
+    if is_platform_operator or user['role'] in ('owner', 'developer_super_admin'):
         p = {m: set(ACTIONS) for m in MODULES}
     elif user['role'] == 'platform_super_admin':
         return {}
@@ -281,7 +285,7 @@ def perms_of(user):
                 p.setdefault(r['module'], set()).update(a for a in r['actions'].split(',') if a in ACTIONS)
     # Per-customer feature switches apply to every role in that tenant, including its owner.
     # The platform operator's own tenant is never restricted by customer feature settings.
-    if user.get('tenant_id') and not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (user['id'],)):
+    if user.get('tenant_id') and not is_platform_operator:
         disabled = {r['feature_key'] for r in qall(
             'SELECT feature_key FROM tenant_features WHERE tenant_id=? AND enabled=0', (user['tenant_id'],))}
         for module in disabled:
