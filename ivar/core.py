@@ -240,7 +240,7 @@ MODULES = {
     'kitchen': 'شاشة المطبخ والبار', 'bookings': 'الحجوزات', 'tournaments': 'البطولات', 'marketing': 'التسويق والعملاء',
     'cashboxes': 'الخزائن النقدية', 'imports': 'استيراد البيانات',
     'shifts': 'الدوام والمشتريات من الدخل',
-    'checkout': 'المحاسبة وقبض المبالغ',
+    'checkout': 'المحاسبة وقبض المبالغ', 'performance': 'أداء الموظفين', 'license': 'الترخيص',
 }
 ROLE_DEFAULTS = {
     'dashboard': {'view'}, 'sessions': {'view', 'create', 'edit'}, 'devices': {'view'},
