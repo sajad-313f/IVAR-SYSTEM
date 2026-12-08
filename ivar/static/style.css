@@ -398,6 +398,6 @@ a.btn{text-decoration:none;color:var(--text)}
   filter:brightness(1.08);
   box-shadow:0 5px 16px -12px rgba(34,211,238,.45),inset 0 1px 0 rgba(255,255,255,.07);
 }
-.tp-products .prod.on,.pl-chip.on,.pick.on,.seg.on,.dchip.on,.tb.sel{
+.tp-products .prod.on,.pl-chip.on,.pick.on,.seg.on,.dchip.on{
   box-shadow:0 0 0 1px rgba(34,211,238,.24),0 12px 26px -14px rgba(139,92,246,.55);
 }
