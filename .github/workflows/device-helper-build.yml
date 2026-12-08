@@ -40,7 +40,7 @@ jobs:
           python -m pip install -r device-helper/requirements.txt pyinstaller
       - name: Package standalone helper
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --name IVARDeviceHelper --collect-all keyring --collect-all cryptography device-helper/ivar_device_helper.py
+          python -m PyInstaller --noconfirm --clean --onefile --name IVARDeviceHelper --copy-metadata keyring --collect-submodules keyring.backends --collect-all keyring --collect-all cryptography device-helper/ivar_device_helper.py
       - name: Upload helper artifact
         uses: actions/upload-artifact@v4
         with:
