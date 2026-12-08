@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from . import printing
 from .core import (ApiError, T, audit, body, client_ip, commit, get_db, has, iso, local_now, need, now, now_dt, own,
-                   parse, qall, qone, rate_limit, run, setting, to_int, to_num, today_local)
+                   parse, qall, qone, rate_limit, require_tenant_feature, run, setting, to_int, to_num, today_local)
 
 bp = Blueprint('ops', __name__, url_prefix='/api')
 
@@ -1649,6 +1649,7 @@ def public_menu():
     t = qone("SELECT id,name FROM tenants WHERE slug=? AND status='active'", (request.args.get('lounge', 'main'),))
     if not t:
         raise ApiError('الصالة غير موجودة', 404)
+    require_tenant_feature(t['id'], 'products')
     rows = qall('SELECT p.id,p.name,p.price,c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id '
                 'WHERE p.tenant_id=? AND p.active=1 ORDER BY c.name,p.name', (t['id'],))
     return jsonify({'lounge': t['name'], 'products': rows})
@@ -1661,6 +1662,8 @@ def public_order():
     t = qone("SELECT id FROM tenants WHERE slug=? AND status='active'", (d.get('lounge', 'main'),))
     if not t:
         raise ApiError('الصالة غير موجودة', 404)
+    require_tenant_feature(t['id'], 'products')
+    require_tenant_feature(t['id'], 'pos')
     items = d.get('items')
     if not isinstance(items, list) or not items or len(items) > 30:
         raise ApiError('اختر منتجات (حتى 30 بنداً)')
