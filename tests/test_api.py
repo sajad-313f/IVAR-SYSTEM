@@ -526,6 +526,10 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/public/booking-info?lounge=second').status_code == 403
     assert o2.get('/api/public/tournaments?lounge=second').status_code == 403
     assert o2.post('/api/public/order', {'lounge': 'second', 'items': []}).status_code == 403
+    # Customer feature changes never restrict the developer's own original tenant.
+    assert S['owner'].get('/api/products').status_code == 200
+    assert ok(S['owner'].get('/api/me'))['user']['is_platform_operator'] is True
+    assert S['owner'].get('/api/platform/tenants').status_code == 200
     assert o2.get(f'/api/orders/{S["paid_order"]}').status_code == 404
     assert o2.get(f'/api/customers/{S["cust"]}').status_code == 404
     assert o2.post(f'/api/orders/{S["paid_order"]}/items', {'product_id': S['mojito']}).status_code == 404
