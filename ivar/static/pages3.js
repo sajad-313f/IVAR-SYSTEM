@@ -182,7 +182,14 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
     async v => { const r = await POST('/api/platform/tenants', v); if (r.setup_link) modal('رابط تفعيل المالك', h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link)); PAGES.platform.render(root); }), 'sm pri')),
     h('div', {class: 'note small'}, 'هذا القسم خاص بحساب مطوّر النظام. كل زبون يحصل على صالة وحساب وبيانات مستقلة، وتُحدد مميزات نسخته من هنا.'),
     h('div', {class: 'card'}, table([{t: 'الصالة', k: 'name'}, {t: 'الرمز', k: 'slug'}, {t: 'الباقة', f: r => `${PLAN_L[r.plan] || r.plan} • ${r.max_devices ? r.max_devices + ' جهاز' : 'بلا حد'}`}, {t: 'الأجهزة', f: r => `${r.devices}${r.max_devices ? ' / ' + r.max_devices : ''}`}, {t: 'مستخدمون', k: 'users'}, {t: 'الحالة', f: r => badge(r.status === 'active' ? 'فعّالة' : 'موقوفة', r.status === 'active' ? 'ok' : 'bad')},
-      {t: '', f: r => h('div', {class: 'row'}, btn('الباقة', () => openForm('باقة ' + r.name, [{name: 'plan', label: 'الباقة', type: 'select', options: Object.entries(PLAN_L), value: r.plan}, {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة، 0 = بلا حد)', type: 'number', value: r.max_devices}],
+      {t: '', f: r => h('div', {class: 'row'},
+        btn('معاينة النسخة', async () => {
+          const tab = window.open('about:blank', '_blank');
+          if (!tab) return toast('اسمح بفتح نافذة جديدة لمعاينة النسخة', 'err');
+          const preview = await act(() => POST('/api/platform/tenants/' + r.id + '/preview'));
+          if (preview) tab.location.href = preview.preview_url; else tab.close();
+        }, 'sm'),
+        btn('الباقة', () => openForm('باقة ' + r.name, [{name: 'plan', label: 'الباقة', type: 'select', options: Object.entries(PLAN_L), value: r.plan}, {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة، 0 = بلا حد)', type: 'number', value: r.max_devices}],
         async v => { const o = {plan: v.plan}; if (v.plan === 'custom') o.max_devices = v.max_devices ?? 0; await PATCH('/api/platform/tenants/' + r.id, o); toast('تم تحديث الباقة', 'ok'); PAGES.platform.render(root); }), 'sm'), btn('إدارة المميزات', () => openForm('مميزات نسخة ' + r.name + ' — أزل علامة الصح لإخفاء الميزة', Object.entries(CUSTOMER_FEATURES).map(([k,label]) => ({name:k,label,type:'checkbox',value:!(r.features && r.features[k] === false)})), async v => { await PUT('/api/platform/tenants/' + r.id + '/features', {features:v}); toast('تم تحديث مميزات نسخة الزبون','ok'); PAGES.platform.render(root); }), 'sm'), btn(r.status === 'active' ? 'إيقاف' : 'تفعيل', () => confirmBox(r.status === 'active' ? 'إيقاف الصالة؟ سيُخرج كل مستخدميها فوراً.' : 'إعادة التفعيل؟', async () => { await act(() => POST(`/api/platform/tenants/${r.id}/${r.status === 'active' ? 'suspend' : 'activate'}`)); PAGES.platform.render(root); }), 'sm'))}], t)));
 }});
 
