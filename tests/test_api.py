@@ -669,6 +669,9 @@ def test_tenant_isolation_idor(env):
     assert pa.post(f'/api/platform/tenants/{tid}/license/suspend').status_code == 409
     assert pa.post(f'/api/platform/tenants/{tid}/license/restore').status_code == 409
     license_rows = ok(pa.get('/api/platform/licenses'))['licenses']
+    platform_tenant_id = ok(pa.get('/api/me'))['user']['tenant_id']
+    assert all(row['id'] != platform_tenant_id for row in license_rows)
+    assert pa.post(f'/api/platform/tenants/{platform_tenant_id}/license/issue', {}).status_code == 403
     assert any(row['id'] == tid and row['license_status'] == 'unissued' for row in license_rows)
     assert o2.get('/api/platform/licenses').status_code == 403
     issued = ok(pa.post(f'/api/platform/tenants/{tid}/license/issue', {}))
