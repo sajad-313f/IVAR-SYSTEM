@@ -401,6 +401,8 @@ def peak_hours():
         raise ApiError('يجب تسجيل الدخول', 401)
     if not (has('reports', 'view') or has('shifts', 'view')):
         raise ApiError('لا تملك صلاحية لهذا الإجراء', 403)
+    if not (has('pos', 'view') or has('sessions', 'view')):
+        raise ApiError('ميزة أوقات الذروة غير متاحة في نسخة الصالة', 403)
     d2 = request.args.get('to') or today_local()
     d1 = request.args.get('from') or (local_now() - timedelta(days=29)).strftime('%Y-%m-%d')
     a, b = day_range(d1, d2)
