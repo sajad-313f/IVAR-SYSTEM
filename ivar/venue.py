@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, g, jsonify, request
 
 from .core import (TZ, ApiError, T, audit, body, client_ip, has, iso, local_now, need, now, now_dt, own, parse, qall, qone,
-                   rate_limit, run, setting, to_int, today_local)
+                   rate_limit, require_tenant_feature, run, setting, to_int, today_local)
 from .ops import DEPTS, _order, clean, norm_birthday, recalc
 
 bp = Blueprint('venue', __name__, url_prefix='/api')
@@ -201,6 +201,7 @@ def bookings_action(rid, action):
 @bp.get('/public/booking-info')
 def public_booking_info():
     t = _tenant_by_slug(request.args.get('lounge'))
+    require_tenant_feature(t['id'], 'bookings')
     rows = qall("SELECT id,name,kind,hourly_rate FROM devices WHERE tenant_id=? AND active=1 AND status NOT IN ('broken','maintenance') ORDER BY kind,name", (t['id'],))
     return jsonify({'lounge': t['name'], 'devices': rows, 'hours': setting('business_hours', t['id'])})
 
@@ -210,6 +211,7 @@ def public_booking():
     rate_limit('book:' + client_ip(), 6, 3600)
     d = body()
     t = _tenant_by_slug(d.get('lounge'))
+    require_tenant_feature(t['id'], 'bookings')
     dev = qone('SELECT * FROM devices WHERE id=? AND tenant_id=? AND active=1', (d.get('device_id'), t['id']))
     if not dev:
         raise ApiError('الجهاز غير موجود', 404)
@@ -441,6 +443,7 @@ def tournament_result(tid, mid):
 @bp.get('/public/tournaments')
 def public_tournaments():
     t = _tenant_by_slug(request.args.get('lounge'))
+    require_tenant_feature(t['id'], 'tournaments')
     rows = qall("SELECT id,name,game,starts_at,entry_fee,prize,max_players,status,(SELECT COUNT(*) FROM tournament_players p WHERE p.tournament_id=tournaments.id) players_count,"
                 "(SELECT name FROM tournament_players p WHERE p.id=tournaments.champion_id) champion_name FROM tournaments WHERE tenant_id=? AND is_public=1 "
                 "AND status!='cancelled' ORDER BY id DESC LIMIT 20", (t['id'],))
@@ -450,6 +453,7 @@ def public_tournaments():
 @bp.get('/public/tournaments/<int:tid>')
 def public_tournament(tid):
     t = _tenant_by_slug(request.args.get('lounge'))
+    require_tenant_feature(t['id'], 'tournaments')
     r = qone('SELECT * FROM tournaments WHERE id=? AND tenant_id=? AND is_public=1 AND status!=?', (tid, t['id'], 'cancelled'))
     if not r:
         raise ApiError('البطولة غير موجودة', 404)
@@ -461,6 +465,7 @@ def public_tournament_register(tid):
     rate_limit('treg:' + client_ip(), 8, 3600)
     d = body()
     t = _tenant_by_slug(d.get('lounge'))
+    require_tenant_feature(t['id'], 'tournaments')
     r = qone('SELECT * FROM tournaments WHERE id=? AND tenant_id=? AND is_public=1', (tid, t['id']))
     if not r or r['status'] != 'open':
         raise ApiError('التسجيل مغلق', 404)
