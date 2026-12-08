@@ -294,7 +294,9 @@ def tenants_list():
     for r in rows:
         r['users'] = qone('SELECT COUNT(*) c FROM users WHERE tenant_id=?', (r['id'],))['c']
         r['devices'] = qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (r['id'],))['c']
-    for r in rows:\n        r['features'] = {x['feature_key']: bool(x['enabled']) for x in qall('SELECT feature_key,enabled FROM tenant_features WHERE tenant_id=?', (r['id'],))}\n    return jsonify({'tenants': rows, 'plans': PLANS})
+    for r in rows:
+        r['features'] = {x['feature_key']: bool(x['enabled']) for x in qall('SELECT feature_key,enabled FROM tenant_features WHERE tenant_id=?', (r['id'],))}
+    return jsonify({'tenants': rows, 'plans': PLANS})
 
 
 @bp.patch('/platform/tenants/<int:tid>')
