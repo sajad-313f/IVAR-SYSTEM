@@ -59,7 +59,8 @@ async function route() {
   if (state.user.must_change_password) return forcePasswordChange();
   const id = NUMARG[name] ? name : (name || 'home');
   const def = PAGES[id];
-  if (!def || (NUMARG[id] ? !can(...NUMARG[id]) : !allowed(id))) {
+  const pageAllowed = id === 'table' ? allowed('lounge') : (NUMARG[id] ? can(...NUMARG[id]) : allowed(id));
+  if (!def || !pageAllowed) {
     const first = ORDER.find(allowed); if (first && first !== id) { location.hash = '#/' + first; return; }
     return clear(root).append(authShell('لا تملك صلاحية لأي صفحة', btn('تسجيل الخروج', async () => { await POST('/api/logout'); state.user = null; location.hash = '#/login'; route(); }, 'block')));
   }
