@@ -695,7 +695,7 @@ def init_app(app):
         resp.headers.setdefault('Referrer-Policy', 'same-origin')       # a route may choose a stricter policy (the /go/ email links use no-referrer)
         resp.headers['Content-Security-Policy'] = (
             "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
-            "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+            "script-src 'self'; connect-src 'self' http://127.0.0.1:38471 http://localhost:38471; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
         if request.path.startswith('/api/'):
             resp.headers['Cache-Control'] = 'no-store'
         return resp
