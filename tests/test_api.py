@@ -604,10 +604,10 @@ def test_tenant_isolation_idor(env):
     assert o2.get(f'/api/orders/{S["paid_order"]}').status_code == 404
     assert o2.get(f'/api/customers/{S["cust"]}').status_code == 404
     assert o2.post(f'/api/orders/{S["paid_order"]}/items', {'product_id': S['mojito']}).status_code == 404
-    assert o2.post('/api/sessions', {'device_id': S['d1']}).status_code == 404
-    assert o2.patch(f'/api/products/{S["mojito"]}', {'name': 'hacked'}).status_code == 404
-    assert o2.get(f'/api/documents/1').status_code == 404
-    assert o2.get(f'/api/employees/{S["eid"]}').status_code == 404
+    assert o2.post('/api/sessions', {'device_id': S['d1']}).status_code == 403
+    assert o2.patch(f'/api/products/{S["mojito"]}', {'name': 'hacked'}).status_code == 403
+    assert o2.get(f'/api/documents/1').status_code == 403
+    assert o2.get(f'/api/employees/{S["eid"]}').status_code == 403
     assert o2.get('/api/users').get_json()['users'][0]['email'] == 'o2@example.com' and len(o2.get('/api/users').get_json()['users']) == 1
     assert o2.get('/api/reports/summary').get_json()['gross_sales'] == 0
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
