@@ -1025,3 +1025,70 @@ html,body{min-width:0}
   text-shadow:0 0 22px rgba(34,211,238,.2);
   filter:drop-shadow(0 0 10px rgba(34,211,238,.28)) drop-shadow(0 0 16px rgba(139,92,246,.24));
 }
+
+
+/* Seamless left-to-right login ticker: one segment enters from the left as its twin exits right. */
+.auth.login-water-stage .brand-marquee-viewport{
+  position:relative;
+  display:block;
+  flex:1 1 auto;
+  min-width:0;
+  height:30px;
+  overflow:hidden;
+  direction:ltr;
+  contain:layout paint;
+}
+.auth.login-water-stage .brand-marquee-track{
+  position:absolute;
+  top:50%;
+  left:0;
+  display:flex;
+  flex-flow:row nowrap;
+  align-items:center;
+  width:max-content;
+  height:100%;
+  direction:ltr;
+  will-change:transform;
+  transform:translateX(calc(0px - var(--ticker-shift, 100%)));
+  animation:loginTickerLeftToRight var(--ticker-duration, 12s) linear infinite;
+}
+.auth.login-water-stage .brand-marquee-group{
+  display:flex;
+  flex:0 0 auto;
+  align-items:center;
+  justify-content:space-between;
+  gap:9px;
+  box-sizing:border-box;
+  height:100%;
+  padding-inline:2px;
+  white-space:nowrap;
+  direction:ltr;
+}
+.auth.login-water-stage .brand-marquee-name,
+.auth.login-water-stage .brand-date-time,
+.auth.login-water-stage .brand-marquee-separator{flex:0 0 auto}
+.auth.login-water-stage .brand-marquee-name{
+  font-size:clamp(17px,2.2vw,23px);
+  font-weight:800;
+  letter-spacing:.7px;
+  text-shadow:0 0 14px rgba(139,92,246,.24);
+}
+.auth.login-water-stage .brand-date-time{
+  font-size:clamp(11px,2.8vw,14px);
+  font-weight:800;
+  letter-spacing:0;
+  color:#d8f5ff;
+  text-shadow:0 0 9px rgba(34,211,238,.55),0 0 17px rgba(139,92,246,.35);
+}
+.auth.login-water-stage .brand-marquee-separator{
+  color:#fbbf24;
+  font-size:16px;
+  text-shadow:0 0 10px rgba(251,191,36,.7);
+}
+@keyframes loginTickerLeftToRight{
+  from{transform:translate3d(calc(0px - var(--ticker-shift, 100%)),-50%,0)}
+  to{transform:translate3d(0,-50%,0)}
+}
+@media(prefers-reduced-motion:reduce){
+  .auth.login-water-stage .brand-marquee-track{animation:none;transform:translate3d(0,-50%,0);position:relative;top:0}
+}
