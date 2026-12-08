@@ -124,7 +124,7 @@ def test_password_change_and_recovery(env, smtp):
 # ---------------------------------------------------------------- users & permissions
 def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     o = S['owner']
-    ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Ahmed Ali', 'password': 'Emp-Pass-1234'}))
+    employee_id = ok(o.post('/api/users', {'role': 'employee', 'full_name': 'Ahmed Ali', 'password': 'Emp-Pass-1234'}))['id']
     ok(o.post('/api/users', {'role': 'cashier', 'full_name': 'Ahmed Ali Kareem', 'password': 'Emp-Pass-5678'}))
     staff = Client(env)
     sj = ok(staff.login('Ahmed Ali', 'Emp-Pass-1234'))
@@ -148,6 +148,13 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     assert staff.put('/api/users/1/permissions', {'perms': {'checkout': ['create']}}).status_code == 403
     # A staff member may change their own permanent password without a forced first-login reset.
     ok(staff.post('/api/account/password', {'current_password': 'Emp-Pass-1234', 'new_password': 'Emp-Final-1234x'}))
+    # Owner can replace a permanent staff password at any time; the old session and password stop working.
+    ok(o.post(f'/api/users/{employee_id}/reset-password', {'password': 'Owner-Reset-9876'}))
+    assert staff.get('/api/me').status_code == 401
+    assert Client(env).login('Ahmed Ali', 'Emp-Final-1234x').status_code == 401
+    reset_staff = Client(env)
+    ok(reset_staff.login('Ahmed Ali', 'Owner-Reset-9876'))
+    assert reset_staff.get('/api/me').get_json()['user']['must_change_password'] is False
     e2 = Client(env)
     ok(e2.login('Ahmed Ali Kareem', 'Emp-Pass-5678'))
     assert e2.get('/api/me').get_json()['user']['role_label'] == 'كاشير'
