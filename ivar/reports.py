@@ -43,6 +43,22 @@ def summary(d1, d2):
     pay = qone("SELECT COALESCE(SUM(net),0) s FROM payroll WHERE tenant_id=? AND status='paid' AND paid_at>=? AND paid_at<?", (t, a, b))['s']
     waste = qone("SELECT COALESCE(SUM(-qty_delta*unit_cost),0) s FROM stock_moves WHERE tenant_id=? AND reason IN ('waste','spoilage') "
                  "AND created_at>=? AND created_at<?", (t, a, b))['s']
+    # Reports may combine several modules, but they must never become a back door
+    # to financial data from a feature that this tenant has hidden.
+    if not has('pos', 'view'):
+        o = {'n': 0, 'gross': 0, 'disc': 0}
+        rets = {'s': 0, 'n': 0}
+        cogs, dept = 0, {}
+    if not has('expenses', 'view'):
+        exp = 0
+    if not has('assets', 'view'):
+        assets = 0
+    if not has('shifts', 'view'):
+        till, till_exp = {}, 0
+    if not has('payroll', 'view'):
+        pay = 0
+    if not has('inventory', 'view'):
+        waste = 0
     revenue = int(o['gross'] - rets['s'])
     gross_profit = int(revenue - cogs)
     return {'from': d1, 'to': d2, 'orders': o['n'], 'gross_sales': int(o['gross']), 'returns': int(rets['s']),
@@ -122,10 +138,11 @@ def rep_summary():
     s = summary(d1, d2)
     if has('suppliers', 'view'):
         s['supplier_liabilities'] = sum(supplier_balance(r['id']) for r in qall('SELECT id FROM suppliers WHERE tenant_id=?', (T(),)))
-    s['registers'] = qall("SELECT r.*,u.full_name cashier FROM cash_registers r JOIN users u ON u.id=r.user_id WHERE r.tenant_id=? "
-                          "AND r.opened_at>=? AND r.opened_at<? ORDER BY r.id DESC", (T(), *day_range(d1, d2)))
-    s['by_method'] = {r['method']: r['s'] for r in qall('SELECT method,SUM(amount) s FROM payments WHERE tenant_id=? AND created_at>=? AND created_at<? GROUP BY method',
-                                                         (T(), *day_range(d1, d2)))}
+    if has('checkout', 'view'):
+        s['registers'] = qall("SELECT r.*,u.full_name cashier FROM cash_registers r JOIN users u ON u.id=r.user_id WHERE r.tenant_id=? "
+                              "AND r.opened_at>=? AND r.opened_at<? ORDER BY r.id DESC", (T(), *day_range(d1, d2)))
+        s['by_method'] = {r['method']: r['s'] for r in qall('SELECT method,SUM(amount) s FROM payments WHERE tenant_id=? AND created_at>=? AND created_at<? GROUP BY method',
+                                                             (T(), *day_range(d1, d2)))}
     s['definitions'] = {'revenue': 'المبيعات بعد خصم المرتجعات (ليست الربح)', 'gross_profit': 'الإيراد − كلفة البضاعة المباعة',
                         'operating_profit': 'الربح الإجمالي − المصاريف التشغيلية − مشتريات الدخل (مستلزمات/أخرى) − الرواتب المدفوعة − الهدر. مشتريات الأصول وبضاعة البيع المشتراة من الدخل لا تُحتسب هنا (كلفتها تُحسب عند البيع)'}
     return jsonify(s)
