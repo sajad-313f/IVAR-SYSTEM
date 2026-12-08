@@ -90,7 +90,7 @@ function listView(box) {
           h('dt', {}, 'آخر إصدار'), h('dd', {}, dt(l.issued_at)), l.phone ? [h('dt', {}, 'الهاتف'), h('dd', {}, l.phone)] : null, !ok ? [h('dt', {}, 'سبب الإلغاء'), h('dd', {}, l.revoked_reason || '')] : null),
         h('div', { class: 'row' }, h('button', { class: 'sec', onclick: () => showDetail(l, detail) }, 'الكود والسجل'),
           ok ? h('button', { class: 'sec', onclick: () => moveForm(l, detail) }, 'نقل لجهاز جديد') : null,
-          ok ? h('button', { class: 'bad', onclick: () => revokeForm(l, detail) }, 'إلغاء الترخيص') : null), detail));
+          ok ? h('button', { class: 'bad', onclick: () => revokeForm(l, detail) }, 'إلغاء الترخيص') : h('button', { class: 'sec', onclick: () => { if (confirm('إعادة تفعيل نفس الترخيص والكود السابق؟ لن يتم إصدار كود جديد.')) act(async () => { await api('POST', '/api/reactivate', { lid: l.lid }); start(); }, 'تمت إعادة تفعيل نفس الكود'); } }, 'إعادة تفعيل')), detail));
     });
   });
 }
