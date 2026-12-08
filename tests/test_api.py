@@ -525,6 +525,13 @@ def test_tenant_isolation_idor(env):
     feature_profile['employees'] = False
     feature_profile['imports'] = False
     feature_profile['settings'] = False
+    feature_profile['checkout'] = False
+    feature_profile['expenses'] = False
+    feature_profile['payroll'] = False
+    feature_profile['shifts'] = False
+    feature_profile['assets'] = False
+    feature_profile['inventory'] = False
+    feature_profile['attendance'] = False
     ok(pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': feature_profile}))
     assert o2.get('/api/platform/tenants').status_code == 403  # role name alone never grants platform access
     assert o2.get('/api/products').status_code == 403
@@ -539,6 +546,17 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/reports/games').status_code == 403
     assert o2.get('/api/reports/staff').status_code == 403
     assert o2.get('/api/settings').status_code == 403
+    assert o2.get('/api/register').status_code == 403
+    assert o2.get('/api/expenses').status_code == 403
+    assert o2.get('/api/payroll').status_code == 403
+    assert o2.get('/api/shifts').status_code == 403
+    assert o2.get('/api/inventory').status_code == 403
+    assert o2.get('/api/assets').status_code == 403
+    assert o2.get('/api/me/attendance').status_code == 403
+    report_summary = ok(o2.get('/api/reports/summary'))
+    assert report_summary['registers'] == [] and report_summary['by_method'] == {}
+    assert report_summary['operating_expenses'] == 0 and report_summary['payroll_paid'] == 0
+    assert o2.post('/api/games', {'name': 'Hidden Feature Game', 'platform': 'pc'}).status_code == 403
     assert o2.post('/api/import/customers', {'csv': ''}).status_code == 403
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
     assert o2.get('/api/public/booking-info?lounge=second').status_code == 403
