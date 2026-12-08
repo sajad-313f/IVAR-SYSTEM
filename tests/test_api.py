@@ -946,6 +946,8 @@ def test_new_customer_tenant_requires_device_activation_before_business_use(env)
     assert status['tenant_license']['status'] == 'pending'
     license_status = ok(owner.get('/api/license/customer/status'))
     assert license_status['status'] == 'pending' and license_status['generation'] == 0
+    assert pa.post(f"/api/platform/tenants/{tenant['id']}/license/suspend").status_code == 409
+    assert pa.post(f"/api/platform/tenants/{tenant['id']}/license/restore").status_code == 409
     assert owner.get('/api/dashboard').status_code == 402
     assert owner.get('/api/products').status_code == 402
 
