@@ -349,7 +349,7 @@ def tenants_features_update(tid):
     if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
         raise ApiError('غير موجود', 404)
     d = body()
-    allowed = set(MODULES)
+    allowed = set(MODULES) | {'performance', 'license'}
     features = d.get('features')
     if not isinstance(features, dict) or any(k not in allowed or not isinstance(v, bool) for k, v in features.items()):
         raise ApiError('قائمة المميزات غير صالحة')
