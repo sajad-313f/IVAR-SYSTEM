@@ -74,12 +74,12 @@ def test_owner_login_csrf_and_lockout(env):
 def test_login_screen_uses_saved_business_name(env):
     owner = Client(env)
     ok(owner.login('owner@example.com', OWNER_PW))
-    current = ok(owner.get('/api/reports/summary'))['settings']['business_name']
+    current = ok(owner.get('/api/settings'))['settings']['business_name']
     renamed = 'IVAR GAMING TEST HALL'
-    ok(owner.put('/api/reports/summary', {'business_name': renamed}))
+    ok(owner.put('/api/settings', {'business_name': renamed}))
     public = ok(Client(env).get('/api/login/staff'))
     assert public['business_name'] == renamed
-    ok(owner.put('/api/reports/summary', {'business_name': current}))
+    ok(owner.put('/api/settings', {'business_name': current}))
 
 
 def test_email_change_needs_real_verification(env, smtp, monkeypatch):
@@ -163,8 +163,8 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     ok(e2.post(f'/api/sessions/{cash_session["id"]}/stop'))
     ok(o.post(f'/api/orders/{cash_session["order_id"]}/cancel', {'reason': 'test cleanup'}))
     S['emp'] = e2
-    for url in ('/api/users', '/api/employees', '/api/payroll', '/api/reports/summary', '/api/audit', '/api/suppliers',
-                '/api/maintenance/diagnostics', '/api/reports/summary'):
+    for url in ('/api/users', '/api/employees', '/api/payroll', '/api/settings', '/api/audit', '/api/suppliers',
+                '/api/maintenance/diagnostics', '/api/settings'):
         assert e2.get(url).status_code == 403, url
     assert e2.get('/api/devices').status_code == 200
     assert e2.post('/api/users', {'role': 'manager', 'full_name': 'X Y Z', 'email': 'x@x.com'}).status_code == 403
@@ -485,7 +485,7 @@ def test_assets_maintenance_offers_and_alerts(env):
     al = ok(o.get('/api/alerts'))
     assert 'ليست إثباتاً' in al['note']
     assert not any(x['type'] == 'cash_discrepancy' for x in al['alerts'])    # -500 is below the default 5000 threshold
-    ok(o.put('/api/reports/summary', {'cash_diff_alert': 100}))
+    ok(o.put('/api/settings', {'cash_diff_alert': 100}))
     al = ok(o.get('/api/alerts'))
     hit = [x for x in al['alerts'] if x['type'] == 'cash_discrepancy']
     assert hit and 'فرق -500' in hit[0]['evidence']                          # alert carries its evidence
@@ -561,7 +561,7 @@ def test_tenant_isolation_idor(env):
     ok(o2.post('/api/password/reset', {'token': delivery['setup_link'].rsplit('/', 1)[1], 'new_password': 'Second-Pass-123'}))
     ok(o2.login('o2@example.com', 'Second-Pass-123'))
     # A newly created customer starts with its own tenant-scoped business name.
-    assert ok(o2.get('/api/reports/summary'))['settings']['business_name'] == 'صالة ثانية'
+    assert ok(o2.get('/api/settings'))['settings']['business_name'] == 'صالة ثانية'
     from ivar.core import MODULES
     assert pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': {'products': False}}).status_code == 400
     feature_profile = {key: True for key in MODULES}
