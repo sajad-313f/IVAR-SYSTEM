@@ -524,37 +524,38 @@ a.btn{text-decoration:none;color:var(--text)}
 }
 
 
-/* Subtle animated electric arcs: occasional soft flicker, never a constant strobe. */
-.home-gaming-hero:before{animation:homeElectricGlow 7.5s ease-in-out infinite}
-.laptop-screen:before{animation:laptopElectricGlow 6.8s ease-in-out infinite}
+/* Always-visible electric energy: steady lightning with a very gentle glow movement. */
+.home-gaming-hero:before{
+  opacity:.34;
+  animation:homeElectricGlow 5s ease-in-out infinite alternate;
+}
+.laptop-screen:before{
+  opacity:.38;
+  animation:laptopElectricGlow 4.5s ease-in-out infinite alternate;
+}
 .laptop-screen:after{
-  content:"";position:absolute;z-index:-1;right:13%;top:12%;width:28px;height:76%;
-  opacity:0;pointer-events:none;
-  background:linear-gradient(180deg,rgba(125,211,252,.95),rgba(129,140,248,.65));
+  content:"";position:absolute;z-index:2;right:13%;top:12%;width:28px;height:76%;
+  opacity:.76;pointer-events:none;
+  background:linear-gradient(180deg,#d9f7ff 0%,#7dd3fc 42%,#818cf8 100%);
   clip-path:polygon(56% 0,100% 0,67% 39%,91% 39%,23% 100%,40% 53%,10% 53%);
-  filter:drop-shadow(0 0 7px rgba(56,189,248,.8));
-  animation:homeLightningFlash 6.8s linear infinite;
+  filter:drop-shadow(0 0 5px rgba(56,189,248,.9)) drop-shadow(0 0 13px rgba(129,140,248,.55));
+  animation:homeLightningSteady 3.8s ease-in-out infinite alternate;
 }
 @keyframes homeElectricGlow{
-  0%,12%,15%,48%,51%,100%{opacity:.20}
-  13%{opacity:.36}
-  14%{opacity:.23}
-  49%{opacity:.42}
-  50%{opacity:.20}
+  from{opacity:.28;filter:blur(8px)}
+  to{opacity:.42;filter:blur(11px)}
 }
 @keyframes laptopElectricGlow{
-  0%,18%,21%,67%,70%,100%{opacity:.27}
-  19%{opacity:.43}
-  20%{opacity:.29}
-  68%{opacity:.48}
-  69%{opacity:.27}
+  from{opacity:.32;filter:blur(8px)}
+  to{opacity:.46;filter:blur(10px)}
 }
-@keyframes homeLightningFlash{
-  0%,17%,18%,19%,66%,67%,68%,100%{opacity:0}
-  17.4%,66.4%{opacity:.72}
-  17.8%,66.8%{opacity:.12}
-  18.2%,67.2%{opacity:.58}
+@keyframes homeLightningSteady{
+  from{opacity:.68;filter:drop-shadow(0 0 4px rgba(56,189,248,.8)) drop-shadow(0 0 10px rgba(129,140,248,.45))}
+  to{opacity:.9;filter:drop-shadow(0 0 7px rgba(56,189,248,1)) drop-shadow(0 0 16px rgba(129,140,248,.7))}
 }
 @media(prefers-reduced-motion:reduce){
   .home-gaming-hero:before,.laptop-screen:before,.laptop-screen:after{animation:none}
+  .home-gaming-hero:before{opacity:.34}
+  .laptop-screen:before{opacity:.38}
+  .laptop-screen:after{opacity:.76}
 }
