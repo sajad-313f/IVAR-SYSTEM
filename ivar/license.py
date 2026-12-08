@@ -28,7 +28,7 @@ from datetime import timedelta
 from flask import Blueprint, current_app, g, jsonify, request
 
 from . import ed25519
-from .core import ApiError, audit, body, check_pw, client_ip, norm_name, now, now_dt, owner_or_dev, parse, qone, rate_limit, run
+from .core import ApiError, audit, body, check_pw, client_ip, norm_name, now, now_dt, owner_or_dev, parse, qone, rate_limit, require_feature, run
 
 bp = Blueprint('license', __name__, url_prefix='/api/license')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -429,6 +429,8 @@ def _is_owner():
 
 @bp.get('/status')
 def status():
+    if g.get('user'):
+        require_feature('license')
     return jsonify(summary(detail=_is_owner()))
 
 
