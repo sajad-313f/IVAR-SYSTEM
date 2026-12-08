@@ -6,7 +6,7 @@ from datetime import timedelta
 from flask import Blueprint, current_app, g, jsonify, make_response, request
 
 from .core import (ACTIONS, ACTION_LABELS, JOBS, MODULES, ROLES, STATUSES, role_label, ApiError, T, audit, body, check_pw,
-                   client_ip, commit, create_session, erase_user, hash_pw, has, iso, login_required, make_token, norm_name,
+                   client_ip, commit, create_session, erase_user, hash_pw, has, iso, is_platform_operator, login_required, make_token, norm_name,
                    now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
                    default_paper, password_min, seed_categories, send_email, send_link_email, set_cookie, setting, use_token, valid_email, validate_password)
 
@@ -19,7 +19,7 @@ def public_user(u):
     return {'id': u['id'], 'role': u['role'], 'job': u.get('job'), 'role_label': role_label(u), 'full_name': u['full_name'],
             'email': u['email'], 'email_verified': bool(u['email_verified']), 'phone': u['phone'],
             'status': u['status'], 'must_change_password': bool(u['must_change_password']),
-            'perms': {m: sorted(a) for m, a in p.items()}, 'tenant_id': u['tenant_id']}
+            'perms': {m: sorted(a) for m, a in p.items()}, 'tenant_id': u['tenant_id'], 'is_platform_operator': is_platform_operator(u['id'])}
 
 
 # ---------------------------------------------------------------- setup (first run)
@@ -61,6 +61,9 @@ def setup():
     uid = run('INSERT INTO users(tenant_id,role,email,email_verified,full_name,name_norm,phone,password_hash,created_at) '
               'VALUES(?,?,?,?,?,?,?,?,?)',
               (tid, 'owner', email, 0, name, norm_name(name), d.get('owner_phone'), hash_pw(pw), now())).lastrowid
+    # The first owner of a fresh installation is its platform operator. Later customer owners are never promoted.
+    if qone('SELECT COUNT(*) c FROM tenants')['c'] == 1 and qone('SELECT COUNT(*) c FROM platform_operators')['c'] == 0:
+        run('INSERT OR IGNORE INTO platform_operators(user_id,created_at) VALUES(?,?)', (uid, now()))
     audit('setup_owner', 'user', uid, new={'email': email, 'role': 'owner'}, user_id=uid, tenant_id=tid)
     verify_sent, _ = send_link_email(email, 'IVAR GAMING — تأكيد البريد الإلكتروني', f'مرحباً {name}، اضغط الزر لتأكيد بريدك الإلكتروني.',
                                      'تأكيد البريد', 'verify', make_token(uid, 'email_verify', hours=48), 'الرابط صالح 48 ساعة ويعمل مرة واحدة.')
