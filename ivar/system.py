@@ -367,6 +367,9 @@ def tenant_feature_update(tid, feature_key):
         raise ApiError('الميزة غير معروفة', 404)
     if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
         raise ApiError('الزبون غير موجود', 404)
+    own_tenant = qone('SELECT tenant_id FROM users WHERE id=?', (g.user['id'],))
+    if own_tenant and own_tenant['tenant_id'] == tid:
+        raise ApiError('حسابك الشخصي يحتفظ بجميع المميزات ولا يحتاج إلى تقييد', 403)
     d = body()
     if not isinstance(d.get('enabled'), bool):
         raise ApiError('حالة الميزة غير صالحة')
