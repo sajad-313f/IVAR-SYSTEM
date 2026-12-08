@@ -108,6 +108,13 @@ page('employees', {title: 'الموظفون', icon: '🧑‍💼', perm: ['emplo
       h('h3', {}, 'فترات العمل'), table([{t: 'التعيين', k: 'hired_on'}, {t: 'المباشرة', k: 'started_on'}, {t: 'آخر يوم', k: 'last_day'}, {t: 'السبب', k: 'end_reason'}], e.periods),
       h('h3', {}, 'المستندات'), table([{t: 'النوع', k: 'kind'}, {t: 'الملف', k: 'filename'}, {t: '', f: d => h('div', {class: 'row'}, btn('تنزيل', () => download('/api/documents/' + d.id), 'sm'), can('employees', 'edit') && !d.archived ? btn('أرشفة', async () => { await act(() => POST(`/api/documents/${d.id}/archive`)); detail(id); }, 'sm') : '')}], e.documents.filter(d => !d.archived), 'لا مستندات'));
     const m = modal(e.full_name, body);
+    if (e.user_id && ['owner', 'developer_super_admin'].includes(state.user.role)) {
+      body.append(btn('تغيير كلمة مرور الموظف', () => openForm('تعيين كلمة مرور جديدة — ' + e.full_name, [{name: 'password', label: 'كلمة المرور الجديدة الدائمة', type: 'password', required: true}], async v => {
+        await POST('/api/users/' + e.user_id + '/reset-password', v);
+        toast('تم تغيير كلمة المرور وإلغاء الجلسات القديمة', 'ok');
+        m.close();
+      }), 'block'));
+    }
     if (can('employees', 'edit')) {
       const file = h('input', {type: 'file', accept: '.pdf,.doc,.docx,.jpg,.jpeg,.png'}), kind = h('select', {}, [['cv', 'CV'], ['contract', 'عقد'], ['certificate', 'شهادة'], ['warning', 'إنذار'], ['leave', 'إجازة'], ['termination', 'إنهاء'], ['support', 'داعم'], ['other', 'أخرى']].map(([v, l]) => h('option', {value: v}, l)));
       body.append(h('h3', {}, 'رفع مستند'), kind, file, btn('رفع', async () => { if (!file.files[0]) return toast('اختر ملفاً', 'err'); const fd = new FormData(); fd.append('file', file.files[0]); fd.append('kind', kind.value); if (await act(() => POST('/api/employees/' + id + '/documents', fd), 'تم الرفع')) { m.close(); detail(id); } }, 'block'));
