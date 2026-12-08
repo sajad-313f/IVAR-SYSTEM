@@ -191,28 +191,60 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '33';   // bump with sw.js VER when the interface changes
+const UI_VER = '34';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => {
-  const dateTime = h('span', {class: 'brand-date-time', dir: 'rtl'});
-  const marquee = h('b', {class: 'brand-marquee'},
-    h('span', {class: 'brand-marquee-name'}, name || 'IVAR GAMING'),
-    h('span', {class: 'brand-marquee-separator', 'aria-hidden': 'true'}, ' ✦ '),
-    dateTime);
+  const viewport = h('div', {class: 'brand-marquee-viewport', 'aria-label': 'اسم النظام والتاريخ والوقت'});
+  const track = h('div', {class: 'brand-marquee-track'});
+  const makeGroup = () => {
+    const dateTime = h('span', {class: 'brand-date-time', dir: 'rtl'});
+    return h('div', {class: 'brand-marquee-group'},
+      h('span', {class: 'brand-marquee-name'}, name || 'IVAR GAMING'),
+      h('span', {class: 'brand-marquee-separator', 'aria-hidden': 'true'}, ' ✦ '),
+      dateTime);
+  };
+  const first = makeGroup();
+  track.append(first);
+  viewport.append(track);
   const updateDateTime = () => {
     const now = new Date();
     const date = new Intl.DateTimeFormat('ar-IQ', {timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}).format(now);
     const time = new Intl.DateTimeFormat('ar-IQ-u-nu-latn', {timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true}).format(now);
-    dateTime.textContent = date + ' • ' + time;
+    viewport.querySelectorAll('.brand-date-time').forEach(el => { el.textContent = date + ' • ' + time; });
+  };
+  const sizeTicker = () => {
+    if (!viewport.isConnected) return;
+    const naturalWidth = first.scrollWidth;
+    const segmentWidth = Math.max(naturalWidth, viewport.clientWidth);
+    first.style.width = segmentWidth + 'px';
+    first.style.flexBasis = segmentWidth + 'px';
+    const second = track.children[1] || first.cloneNode(true);
+    second.style.width = segmentWidth + 'px';
+    second.style.flexBasis = segmentWidth + 'px';
+    second.setAttribute('aria-hidden', 'true');
+    if (!second.isConnected) track.append(second);
+    track.style.setProperty('--ticker-shift', segmentWidth + 'px');
+    track.style.setProperty('--ticker-duration', Math.max(8, segmentWidth / 36) + 's');
   };
   updateDateTime();
   const clock = setInterval(() => {
-    if (!dateTime.isConnected) { clearInterval(clock); return; }
+    if (!viewport.isConnected) { clearInterval(clock); return; }
     updateDateTime();
   }, 1000);
-  return h('div', {class: 'brand'}, h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), h('div', {class: 'brand-marquee-viewport'}, marquee));
+  const brand = h('div', {class: 'brand'},
+    h('img', {src: '/art/logo.svg', alt: '', width: 46, height: 46}), viewport);
+  requestAnimationFrame(sizeTicker);
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(sizeTicker);
+    observer.observe(viewport);
+    const cleanup = () => { if (!viewport.isConnected) { observer.disconnect(); brand.removeEventListener('DOMNodeRemoved', cleanup); } };
+    brand.addEventListener('DOMNodeRemoved', cleanup);
+  } else {
+    window.addEventListener('resize', sizeTicker, {passive: true});
+  }
+  return brand;
 };
-const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
+const FEATURES =const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
 function authShell(title, ...body) {
   const loginArtwork = h('section', {class: 'home-gaming-hero login-home-hero'},
     h('div', {class: 'login-energy-orb login-energy-orb-one', 'aria-hidden': 'true'}),
