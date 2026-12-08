@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from . import printing
 from .core import (ApiError, T, audit, body, client_ip, commit, get_db, has, iso, local_now, need, now, now_dt, own,
-                   parse, qall, qone, rate_limit, require_tenant_feature, run, setting, to_int, to_num, today_local)
+                   parse, qall, qone, rate_limit, require_feature, require_tenant_feature, run, setting, to_int, to_num, today_local)
 
 bp = Blueprint('ops', __name__, url_prefix='/api')
 
@@ -275,6 +275,7 @@ def _open_table_order(did):
 @need('devices', 'view')
 def table_get(did):
     """Everything the table screen needs in one call: the table, its running game (if any) and its open invoice with the live amount."""
+    require_feature('sessions')
     dev = own('devices', did, 'الطاولة', 'AND active=1')
     s = qone("SELECT s.*,c.name customer_name,g.name game_name FROM game_sessions s LEFT JOIN customers c ON c.id=s.customer_id "
              "LEFT JOIN games g ON g.id=s.game_id WHERE s.device_id=? AND s.status IN ('active','paused')", (did,))
