@@ -581,9 +581,8 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
     try { await reloadGames(); } catch (e) { fail(e); return; }
     clear(grid);
     const s = tb && tb.session, kind = String(tb && tb.device.kind || '').trim().toLowerCase(), canStart = !s && can('sessions', 'create');
-    // Normalize platform values before filtering, while keeping PC and PS5 catalogues separate.
-    const platformOf = g => String(g.platform || 'pc').trim().toLowerCase();
-    const list = kind === 'pc' || kind === 'ps5' ? games.filter(g => platformOf(g) === kind) : games;
+    // Show the complete shared game catalogue on every table, including both PC and PS5 tables.
+    const list = games;
     if (canStart) grid.append(h('div', {class: 'note small', style: 'grid-column:1/-1'}, 'الطاولة فاضية. اختر لعبة وحدّد الوقت والسعر حتى تبدأ الجلسة.'));
     if (canStart && !editItems) grid.append(p4Btn(h('span', {class: 'pr'}, h('b', {}, 'بدء بدون لعبة'), h('small', {class: 'muted'}, 'وقت وسعر')), async () => playDialog(null), 'prod nopic'));
     if (!list.length) grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1;padding:10px 0'}, 'ما في ألعاب بعد.' + (can('devices', 'create') ? ' اضغط «+ لعبة جديدة» لإضافة أول لعبة.' : ' اطلب من المدير يضيفها.')));
