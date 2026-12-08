@@ -98,13 +98,15 @@ function screenDeviceProofRequired(root, error) {
   const instruction = nativeCompanion
     ? 'تعذّر الوصول إلى مفتاح Secure Enclave داخل تطبيق IVAR Device. تأكد من أن التطبيق يعمل ثم أعد المحاولة.'
     : 'هذا الترخيص مرتبط بجهازك. شغّل IVAR Device Helper على الكمبيوتر، ثم أعد تحميل النظام. على iPad استخدم تطبيق IVAR Device بدلاً من Safari.';
-  clear(root).append(authShell('تعذّر إثبات هوية الجهاز',
+  const content = authShell(
+    'تعذّر إثبات هوية الجهاز',
     h('div', {class: 'note'}, instruction),
     h('p', {class: 'small muted'}, error && error.message ? error.message : ''),
     btn('إعادة المحاولة', () => boot(), 'pri block'),
-    h('p', {class: 'small muted'}, 'بعد تشغيل المساعد أو فتح التطبيق الصحيح، اضغط إعادة المحاولة.'));
+    h('p', {class: 'small muted'}, 'بعد تشغيل المساعد أو فتح التطبيق الصحيح، اضغط إعادة المحاولة.')
+  );
+  clear(root).append(content);
 }
-
 async function boot() {
   const start = location.hash.replace(/^#\/?/, '').split('/');
   if (start[0] === 'preview' && start[1]) {
