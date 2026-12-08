@@ -7,6 +7,7 @@ const allowed = id => {
   if (!p || p.hidden || !state.user) return false;
   const operator = state.user.is_platform_operator === true;
   if (p.platform) return operator;
+  if (state.user.is_preview && id === 'account') return false;
   if (state.user.role === 'platform_super_admin') return id === 'account';
   // The personal owner/developer account keeps its full original application.
   if (operator && ['owner', 'developer_super_admin'].includes(state.user.role)) return true;
@@ -71,6 +72,11 @@ async function route() {
 }
 
 async function boot() {
+  const start = location.hash.replace(/^#\/?/, '').split('/');
+  if (start[0] === 'preview' && start[1]) {
+    sessionStorage.setItem('ivar_preview_token', start[1]);
+    location.hash = '#/home';
+  }
   try {
     const st = await GET('/api/status'); state.build = st.build; state.license = st.license;
     if (st.license && st.license.enforced && !st.license.active) return route();
