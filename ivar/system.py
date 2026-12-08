@@ -1,4 +1,5 @@
 """Business assistant (rule-based, reads real data), system maintenance/backups, platform (SaaS) admin."""
+import hashlib
 import os
 import re
 import secrets
@@ -8,7 +9,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 
 from .core import (ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, send_link_email, now, now_dt,
-                   own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS)
+                   own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS, MODULES, is_platform_operator)
 from .hr import performance_data, period_range
 from .inventory import items_list
 from .reports import game_usage, peak_hours, summary, top_products
@@ -265,8 +266,8 @@ def platform_only(f):
     def w(*a, **k):
         if not g.get('user'):
             raise ApiError('يجب تسجيل الدخول', 401)
-        if g.user['role'] != 'platform_super_admin':
-            raise ApiError('لمشرف المنصة فقط', 403)
+        if g.user['role'] != 'platform_super_admin' and not is_platform_operator(g.user['id']):
+            raise ApiError('هذا القسم مخصص لمالك ومطوّر النظام فقط', 403)
         return f(*a, **k)
     return w
 
@@ -294,6 +295,9 @@ def tenants_list():
     for r in rows:
         r['users'] = qone('SELECT COUNT(*) c FROM users WHERE tenant_id=?', (r['id'],))['c']
         r['devices'] = qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (r['id'],))['c']
+        owner = qone("SELECT full_name,email FROM users WHERE tenant_id=? AND role='owner' ORDER BY id LIMIT 1", (r['id'],))
+        r['owner_name'] = owner['full_name'] if owner else ''
+        r['owner_email'] = owner['email'] if owner else ''
     return jsonify({'tenants': rows, 'plans': PLANS})
 
 
@@ -339,6 +343,58 @@ def tenants_create():
                                  'تعيين كلمة المرور', 'reset', tok, 'الرابط صالح 72 ساعة ويعمل مرة واحدة.')
     audit('tenant_create', 'tenant', tid, new={'name': name, 'slug': slug}, tenant_id=None)
     return jsonify({'id': tid, 'setup_link': None if sent else link})
+
+
+@bp.get('/platform/tenants/<int:tid>/features')
+@platform_only
+def tenant_features_list(tid):
+    tenant = qone('SELECT id FROM tenants WHERE id=?', (tid,))
+    if not tenant:
+        raise ApiError('الزبون غير موجود', 404)
+    rows = {r['feature_key']: r for r in qall('SELECT feature_key,enabled,version,updated_at FROM tenant_features WHERE tenant_id=?', (tid,))}
+    features = [{'key': key, 'label': label, 'enabled': bool(rows[key]['enabled']) if key in rows else True,
+                 'version': rows[key]['version'] if key in rows else 1,
+                 'updated_at': rows[key]['updated_at'] if key in rows else None}
+                for key, label in MODULES.items()]
+    releases = qall('SELECT feature_key,enabled,version,note,created_at FROM tenant_feature_releases WHERE tenant_id=? ORDER BY id DESC LIMIT 20', (tid,))
+    return jsonify({'features': features, 'releases': releases})
+
+
+@bp.patch('/platform/tenants/<int:tid>/features/<feature_key>')
+@platform_only
+def tenant_feature_update(tid, feature_key):
+    if feature_key not in MODULES:
+        raise ApiError('الميزة غير معروفة', 404)
+    if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
+        raise ApiError('الزبون غير موجود', 404)
+    d = body()
+    if not isinstance(d.get('enabled'), bool):
+        raise ApiError('حالة الميزة غير صالحة')
+    note = (d.get('note') or '').strip()[:500]
+    old = qone('SELECT enabled,version FROM tenant_features WHERE tenant_id=? AND feature_key=?', (tid, feature_key))
+    version = (old['version'] if old else 1) + 1
+    run('INSERT INTO tenant_features(tenant_id,feature_key,enabled,version,updated_at,updated_by) VALUES(?,?,?,?,?,?) '
+        'ON CONFLICT(tenant_id,feature_key) DO UPDATE SET enabled=excluded.enabled,version=excluded.version,updated_at=excluded.updated_at,updated_by=excluded.updated_by',
+        (tid, feature_key, int(d['enabled']), version, now(), g.user['id']))
+    run('INSERT INTO tenant_feature_releases(tenant_id,feature_key,enabled,version,note,created_at,created_by) VALUES(?,?,?,?,?,?,?)',
+        (tid, feature_key, int(d['enabled']), version, note or None, now(), g.user['id']))
+    audit('tenant_feature_release', 'tenant_feature', f'{tid}:{feature_key}',
+          old={'enabled': bool(old['enabled']) if old else True, 'version': old['version'] if old else 1},
+          new={'enabled': d['enabled'], 'version': version, 'note': note}, tenant_id=None)
+    return jsonify({'ok': True, 'version': version, 'enabled': d['enabled']})
+
+
+@bp.post('/platform/tenants/<int:tid>/preview')
+@platform_only
+def tenant_preview(tid):
+    if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
+        raise ApiError('الزبون غير موجود', 404)
+    if not qone("SELECT 1 FROM users WHERE tenant_id=? AND role='owner' AND status='active'", (tid,)):
+        raise ApiError('لا يوجد حساب مالك نشط لهذا الزبون', 404)
+    token = secrets.token_urlsafe(32)
+    run('INSERT INTO platform_preview_sessions(token_hash,operator_id,tenant_id,created_at,expires_at) VALUES(?,?,?,?,?)',
+        (hashlib.sha256(token.encode()).hexdigest(), g.user['id'], tid, now(), iso(now_dt() + timedelta(minutes=30))))
+    return jsonify({'url': '/?preview=' + token, 'expires_in_minutes': 30})
 
 
 @bp.post('/platform/tenants/<int:tid>/<action>')
