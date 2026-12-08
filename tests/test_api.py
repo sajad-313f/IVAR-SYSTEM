@@ -532,6 +532,7 @@ def test_tenant_isolation_idor(env):
     feature_profile['assets'] = False
     feature_profile['inventory'] = False
     feature_profile['attendance'] = False
+    feature_profile['license'] = False
     ok(pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': feature_profile}))
     assert o2.get('/api/platform/tenants').status_code == 403  # role name alone never grants platform access
     assert o2.get('/api/products').status_code == 403
@@ -553,6 +554,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/inventory/items').status_code == 403
     assert o2.get('/api/assets').status_code == 403
     assert o2.get('/api/me/attendance').status_code == 403
+    assert o2.get('/api/license/status').status_code == 403
     report_summary = ok(o2.get('/api/reports/summary'))
     assert report_summary['registers'] == [] and report_summary['by_method'] == {}
     assert report_summary['operating_expenses'] == 0 and report_summary['payroll_paid'] == 0
