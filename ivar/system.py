@@ -352,6 +352,38 @@ def tenants_create():
     return jsonify({'id': tid, 'setup_link': None if sent else link})
 
 
+
+@bp.post('/platform/tenants/<int:tid>/delivery')
+@platform_only
+def tenant_delivery_link(tid):
+    """Issue a fresh one-time owner setup/password-reset link for handing a customer copy over."""
+    _protect_operator_tenant(tid)
+    tenant = qone('SELECT id,name,status FROM tenants WHERE id=?', (tid,))
+    if not tenant:
+        raise ApiError('الصالة غير موجودة', 404)
+    if tenant['status'] != 'active':
+        raise ApiError('فعّل نسخة الزبون قبل تسليمها', 409)
+    owner = qone("SELECT id,email,full_name FROM users WHERE tenant_id=? AND role='owner' AND status='active' ORDER BY id LIMIT 1", (tid,))
+    if not owner or not owner['email']:
+        raise ApiError('حساب مالك الزبون أو بريده غير موجود', 404)
+    # Only the newest handover/reset link remains valid.
+    run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind='password_reset' AND used_at IS NULL",
+        (now(), owner['id']))
+    token = make_token(owner['id'], 'password_reset', hours=72)
+    sent, link = send_link_email(
+        owner['email'], 'IVAR GAMING — رابط استلام نسختك',
+        f'تم تجهيز نسخة {tenant["name"]} لك. افتح الرابط لتعيين كلمة مرور حساب المالك.',
+        'استلام النسخة وتعيين كلمة المرور', 'reset', token,
+        'الرابط صالح لمدة 72 ساعة ويعمل مرة واحدة فقط.')
+    if not link:
+        raise ApiError('تعذر إنشاء رابط التسليم. تحقق من إعداد عنوان الموقع العام على الخادم.', 503)
+    audit('tenant_delivery_link', 'tenant', tid,
+          new={'owner_email': owner['email'], 'email_sent': bool(sent)}, tenant_id=None)
+    return jsonify({'setup_link': link, 'email_sent': bool(sent), 'owner_email': owner['email'],
+                    'owner_name': owner['full_name'], 'tenant_name': tenant['name'],
+                    'login_path': '/#/login', 'expires_hours': 72})
+
+
 @bp.post('/platform/tenants/<int:tid>/preview')
 @platform_only
 def tenant_preview_create(tid):
