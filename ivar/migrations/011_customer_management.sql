@@ -3,12 +3,13 @@ CREATE TABLE IF NOT EXISTS platform_operators(
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
   created_at TEXT NOT NULL
 );
--- Safely bootstrap the sole existing owner only when this database has exactly one owner account.
+-- The owner of the first-created tenant is the system operator. Later customer tenants are never promoted.
 INSERT OR IGNORE INTO platform_operators(user_id,created_at)
 SELECT id, datetime('now') FROM users
 WHERE role='owner'
-  AND id=(SELECT MIN(id) FROM users WHERE role='owner')
-  AND (SELECT COUNT(*) FROM users WHERE role='owner')=1;
+  AND tenant_id=(SELECT MIN(id) FROM tenants)
+ORDER BY id
+LIMIT 1;
 
 CREATE TABLE IF NOT EXISTS tenant_features(
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
