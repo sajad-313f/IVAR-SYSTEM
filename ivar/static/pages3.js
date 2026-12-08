@@ -206,12 +206,13 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
           if (!info) return;
           const lic = info.license;
           const stateText = !lic ? 'لم يصدر ترخيص بعد' : lic.status === 'active' ? 'مفعّل على جهاز واحد' :
-            lic.status === 'pending' ? 'بانتظار تفعيل الجهاز' : lic.status === 'suspended' ? 'الترخيص موقوف' : 'غير مفعّل';
+            lic.status === 'pending' ? (lic.generation ? 'بانتظار تفعيل الجهاز' : 'بانتظار إصدار الكود') :
+            lic.status === 'suspended' ? 'الترخيص موقوف' : 'غير مفعّل';
           const history = h('div', {class: 'small muted'}, info.codes.length
             ? info.codes.map(c => 'إصدار ' + c.generation + ' • ' + c.issued_at + ' • ' + (c.consumed_at ? 'استُخدم' : c.revoked_at ? 'ملغي' : 'غير مستخدم') + ' • …' + c.code_hint).join('\\n')
             : 'لا توجد أكواد سابقة');
           const issueBtn = btn(lic && lic.active_device_id ? 'استبدال الجهاز وإصدار كود جديد' :
-            lic && lic.status === 'pending' ? 'إعادة إصدار كود التفعيل' : 'إصدار كود تفعيل', async () => {
+            lic && lic.status === 'pending' && lic.generation > 0 ? 'إعادة إصدار كود التفعيل' : 'إصدار كود تفعيل', async () => {
             if (lic && lic.active_device_id && !confirm('سيُلغى ارتباط الجهاز الحالي عند تنفيذ الاستبدال. هل تريد المتابعة؟')) return;
             if (lic && lic.status === 'pending' && lic.generation > 0 && !confirm('سيُلغى كود التفعيل السابق ويصبح غير صالح. هل تريد إصدار كود بديل؟')) return;
             const issued = await act(() => POST('/api/platform/tenants/' + r.id + '/license/issue', {replace_device: !!(lic && lic.active_device_id)}));
@@ -246,7 +247,8 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
 page('licenses', {title: 'تراخيص الزبائن', icon: '🔐', perm: null, platform: true, async render(root) {
   const data = await GET('/api/platform/licenses');
   const reload = () => PAGES.licenses.render(root);
-  const statusText = s => ({unissued: 'لم يصدر', pending: 'بانتظار التفعيل', active: 'مفعّل', suspended: 'موقوف'})[s] || 'لم يصدر';
+  const statusText = (s, generation) => s === 'pending' && !generation ? 'بانتظار إصدار الكود' :
+    ({unissued: 'لم يصدر', pending: 'بانتظار التفعيل', active: 'مفعّل', suspended: 'موقوف'})[s] || 'لم يصدر';
   const statusTone = s => s === 'active' ? 'ok' : s === 'suspended' ? 'bad' : 'warn';
   const issueCode = async r => {
     if (r.tenant_status !== 'active') return toast('فعّل نسخة الزبون أولاً قبل إصدار كود الترخيص', 'err');
@@ -272,7 +274,7 @@ page('licenses', {title: 'تراخيص الزبائن', icon: '🔐', perm: null
     h('div', {class: 'card'}, table([
       {t: 'الصالة', k: 'name'},
       {t: 'حالة النسخة', f: r => badge(r.tenant_status === 'active' ? 'فعّالة' : 'موقوفة', r.tenant_status === 'active' ? 'ok' : 'bad')},
-      {t: 'الترخيص', f: r => badge(statusText(r.license_status), statusTone(r.license_status))},
+      {t: 'الترخيص', f: r => badge(statusText(r.license_status, r.generation), statusTone(r.license_status))},
       {t: 'الإصدار', f: r => r.generation || 0},
       {t: 'الجهاز المرتبط', f: r => r.active_device_label || '—'},
       {t: 'آخر اتصال', f: r => r.last_seen_at || '—'},
@@ -283,7 +285,7 @@ page('licenses', {title: 'تراخيص الزبائن', icon: '🔐', perm: null
             ? btn('إيقاف الترخيص', () => changeStatus(r, 'suspend'), 'sm')
             : null,
         r.license_status !== 'suspended' && r.tenant_status === 'active'
-          ? btn(r.active_device_id ? 'استبدال الجهاز' : r.license_status === 'pending' ? 'إعادة إصدار الكود' : 'إصدار كود', () => issueCode(r), 'sm pri')
+          ? btn(r.active_device_id ? 'استبدال الجهاز' : r.license_status === 'pending' && r.generation > 0 ? 'إعادة إصدار الكود' : 'إصدار كود', () => issueCode(r), 'sm pri')
           : null
       )}
     ], data.licenses, 'ماكو زبائن مسجلين بعد'))
