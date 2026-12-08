@@ -476,6 +476,7 @@ def _safe(v):
 def _export_rows(name, d1, d2):
     a, b = day_range(d1, d2)
     if name == 'sales':
+        require_feature('pos')
         need_perm = ('reports', 'export')
         rows = qall("SELECT o.number 'رقم الفاتورة',substr(o.completed_at,1,19) 'الوقت (UTC)',u.full_name 'الكاشير',o.source 'المصدر',o.subtotal 'المجموع',"
                     "o.discount 'الخصم',o.total 'الصافي',o.status 'الحالة' FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.tenant_id=? "
