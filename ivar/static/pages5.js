@@ -168,7 +168,11 @@ page('lounge', {title: 'الطاولات', icon: '🎮', perm: ['sessions', 'vie
       {name: 'hourly_rate', label: 'سعر الساعة الافتراضي (د.ع)', type: 'number', required: true, hint: 'أضف باقات هذا النوع من صفحة الأسعار والباقات.'}], async v => { await POST('/api/devices', v); toast('تمت الإضافة', 'ok'); load(); });
   }
   function addGame() {
-    openForm('إضافة لعبة', [{name: 'name', label: 'الاسم', required: true}, {name: 'platform', label: 'المنصة', type: 'select', options: [['pc', 'كمبيوتر'], ['ps5', 'PS5']]}], async v => { await POST('/api/games', v); toast('تمت الإضافة', 'ok'); });
+    openForm('إضافة لعبة', [{name: 'name', label: 'اسم اللعبة', required: true},
+      {name: 'platform', label: 'المنصة', type: 'select', options: [['pc', 'كمبيوتر'], ['ps5', 'PS5']], value: 'pc'},
+      {name: 'minutes', label: 'الوقت المعتاد (دقائق، اختياري)', type: 'number', keepEmpty: true},
+      {name: 'price', label: 'السعر المعتاد (د.ع، اختياري)', type: 'number', keepEmpty: true, hint: 'إذا كتبت السعر، اكتب الوقت أيضاً.'}],
+      async v => { await POST('/api/games', {...v, platform: String(v.platform || 'pc').toLowerCase()}); toast('تمت الإضافة', 'ok'); load(); });
   }
   function drawShellName() { document.querySelectorAll('.side .brand b').forEach(b => b.textContent = state.business); }
   function drawHead() {
@@ -573,7 +577,8 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
     if (!games) await reloadGames();
     clear(grid);
     const s = tb && tb.session, kind = tb && tb.device.kind, canStart = !s && can('sessions', 'create');
-    const mine = games.filter(g => g.platform === kind), list = mine.length ? mine : games;
+    // Keep PC and PS5 catalogues separate. Do not leak PS5 titles into a PC table when no PC title exists (or vice versa).
+    const list = kind === 'pc' || kind === 'ps5' ? games.filter(g => g.platform === kind) : games;
     if (canStart) grid.append(h('div', {class: 'note small', style: 'grid-column:1/-1'}, 'الطاولة فاضية. اختر لعبة وحدّد الوقت والسعر حتى تبدأ الجلسة.'));
     if (canStart && !editItems) grid.append(p4Btn(h('span', {class: 'pr'}, h('b', {}, 'بدء بدون لعبة'), h('small', {class: 'muted'}, 'وقت وسعر')), async () => playDialog(null), 'prod nopic'));
     if (!list.length) grid.append(h('div', {class: 'muted', style: 'grid-column:1/-1;padding:10px 0'}, 'ما في ألعاب بعد.' + (can('devices', 'create') ? ' اضغط «+ لعبة جديدة» لإضافة أول لعبة.' : ' اطلب من المدير يضيفها.')));
@@ -646,14 +651,20 @@ page('table', {title: 'الطاولة', icon: '🎮', perm: ['sessions', 'view']
   }
   /* add / edit a game: its name, the platform, and (optionally) its usual time and price, which its tile shows */
   function gameForm(g) {
+    const defaultPlatform = tb && tb.device && tb.device.kind === 'pc' ? 'pc' : 'ps5';
     const m = openForm(g ? 'تعديل اللعبة' : 'لعبة جديدة', [{name: 'name', label: 'اسم اللعبة', required: true, value: g && g.name},
-      ...(g ? [] : [{name: 'platform', label: 'المنصة', type: 'select', options: [['ps5', 'PS5'], ['pc', 'كمبيوتر']], value: tb && tb.device.kind === 'pc' ? 'pc' : 'ps5'}]),
+      ...(g ? [] : [{name: 'platform', label: 'المنصة', type: 'select', options: [['pc', 'كمبيوتر'], ['ps5', 'PS5']], value: defaultPlatform}]),
       {name: 'minutes', label: 'الوقت المعتاد (دقائق، اختياري)', type: 'number', value: g && g.minutes != null ? g.minutes : '', keepEmpty: true},
       {name: 'price', label: 'السعر المعتاد (د.ع، اختياري)', type: 'number', value: g && g.price != null ? g.price : '', keepEmpty: true, hint: 'إذا كتبت السعر، اكتب الوقت أيضاً. تكدر تغيّرهم عند الإضافة للطاولة.'}],
       async v => {
-        if (g) await PATCH('/api/games/' + g.id, v); else await POST('/api/games', v);
+        const payload = g ? v : {...v, platform: String(v.platform || defaultPlatform).toLowerCase()};
+        if (g) await PATCH('/api/games/' + g.id, payload); else await POST('/api/games', payload);
         toast('تم الحفظ', 'ok'); gameSig = ''; await reloadGames(); drawPicker();
       });
+    if (!g) {
+      const platformSelect = m.el.querySelector('select[name="platform"]');
+      if (platformSelect) platformSelect.value = defaultPlatform;
+    }
     if (g && can('devices', 'edit')) m.el.querySelector('form').append(btn('حذف اللعبة', () => confirmBox(`حذف «${g.name}» من القائمة؟ الجلسات القديمة تبقى بالسجل.`,
       async () => { await PATCH('/api/games/' + g.id, {active: false}); toast('تم الحذف', 'ok'); m.close(); editItems = false; await reloadGames(); drawPicker(); }), 'bad block'));
   }
