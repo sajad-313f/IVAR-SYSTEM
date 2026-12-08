@@ -432,28 +432,44 @@ a.btn{text-decoration:none;color:var(--text)}
 
 
 
-/* v10: fresh café-menu palette — matte color blocks, no glossy gradients. */
+
+/* v11: Iraqi gaming-lounge arcade palette — dark base with bold RGB neon accents. */
 .cat-chips .cat-chip{
-  border:1px solid rgba(235,224,204,.16);background:#49352e;color:#fff1e5;
-  box-shadow:0 4px 10px rgba(0,0,0,.13);
+  border:1px solid rgba(67,184,255,.4);background:#172b46;color:#eaf6ff;
+  box-shadow:0 0 10px rgba(30,144,255,.12),inset 0 0 12px rgba(30,144,255,.05);
 }
-.cat-chips .cat-chip::before{background:rgba(255,235,215,.13);color:#ffe0c3}
-.cat-chips .cat-chip:nth-child(6n+2){background:#46502d;border-color:rgba(190,207,120,.25)}
-.cat-chips .cat-chip:nth-child(6n+2)::before{background:rgba(210,226,139,.15);color:#d9e69b}
-.cat-chips .cat-chip:nth-child(6n+3){background:#65472b;border-color:rgba(231,180,104,.25)}
-.cat-chips .cat-chip:nth-child(6n+3)::before{background:rgba(255,210,143,.15);color:#ffd394}
-.cat-chips .cat-chip:nth-child(6n+4){background:#493b58;border-color:rgba(194,164,218,.24)}
-.cat-chips .cat-chip:nth-child(6n+4)::before{background:rgba(211,187,233,.15);color:#dfc8f1}
-.cat-chips .cat-chip:nth-child(6n+5){background:#31504d;border-color:rgba(125,190,175,.24)}
-.cat-chips .cat-chip:nth-child(6n+5)::before{background:rgba(151,211,194,.14);color:#a8dfce}
-.cat-chips .cat-chip:nth-child(6n){background:#603b42;border-color:rgba(220,145,151,.24)}
-.cat-chips .cat-chip:nth-child(6n)::before{background:rgba(238,174,177,.14);color:#f1bfc0}
+.cat-chips .cat-chip::before{background:rgba(45,156,255,.17);color:#72c7ff}
+.cat-chips .cat-chip:nth-child(6n+2){
+  background:#30204b;border-color:rgba(178,102,255,.48);
+  box-shadow:0 0 10px rgba(168,85,247,.13),inset 0 0 12px rgba(168,85,247,.05);
+}
+.cat-chips .cat-chip:nth-child(6n+2)::before{background:rgba(177,107,255,.18);color:#d0a4ff}
+.cat-chips .cat-chip:nth-child(6n+3){
+  background:#4a202d;border-color:rgba(255,91,125,.45);
+  box-shadow:0 0 10px rgba(244,63,94,.12),inset 0 0 12px rgba(244,63,94,.05);
+}
+.cat-chips .cat-chip:nth-child(6n+3)::before{background:rgba(255,91,125,.17);color:#ff9caf}
+.cat-chips .cat-chip:nth-child(6n+4){
+  background:#17413f;border-color:rgba(45,220,190,.42);
+  box-shadow:0 0 10px rgba(20,184,166,.12),inset 0 0 12px rgba(20,184,166,.05);
+}
+.cat-chips .cat-chip:nth-child(6n+4)::before{background:rgba(45,220,190,.17);color:#7ce8d4}
+.cat-chips .cat-chip:nth-child(6n+5){
+  background:#49351b;border-color:rgba(255,184,65,.44);
+  box-shadow:0 0 10px rgba(245,158,11,.12),inset 0 0 12px rgba(245,158,11,.05);
+}
+.cat-chips .cat-chip:nth-child(6n+5)::before{background:rgba(255,184,65,.17);color:#ffd17d}
+.cat-chips .cat-chip:nth-child(6n){
+  background:#263c27;border-color:rgba(133,224,86,.4);
+  box-shadow:0 0 10px rgba(132,204,22,.1),inset 0 0 12px rgba(132,204,22,.04);
+}
+.cat-chips .cat-chip:nth-child(6n)::before{background:rgba(133,224,86,.16);color:#b7f28b}
 .cat-chips .cat-chip.on{
-  background:#e18a45;border-color:#f3b477;color:#24170f;
-  box-shadow:0 0 0 2px rgba(225,138,69,.18),0 6px 14px rgba(0,0,0,.2);
+  background:#087ff5;border-color:#63bdff;color:#fff;
+  box-shadow:0 0 0 1px rgba(99,189,255,.25),0 0 18px rgba(0,132,255,.34),inset 0 1px 0 rgba(255,255,255,.18);
 }
-.cat-chips .cat-chip.on::before{background:rgba(44,27,16,.12);color:#352014}
+.cat-chips .cat-chip.on::before{background:rgba(255,255,255,.2);color:#fff}
 @media(hover:hover){
-  .cat-chips .cat-chip:hover{filter:brightness(1.12);transform:translateY(-1px);box-shadow:0 7px 15px rgba(0,0,0,.2)}
+  .cat-chips .cat-chip:hover{filter:brightness(1.18);transform:translateY(-1px);box-shadow:0 0 16px rgba(80,160,255,.2),inset 0 1px 0 rgba(255,255,255,.1)}
 }
-.cat-chips .cat-chip:active{transform:scale(.985);filter:brightness(1.08)}
+.cat-chips .cat-chip:active{transform:scale(.985);filter:brightness(1.12)}
