@@ -180,9 +180,19 @@ struct SecureSystemWebView: UIViewRepresentable {
                 kSecValueData as String: key.dataRepresentation
             ]
             let saved = SecItemAdd(add as CFDictionary, nil)
-            guard saved == errSecSuccess || saved == errSecDuplicateItem else {
-                throw DeviceError.keychain(saved)
+            if saved == errSecDuplicateItem {
+                // Another app process may have created the device key concurrently.
+                // Always use the persisted key, never the unpersisted key generated here.
+                var existing: CFTypeRef?
+                let readStatus = SecItemCopyMatching(query as CFDictionary, &existing)
+                guard readStatus == errSecSuccess, let data = existing as? Data else {
+                    throw DeviceError.keychain(readStatus)
+                }
+                let persisted = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data)
+                cachedKey = persisted
+                return persisted
             }
+            guard saved == errSecSuccess else { throw DeviceError.keychain(saved) }
             cachedKey = key
             return key
         }
