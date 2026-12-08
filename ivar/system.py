@@ -548,8 +548,11 @@ def _customer_license_actor():
 
 
 def _license_b64(value, expected=None):
+    value = str(value or '')
+    if not value or len(value) > 1024:
+        raise ApiError('بيانات إثبات الجهاز غير صالحة')
     try:
-        raw = base64.urlsafe_b64decode(str(value) + '=' * (-len(str(value)) % 4))
+        raw = base64.urlsafe_b64decode(value + '=' * (-len(value) % 4))
     except Exception:
         raise ApiError('بيانات إثبات الجهاز غير صالحة')
     if expected is not None and len(raw) != expected:
@@ -625,7 +628,7 @@ def customer_license_challenge():
 @bp.post('/license/customer/activate')
 @login_required
 def customer_license_activate():
-    """Consume the activation code only after a valid Ed25519 signature from the local device helper."""
+    """Consume the activation code only after a valid desktop or Secure Enclave device signature."""
     tid = _customer_license_actor()
     d = body()
     challenge_id = str(d.get('challenge_id') or '')
