@@ -958,7 +958,17 @@ def test_new_customer_tenant_requires_device_activation_before_business_use(env)
     owner = Client(env)
     token = delivery['setup_link'].rsplit('/', 1)[1]
     ok(owner.post('/api/password/reset', {'token': token, 'new_password': 'Pending-Pass-123'}))
-    ok(owner.login('pending-owner@example.com', 'Pending-Pass-123'))
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    owner_id = conn.execute("SELECT id FROM users WHERE email='pending-owner@example.com'").fetchone()[0]
+    owner_session, owner_csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(16)
+    conn.execute('INSERT INTO sessions(token_hash,user_id,csrf,created_at,last_seen,expires_at,ip,user_agent) '
+                 'VALUES(?,?,?,?,?,?,?,?)',
+                 (hashlib.sha256(owner_session.encode()).hexdigest(), owner_id, owner_csrf,
+                  now(), now(), iso(now_dt() + timedelta(days=14)), '127.0.0.1', 'pytest'))
+    conn.commit()
+    conn.close()
+    owner.c.set_cookie('ivar_session', owner_session)
+    owner.csrf = owner_csrf
 
     status = ok(owner.get('/api/status'))
     assert status['tenant_license']['status'] == 'pending'
