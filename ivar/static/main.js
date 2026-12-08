@@ -105,7 +105,13 @@ async function boot() {
     if (st.needs_setup && !/^#\/(setup|menu|book|t)\b/.test(location.hash)) { location.hash = '#/setup'; }
   } catch (e) { toast(e.message, 'err'); }
   // always refresh from the server: right after a login the lounge name / slug / password rule must replace the defaults
-  try { const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main'; state.pwMin = me.password_min || 10; state.paper = me.print_paper || '80'; state.rcHeader = me.receipt_header || ''; state.rcFooter = me.receipt_footer == null ? 'شكراً لزيارتكم' : me.receipt_footer; } catch (e) { /* not signed in */ }
+  try {
+    const me = await GET('/api/me'); state.user = me.user; state.csrf = me.csrf; state.business = me.business_name || 'IVAR GAMING'; state.slug = me.slug || 'main'; state.pwMin = me.password_min || 10; state.paper = me.print_paper || '80'; state.rcHeader = me.receipt_header || ''; state.rcFooter = me.receipt_footer == null ? 'شكراً لزيارتكم' : me.receipt_footer;
+    if (state.user && !state.user.is_platform_operator && ['owner', 'developer_super_admin'].includes(state.user.role)) {
+      const license = await GET('/api/license/customer/status');
+      if (license.status !== 'active') location.hash = '#/license';
+    }
+  } catch (e) { /* not signed in, or device proof is unavailable */ }
   route();
 }
 
