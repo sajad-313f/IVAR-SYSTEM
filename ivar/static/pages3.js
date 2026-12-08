@@ -167,8 +167,9 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
       data.features.forEach(f => body.append(h('div', {class: 'card row sb'},
         h('div', {}, h('b', {}, f.label), h('div', {class: 'small muted'}, 'الإصدار ' + f.version)),
         btn(f.enabled ? 'مفعّلة — إيقاف' : 'متوقفة — تفعيل', async () => {
-          const note = prompt('ملاحظة التحديث (اختياري):', '') || '';
-          await act(() => PATCH('/api/platform/tenants/' + customer.id + '/features/' + f.key, {enabled: !f.enabled, note}), 'تم تحديث ميزة الزبون');
+          const enteredNote = prompt('ملاحظة التحديث (اختياري):', '');
+          if (enteredNote === null) return;
+          await act(() => PATCH('/api/platform/tenants/' + customer.id + '/features/' + f.key, {enabled: !f.enabled, note: enteredNote}), 'تم تحديث ميزة الزبون');
           await refresh();
         }, f.enabled ? 'sm' : 'sm pri'))));
       if (data.releases.length) body.append(h('h3', {}, 'سجل التحديثات'), table([
