@@ -1230,3 +1230,68 @@ html,body{min-width:0}
 @media(prefers-reduced-motion:reduce){
   .brand .brand-ticker-bolt{animation:none!important;-webkit-animation:none!important;opacity:.62!important}
 }
+
+
+/* Restore the animated IVAR GAMING identity in the signed-in application shell. */
+.side .brand{
+  display:flex;align-items:center;gap:10px;min-height:62px;
+  padding:8px 10px;border:1px solid rgba(139,92,246,.48);
+  background:linear-gradient(112deg,rgba(34,211,238,.13),rgba(8,12,34,.94) 42%,rgba(139,92,246,.22));
+  box-shadow:0 0 16px rgba(34,211,238,.16),0 0 30px rgba(139,92,246,.18),inset 0 1px 0 rgba(255,255,255,.12);
+}
+.side .brand-marquee-viewport{
+  position:relative;display:block;flex:1 1 auto;min-width:0;height:34px;overflow:hidden;
+  direction:ltr;isolation:isolate;border-radius:11px;
+  background:linear-gradient(90deg,rgba(7,12,30,.22),rgba(38,22,76,.26),rgba(7,12,30,.22));
+}
+.side .brand-marquee-track{
+  position:absolute;top:50%;left:0;display:flex;flex-flow:row nowrap;align-items:center;
+  width:max-content;height:100%;direction:ltr;will-change:transform;
+  transform:translate3d(calc(0px - var(--ticker-shift, 100%)),-50%,0);
+  animation:loginTickerLeftToRight var(--ticker-duration,12s) linear infinite;
+}
+.side .brand-marquee-group{
+  display:flex;flex:0 0 auto;align-items:center;gap:8px;height:100%;
+  box-sizing:border-box;padding-inline:3px;white-space:nowrap;direction:ltr;
+}
+.side .brand-marquee-name{
+  flex:0 0 auto;font-size:clamp(15px,1.45vw,19px);font-weight:900;letter-spacing:.65px;
+  color:#f7fbff;text-shadow:0 0 9px rgba(34,211,238,.62),0 0 18px rgba(139,92,246,.55);
+  background:linear-gradient(95deg,#fff 5%,#9beaff 48%,#d2baff 88%);
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+}
+.side .brand-date-time{
+  flex:0 0 auto;color:#d8f5ff;font-size:10px;font-weight:800;letter-spacing:0;
+  text-shadow:0 0 8px rgba(34,211,238,.55),0 0 15px rgba(139,92,246,.35);
+}
+.side .brand-marquee-separator{flex:0 0 auto;color:#fbbf24;font-size:14px;text-shadow:0 0 10px rgba(251,191,36,.7)}
+.side .brand-ticker-atmosphere{opacity:.95}
+.side .brand-ticker-bolt{filter:drop-shadow(0 0 6px #67e8f9) drop-shadow(0 0 14px #8b5cf6)}
+.side .brand img{flex:0 0 40px;width:40px;height:40px}
+.side .brand:after{z-index:4}
+@media(prefers-reduced-motion:reduce){
+  .side .brand-marquee-track{animation:none;transform:translate3d(0,-50%,0)}
+}
+
+/* A branching, sky-like lightning flash across the homepage hero. */
+.home-gaming-hero:after{
+  content:"";position:absolute;z-index:0;pointer-events:none;
+  top:-18px;right:18%;width:min(310px,48%);height:190px;opacity:0;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 310 190'%3E%3Cdefs%3E%3ClinearGradient id='storm' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='.38' stop-color='%2322d3ee'/%3E%3Cstop offset='.76' stop-color='%238b5cf6'/%3E%3Cstop offset='1' stop-color='%23ec4899'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg fill='none' stroke='url(%23storm)' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='3.2' d='M181 -8 L165 22 L180 31 L143 61 L157 69 L120 105 L134 112 L91 180'/%3E%3Cpath stroke-width='1.9' d='M143 61 L119 52 L101 72 L78 76 M157 69 L185 65 L201 84 L225 89 M120 105 L91 101 L72 122 L54 126 M134 112 L160 123 L174 148 M165 22 L144 15 L131 31'/%3E%3Cpath stroke-width='1.5' d='M252 -5 L239 20 L251 29 L226 53 L239 62 L215 88'/%3E%3C/g%3E%3Cg fill='none' stroke='%23e8fbff' stroke-width='1' opacity='.85' stroke-linecap='round'%3E%3Cpath d='M181 -8 L165 22 L180 31 L143 61 L157 69 L120 105 L134 112 L91 180'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:center;background-size:contain;
+  filter:drop-shadow(0 0 5px rgba(34,211,238,.98)) drop-shadow(0 0 15px rgba(139,92,246,.88)) drop-shadow(0 0 26px rgba(236,72,153,.52));
+  animation:ivarHomeSkyStrike 6.2s linear infinite;
+}
+.home-gaming-hero>*{position:relative;z-index:1}
+@keyframes ivarHomeSkyStrike{
+  0%,13%,15%,17%,48%,50%,100%{opacity:0;filter:brightness(1)}
+  13.5%,15.5%,49%{opacity:.98;filter:brightness(1.75)}
+  14%,16%,49.5%{opacity:.22;filter:brightness(2)}
+  14.5%,16.5%,50%{opacity:.82;filter:brightness(1.35)}
+}
+@media(max-width:620px){
+  .home-gaming-hero:after{top:2px;right:8%;width:78%;height:150px}
+}
+@media(prefers-reduced-motion:reduce){
+  .home-gaming-hero:after{animation:none;opacity:.28}
+}
