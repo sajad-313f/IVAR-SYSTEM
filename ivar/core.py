@@ -248,7 +248,7 @@ ROLE_DEFAULTS = {
     'kitchen': {'view', 'edit'}, 'bookings': {'view', 'create', 'edit'}, 'tournaments': {'view'},
 }
 # an employee account only takes orders for the customer at the tables (and clocks in/out): no dashboard, kitchen, bookings, tournaments,
-# customers or catalogue pages. The manager can still grant more per person from «المستخدمون».
+# customers or catalogue management. Employee and cashier permissions are fixed by account type.
 EMPLOYEE_DEFAULTS = {'sessions': {'view', 'create', 'edit'}, 'devices': {'view'}, 'pos': {'view', 'create'}, 'products': {'view'}}
 JOBS = {'employee': 'موظف', 'cashier': 'كاشير'}
 CASHIER_EXTRA = {'checkout': {'view', 'create'}}
