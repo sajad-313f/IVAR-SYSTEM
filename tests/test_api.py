@@ -550,8 +550,15 @@ def test_tenant_isolation_idor(env):
     assert pa.get('/api/products').status_code == 403           # platform admin cannot browse business data
     assert pa.get('/api/orders').status_code == 403
     t = ok(pa.post('/api/platform/tenants', {'name': 'صالة ثانية', 'slug': 'second', 'owner_email': 'o2@example.com', 'owner_name': 'Owner Two'}))
+    delivery = ok(pa.post(f'/api/platform/tenants/{t["id"]}/delivery'))
+    assert delivery['owner_email'] == 'o2@example.com'
+    assert delivery['owner_name'] == 'Owner Two'
+    assert delivery['tenant_name'] == 'صالة ثانية'
+    assert delivery['login_path'] == '/#/login'
+    assert delivery['expires_hours'] == 72
+    assert delivery['setup_link']
     o2 = Client(env)
-    ok(o2.post('/api/password/reset', {'token': t['setup_link'].rsplit('/', 1)[1], 'new_password': 'Second-Pass-123'}))
+    ok(o2.post('/api/password/reset', {'token': delivery['setup_link'].rsplit('/', 1)[1], 'new_password': 'Second-Pass-123'}))
     ok(o2.login('o2@example.com', 'Second-Pass-123'))
     # A newly created customer starts with its own tenant-scoped business name.
     assert ok(o2.get('/api/settings'))['settings']['business_name'] == 'صالة ثانية'
