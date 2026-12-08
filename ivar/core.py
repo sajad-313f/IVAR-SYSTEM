@@ -669,6 +669,10 @@ def init_app(app):
                 raise ApiError('هذه الصفحة غير متاحة أثناء معاينة نسخة الزبون', 403)
             if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path != '/api/platform/preview/exit':
                 raise ApiError('المعاينة للقراءة فقط ولا تسمح بتغيير بيانات الزبون', 403)
+        # Staff may change only their own password; profile, email and session-management APIs stay owner-only.
+        if (g.user and g.user['role'] == 'employee' and request.path.startswith('/api/account/')
+                and request.path != '/api/account/password'):
+            raise ApiError('هذا القسم غير متاح لحساب الموظف أو الكاشير', 403)
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path not in PUBLIC_POST:
             if g.user and not hmac.compare_digest(request.headers.get('X-CSRF-Token', ''), g.sess['csrf']):
                 raise ApiError('رمز الحماية غير صالح، أعد تحميل الصفحة', 403)
