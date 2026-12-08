@@ -98,7 +98,7 @@ page('employees', {title: 'الموظفون', icon: '🧑‍💼', perm: ['emplo
   async function load() {
     const e = (await GET('/api/employees' + (all.checked ? '?all=1' : ''))).employees;
     const showSal = e.length && e[0].base_salary !== undefined;
-    const cols = [{t: 'الاسم', f: r => h('a', {style: 'color:var(--acc2);cursor:pointer', onclick: () => detail(r.id)}, r.full_name)}, {t: 'المنصب', k: 'job_title'}, {t: 'الحالة', f: r => badge(r.status_label, r.status === 'active' ? 'ok' : r.status === 'terminated' ? 'bad' : 'warn')}, {t: 'دخول', f: r => r.has_login ? '✓' : '—'}];
+    const cols = [{t: 'الاسم', f: r => h('a', {style: 'color:var(--acc2);cursor:pointer', onclick: () => detail(r.id)}, r.full_name)}, {t: 'نوع الحساب', f: r => r.account_type === 'cashier' ? badge('كاشير', 'warn') : r.account_type === 'employee' ? badge('موظف', 'ok') : '—'}, {t: 'المنصب', k: 'job_title'}, {t: 'الحالة', f: r => badge(r.status_label, r.status === 'active' ? 'ok' : r.status === 'terminated' ? 'bad' : 'warn')}, {t: 'دخول', f: r => r.has_login ? '✓' : '—'}];
     if (showSal) cols.splice(2, 0, {t: 'الراتب', f: r => money(r.base_salary)});
     clear(list).append(table(cols, e, 'لا يوجد موظفون'));
   }
@@ -122,9 +122,9 @@ page('employees', {title: 'الموظفون', icon: '🧑‍💼', perm: ['emplo
       async v => { await POST(`/api/employees/${e.id}/delete`, v); toast('تم حذف الموظف', 'ok'); m.close(); load(); }, 'حذف نهائي');
   }
   all.addEventListener('change', load);
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الموظفون'), can('employees', 'create') ? btn('+ موظف', () => openForm('موظف جديد', [{name: 'full_name', label: 'الاسم الثلاثي', required: true}, {name: 'phone', label: 'الهاتف'}, {name: 'job_title', label: 'المنصب'}, {name: 'department', label: 'القسم'},
-    ...(can('payroll', 'edit') ? [{name: 'base_salary', label: 'الراتب الأساسي', type: 'number'}] : []), {name: 'contract_type', label: 'نوع العقد'}, {name: 'address', label: 'العنوان (اختياري)'}, {name: 'password', label: 'كلمة مرور مؤقتة لدخوله (اتركها فارغة لعدم إنشاء دخول)', type: 'password'}],
-    async v => { await POST('/api/employees', v); toast('تمت الإضافة. سيُطلب منه تغيير كلمة المرور عند أول دخول.', 'ok'); load(); }), 'sm pri') : null),
+  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الموظفون'), can('employees', 'create') ? btn('+ موظف / كاشير', () => openForm('إضافة حساب موظف أو كاشير', [sel('account_type', 'نوع الحساب والصلاحيات', [['employee', 'موظف — إضافة الطلبات للطاولات فقط'], ['cashier', 'كاشير — الطلبات + قبض الحساب وإغلاق الطاولات']], 'employee'), {name: 'full_name', label: 'الاسم', required: true}, {name: 'phone', label: 'الهاتف'}, {name: 'job_title', label: 'المسمى الوظيفي (للتعريف فقط)'}, {name: 'department', label: 'القسم (لا يغيّر الصلاحيات)'},
+    ...(can('payroll', 'edit') ? [{name: 'base_salary', label: 'الراتب الأساسي', type: 'number'}] : []), {name: 'contract_type', label: 'نوع العقد'}, {name: 'address', label: 'العنوان (اختياري)'}, {name: 'password', label: 'كلمة المرور الدائمة للحساب', type: 'password', required: true}],
+    async v => { const r = await POST('/api/employees', v); toast((r.account_type === 'cashier' ? 'تم إنشاء حساب الكاشير' : 'تم إنشاء حساب الموظف') + ' بكلمة مرور دائمة. الصلاحيات تطبق تلقائياً حسب نوع الحساب.', 'ok'); load(); }), 'sm pri') : null),
     h('label', {class: 'row'}, all, ' إظهار المخفي والمؤرشف'), list);
   await load();
 }});
