@@ -929,7 +929,7 @@ def test_smtp_security_none_skips_starttls_for_a_local_relay(env, smtp, monkeypa
     assert len(smtp) == n + 1 and '/go/reset/' in smtp[-1][2]
 
 
-def test_new_customer_tenant_requires_device_activation_before_business_use(env):
+def test_new_customer_tenant_requires_device_activation_before_business_use(env, monkeypatch):
     """Newly sold tenants can sign in and reach activation, but business APIs stay locked until bound."""
     conn = sqlite3.connect(env.config['DB_PATH'])
     import secrets
@@ -976,6 +976,8 @@ def test_new_customer_tenant_requires_device_activation_before_business_use(env)
     assert license_status['status'] == 'pending' and license_status['generation'] == 0
     assert pa.post(f"/api/platform/tenants/{tenant['id']}/license/suspend").status_code == 409
     assert pa.post(f"/api/platform/tenants/{tenant['id']}/license/restore").status_code == 409
+    # The normal test app disables the request guard; enable production behavior for this check.
+    monkeypatch.setitem(env.config, 'TESTING', False)
     assert owner.get('/api/dashboard').status_code == 402
     assert owner.get('/api/products').status_code == 402
 
