@@ -20,5 +20,5 @@ The app uses a Secure Enclave P-256 signing key. Its opaque key representation i
 - The customer must open IVAR inside this companion app. iPadOS Safari cannot access another app's private Secure Enclave key or run a background localhost helper. This is an OS security boundary, not a browser setting.
 - The companion restricts web navigation and signing messages to the entered HTTPS origin (scheme, host and port); external hosts are blocked.
 - Reinstalling the app, erasing the iPad, or losing the device-only Keychain item can require a replacement activation code.
-- The Xcode project and source are included, but no signed IPA is produced by this repository workflow. Building and installing on a physical iPad requires Xcode and an Apple signing identity.
+- The GitHub Actions check compiles only an iPad Simulator build; it does not validate Secure Enclave hardware behavior. The Xcode project and source are included, but no signed IPA is produced by this repository workflow. Building and installing on a physical iPad requires Xcode, an Apple signing identity, and a real-device activation test.
 - This is a licensing companion shell, not a claim that the whole IVAR GAMING system has been rewritten as a fully native iPad app.
