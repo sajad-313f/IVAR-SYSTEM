@@ -301,10 +301,13 @@ def require_tenant_feature(tenant_id, feature):
 
 
 def require_feature(feature):
-    """Reject direct API access when a tenant feature is hidden; operator account is exempt."""
-    if not g.get('user') or qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
+    """Reject direct API access when a tenant feature is hidden; the owner's own version is exempt."""
+    if not g.get('user'):
         return
-    require_tenant_feature(g.user['tenant_id'], feature)
+    is_operator = bool(qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)))
+    if is_operator and not getattr(g, 'preview_tenant_id', None):
+        return
+    require_tenant_feature(T(), feature)
 
 
 def _require_route_feature():
@@ -318,7 +321,8 @@ def _require_route_feature():
 
 
 def T():
-    return g.user['tenant_id']
+    preview_tid = getattr(g, 'preview_tenant_id', None)
+    return preview_tid if preview_tid is not None else g.user['tenant_id']
 
 
 def need(module, action='view'):
@@ -440,7 +444,7 @@ SETTING_DEFAULTS = {
 
 
 def setting(key, tenant_id=None):
-    tid = tenant_id if tenant_id is not None else g.user['tenant_id']
+    tid = tenant_id if tenant_id is not None else T()
     r = qone('SELECT value FROM settings WHERE tenant_id=? AND key=?', (tid, key))
     return r['value'] if r and r['value'] is not None else SETTING_DEFAULTS.get(key, '')
 
@@ -622,6 +626,8 @@ def init_app(app):
         g.user = None
         g.sess = None
         g.perms = {}
+        g.preview_tenant_id = None
+        g.preview_tenant_name = None
         if not request.path.startswith('/api/'):
             return
         tok = request.cookies.get('ivar_session')
@@ -634,6 +640,30 @@ def init_app(app):
                 if u and u['status'] == 'active' and (tn is None or tn['status'] == 'active'):
                     g.user, g.sess, g.perms = u, s, perms_of(u)
                     run('UPDATE sessions SET last_seen=? WHERE id=?', (now(), s['id']))
+        preview_token = request.headers.get('X-IVAR-Preview', '').strip()
+        if preview_token:
+            if not g.user or not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
+                raise ApiError('رمز المعاينة غير صالح', 403)
+            digest = hashlib.sha256(preview_token.encode()).hexdigest()
+            preview = qone('SELECT tenant_id FROM platform_preview_tokens WHERE token_hash=? AND operator_user_id=? AND expires_at>?',
+                           (digest, g.user['id'], now()))
+            if not preview:
+                raise ApiError('انتهت صلاحية المعاينة أو أن الرابط غير صالح', 403)
+            g.preview_tenant_id = preview['tenant_id']
+            tenant = qone('SELECT name FROM tenants WHERE id=?', (g.preview_tenant_id,))
+            g.preview_tenant_name = tenant['name'] if tenant else ''
+            # Preview the tenant as its owner, then apply the exact customer feature profile.
+            preview_user = dict(g.user)
+            preview_user.update({'role': 'owner', 'tenant_id': g.preview_tenant_id, 'perm_mode': None})
+            g.perms = perms_of(preview_user)
+            disabled = {r['feature_key'] for r in qall(
+                'SELECT feature_key FROM tenant_features WHERE tenant_id=? AND enabled=0', (g.preview_tenant_id,))}
+            for module in disabled:
+                g.perms.pop(module, None)
+            if request.path.startswith('/api/platform/') or request.path.startswith('/api/account/'):
+                raise ApiError('هذه الصفحة غير متاحة أثناء معاينة نسخة الزبون', 403)
+            if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+                raise ApiError('المعاينة للقراءة فقط ولا تسمح بتغيير بيانات الزبون', 403)
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path not in PUBLIC_POST:
             if g.user and not hmac.compare_digest(request.headers.get('X-CSRF-Token', ''), g.sess['csrf']):
                 raise ApiError('رمز الحماية غير صالح، أعد تحميل الصفحة', 403)
