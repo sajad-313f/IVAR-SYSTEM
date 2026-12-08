@@ -921,3 +921,37 @@ html,body{min-width:0}
 @media(prefers-reduced-motion:reduce){
   .auth.login-water-stage .auth-hero>.brand b{animation:none;transform:none}
 }
+
+
+/* Keep the complete business name, full Baghdad date and live clock in one marquee. */
+.auth.login-water-stage .auth-hero>.brand b.brand-marquee{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:9px;
+  width:max-content;
+  min-width:max-content;
+  flex:0 0 auto;
+  white-space:nowrap;
+  direction:ltr;
+  overflow:visible;
+  animation:loginBrandMarquee 15s linear infinite;
+}
+.auth.login-water-stage .brand-marquee-name{flex:0 0 auto}
+.auth.login-water-stage .brand-date-time{
+  flex:0 0 auto;
+  font-size:clamp(12px,3vw,15px);
+  font-weight:800;
+  letter-spacing:0;
+  color:#d8f5ff;
+  text-shadow:0 0 9px rgba(34,211,238,.55),0 0 17px rgba(139,92,246,.35);
+}
+.auth.login-water-stage .brand-marquee-separator{
+  flex:0 0 auto;
+  color:#fbbf24;
+  font-size:16px;
+  text-shadow:0 0 10px rgba(251,191,36,.7);
+}
+@media(prefers-reduced-motion:reduce){
+  .auth.login-water-stage .auth-hero>.brand b.brand-marquee{animation:none;transform:none}
+}
