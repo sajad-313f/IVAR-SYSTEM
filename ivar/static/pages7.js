@@ -8,7 +8,8 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
     const panel = h('div', {class: 'card'},
       h('h3', {}, 'ترخيص نسخة الصالة على جهاز واحد'),
       h('p', {class: 'muted'}, 'يرتبط الترخيص بمفتاح تشفيري محفوظ في مخزن النظام الآمن، ويعمل عبر متصفحات الجهاز نفسه. لا تُحذف بيانات الصالة عند استبدال الجهاز.'),
-      h('p', {}, 'الحالة: ', badge(({unissued:'لم يصدر كود',pending:'بانتظار التفعيل',active:'مفعّل على هذا الجهاز',suspended:'موقوف'})[status.status] || status.status,
+      h('p', {}, 'الحالة: ', badge(status.status === 'pending' && !status.generation ? 'بانتظار إصدار الكود' :
+        ({unissued:'لم يصدر كود',pending:'بانتظار التفعيل',active:'مفعّل على هذا الجهاز',suspended:'موقوف'})[status.status] || status.status,
         status.status === 'active' ? 'ok' : 'warn')));
     if (status.status === 'pending' && status.generation > 0) {
       const code = h('input', {type: 'text', dir: 'ltr', autocomplete: 'off', placeholder: 'IVG-…', style: 'width:100%'});
