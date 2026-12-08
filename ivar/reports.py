@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, Response, g, jsonify, request
 
 from .core import (ApiError, SETTING_DEFAULTS, T, TZ, audit, body, day_range, has, iso, local_now, need, now, now_dt, own, parse,
-                   qall, qone, run, setting, to_int, to_num, today_local)
+                   qall, qone, require_feature, run, setting, to_int, to_num, today_local)
 from .ops import DEPTS, clean
 from .inventory import supplier_balance
 
@@ -120,7 +120,8 @@ def dashboard():
 def rep_summary():
     d1, d2, _, _ = _range()
     s = summary(d1, d2)
-    s['supplier_liabilities'] = sum(supplier_balance(r['id']) for r in qall('SELECT id FROM suppliers WHERE tenant_id=?', (T(),)))
+    if has('suppliers', 'view'):
+        s['supplier_liabilities'] = sum(supplier_balance(r['id']) for r in qall('SELECT id FROM suppliers WHERE tenant_id=?', (T(),)))
     s['registers'] = qall("SELECT r.*,u.full_name cashier FROM cash_registers r JOIN users u ON u.id=r.user_id WHERE r.tenant_id=? "
                           "AND r.opened_at>=? AND r.opened_at<? ORDER BY r.id DESC", (T(), *day_range(d1, d2)))
     s['by_method'] = {r['method']: r['s'] for r in qall('SELECT method,SUM(amount) s FROM payments WHERE tenant_id=? AND created_at>=? AND created_at<? GROUP BY method',
@@ -145,6 +146,7 @@ def rep_series():
 @bp.get('/reports/products')
 @need('reports', 'view')
 def rep_products():
+    require_feature('products')
     d1, d2, a, b = _range()
     dep = request.args.get('department')
     if dep and dep not in DEPTS:
@@ -154,10 +156,12 @@ def rep_products():
 
 def peak_hours(a, b):
     c = Counter()
-    for r in qall("SELECT completed_at FROM orders WHERE tenant_id=? AND status='completed' AND completed_at>=? AND completed_at<?", (T(), a, b)):
-        c[parse(r['completed_at']).astimezone(TZ).hour] += 1
-    for r in qall("SELECT started_at FROM game_sessions WHERE tenant_id=? AND started_at>=? AND started_at<?", (T(), a, b)):
-        c[parse(r['started_at']).astimezone(TZ).hour] += 1
+    if has('pos', 'view'):
+        for r in qall("SELECT completed_at FROM orders WHERE tenant_id=? AND status='completed' AND completed_at>=? AND completed_at<?", (T(), a, b)):
+            c[parse(r['completed_at']).astimezone(TZ).hour] += 1
+    if has('sessions', 'view'):
+        for r in qall("SELECT started_at FROM game_sessions WHERE tenant_id=? AND started_at>=? AND started_at<?", (T(), a, b)):
+            c[parse(r['started_at']).astimezone(TZ).hour] += 1
     return c
 
 
@@ -180,6 +184,7 @@ def game_usage(a, b):
 @bp.get('/reports/games')
 @need('reports', 'view')
 def rep_games():
+    require_feature('sessions')
     d1, d2, a, b = _range()
     return jsonify({'games': game_usage(a, b)})
 
@@ -187,6 +192,8 @@ def rep_games():
 @bp.get('/reports/hours')
 @need('reports', 'view')
 def rep_hours():
+    if not (has('pos', 'view') or has('sessions', 'view')):
+        raise ApiError('ميزة أوقات الذروة غير متاحة في نسخة الصالة', 403)
     _, _, a, b = _range()
     c = peak_hours(a, b)
     return jsonify({'hours': [{'hour': h, 'count': c.get(h, 0)} for h in range(24)]})
@@ -474,6 +481,7 @@ def _export_rows(name, d1, d2):
                     "o.discount 'الخصم',o.total 'الصافي',o.status 'الحالة' FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.tenant_id=? "
                     "AND o.status IN ('completed','refunded') AND o.completed_at>=? AND o.completed_at<? ORDER BY o.id", (T(), a, b))
     elif name == 'products':
+        require_feature('products')
         need_perm = ('reports', 'export')
         rows = [{'المنتج': r['name'], 'الكمية': r['units'], 'الإيراد': r['revenue'], 'الكلفة': r['cost'], 'الربح': r['profit'],
                  'الهامش %': r['margin_pct']} for r in top_products(a, b, 1000)]
