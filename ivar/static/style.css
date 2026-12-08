@@ -1377,3 +1377,94 @@ html,body{min-width:0}
   .auth.login-water-stage>.auth-hero{padding-top:12px}
   .auth.login-water-stage .login-home-hero{margin-top:6px}
 }
+
+
+/* ===== True compact login card: one square-like panel, not a tall stacked page ===== */
+.auth.login-water-stage{
+  box-sizing:border-box!important;
+  width:100%!important;
+  min-height:100vh!important;
+  min-height:100dvh!important;
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr)!important;
+  justify-items:center!important;
+  align-content:center!important;
+  gap:0!important;
+  padding:16px 12px!important;
+  overflow-y:auto!important;
+}
+.auth.login-water-stage>.auth-hero,
+.auth.login-water-stage>.auth-panel{
+  box-sizing:border-box!important;
+  width:min(100%,460px)!important;
+  max-width:460px!important;
+  margin:0 auto!important;
+  background:linear-gradient(145deg,rgba(15,25,54,.94),rgba(12,14,39,.94))!important;
+  border-left:1px solid rgba(125,190,255,.34)!important;
+  border-right:1px solid rgba(125,190,255,.34)!important;
+  box-shadow:0 24px 64px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.08)!important;
+}
+.auth.login-water-stage>.auth-hero{
+  padding:14px 18px 0!important;
+  border-top:1px solid rgba(125,190,255,.34)!important;
+  border-bottom:0!important;
+  border-radius:26px 26px 0 0!important;
+}
+.auth.login-water-stage>.auth-panel{
+  padding:0 18px 16px!important;
+  border-top:0!important;
+  border-bottom:1px solid rgba(125,190,255,.34)!important;
+  border-radius:0 0 26px 26px!important;
+}
+.auth.login-water-stage .auth-hero>.brand{margin:0 auto!important}
+.auth.login-water-stage .login-home-hero{
+  width:min(100%,260px)!important;
+  min-height:0!important;
+  margin:5px auto 0!important;
+  padding:5px 8px 7px!important;
+  border-radius:16px!important;
+  box-shadow:0 10px 26px rgba(0,0,0,.24),0 0 20px rgba(76,110,255,.12)!important;
+}
+.auth.login-water-stage .login-home-hero .lounge-laptop{
+  width:min(100%,205px)!important;
+  padding-bottom:4px!important;
+}
+.auth.login-water-stage .login-home-hero .laptop-screen{
+  min-height:66px!important;
+  padding:7px 8px 8px!important;
+}
+.auth.login-water-stage .login-home-hero .laptop-screen-tag{font-size:11px!important;margin-bottom:2px!important}
+.auth.login-water-stage .login-home-hero .laptop-hall-name{
+  font-size:clamp(19px,4.8vw,24px)!important;
+  line-height:1.25!important;
+  padding:2px 6px 4px!important;
+}
+.auth.login-water-stage .auth-hero h2,
+.auth.login-water-stage .auth-hero p,
+.auth.login-water-stage .auth-hero .chips{display:none!important}
+.auth.login-water-stage .auth-card{
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+.auth.login-water-stage .auth-card h1{
+  text-align:center!important;
+  margin:0 0 7px!important;
+  font-size:19px!important;
+}
+.auth.login-water-stage .auth-card form{margin-top:0!important}
+.auth.login-water-stage .auth-card label{margin-top:7px!important}
+.auth.login-water-stage .auth-card input{min-height:42px!important}
+.auth.login-water-stage .auth-card .btn{min-height:42px!important}
+.auth.login-water-stage .login-build-info,
+.auth.login-water-stage .login-welcome-slogan{display:none!important}
+@media(max-width:420px){
+  .auth.login-water-stage{padding:10px!important}
+  .auth.login-water-stage>.auth-hero{padding:11px 13px 0!important}
+  .auth.login-water-stage>.auth-panel{padding:0 13px 13px!important}
+  .auth.login-water-stage .login-home-hero{width:min(100%,235px)!important}
+}
