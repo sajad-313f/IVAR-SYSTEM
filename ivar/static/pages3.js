@@ -118,7 +118,7 @@ page('settings', {title: 'الإعدادات', icon: '⚙️', perm: ['settings'
   f.forEach(([k, l]) => form.append(field({name: k, label: l, value: s[k], type: 'text'})));
   if (can('settings', 'configure')) form.append(h('button', {class: 'btn pri block', style: 'margin-top:12px'}, 'حفظ'));
   form.addEventListener('submit', async e => { e.preventDefault(); const v = {}; f.forEach(([k]) => v[k] = form.elements[k].value); if (await act(() => PUT('/api/settings', v), 'تم الحفظ')) { state.business = v.business_name; } });
-  const owner = ['owner', 'developer_super_admin'].includes(state.user.role);
+  const owner = state.user.is_platform_operator === true || ['owner', 'developer_super_admin'].includes(state.user.role);
   const sec = !owner ? null : (() => {
     const len = h('input', {type: 'number', min: 1, max: 32, inputmode: 'numeric', dir: 'ltr', value: s.password_min_length || '10', 'aria-label': 'أقل عدد أحرف'});
     const show = h('input', {type: 'checkbox', checked: s.login_show_staff === '1', style: 'width:22px;height:22px;flex:none'});
