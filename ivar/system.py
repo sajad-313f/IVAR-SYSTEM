@@ -534,8 +534,8 @@ def tenant_license_suspend(tid):
     lic = _tenant_license_row(tid)
     if not lic:
         raise ApiError('لا يوجد ترخيص لهذه الصالة', 404)
-    if lic['status'] not in ('pending', 'active'):
-        raise ApiError('لا يمكن إيقاف ترخيص لم يصدر أو موقوف مسبقاً', 409)
+    if lic['status'] not in ('pending', 'active') or (lic['status'] == 'pending' and not lic['generation']):
+        raise ApiError('لا يمكن إيقاف ترخيص لم يصدر له كود أو موقوف مسبقاً', 409)
     run("UPDATE tenant_licenses SET status='suspended',updated_at=? WHERE tenant_id=?", (now(), tid))
     audit('tenant_license_suspend', 'tenant', tid, old={'status': lic['status']}, new={'status': 'suspended'}, tenant_id=None)
     return jsonify({'ok': True})
