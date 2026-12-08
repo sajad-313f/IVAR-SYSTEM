@@ -649,9 +649,9 @@ def session_set_game(sid):
     With add_minutes (+ add_price) it also adds another block of time to a fixed-time session: the block grows, the price grows."""
     s = _active_session(sid)
     d = body()
-    if g.user['role'] == 'employee':
-        if set(d) != {'game_id'}:
-            raise ApiError('الموظف يستطيع تغيير اللعبة فقط، ولا يستطيع تعديل وقت الجلسة', 403)
+    if g.user['role'] == 'employee' and g.user.get('job') != 'cashier':
+        if 'game_id' not in d or not set(d).issubset({'game_id', 'add_minutes'}) or 'add_price' in d:
+            raise ApiError('الموظف يستطيع اختيار اللعبة وإضافة وقت بالسعر المحسوب تلقائياً فقط', 403)
     elif not has('sessions', 'edit'):
         raise ApiError('غير مسموح بتعديل الجلسة', 403)
     gid = d.get('game_id')
