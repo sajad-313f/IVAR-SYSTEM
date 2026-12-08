@@ -551,6 +551,11 @@ def test_tenant_isolation_idor(env):
     assert pa.get('/api/products').status_code == 403           # platform admin cannot browse business data
     assert pa.get('/api/orders').status_code == 403
     t = ok(pa.post('/api/platform/tenants', {'name': 'صالة ثانية', 'slug': 'second', 'owner_email': 'o2@example.com', 'owner_name': 'Owner Two'}))
+    # This IDOR scenario represents a tenant that existed before licensing was introduced.
+    conn = sqlite3.connect(env.config['DB_PATH'])
+    conn.execute("UPDATE tenant_licenses SET status='unissued' WHERE tenant_id=?", (t['id'],))
+    conn.commit()
+    conn.close()
     delivery = ok(pa.post(f'/api/platform/tenants/{t["id"]}/delivery'))
     assert delivery['owner_email'] == 'o2@example.com'
     assert delivery['owner_name'] == 'Owner Two'
