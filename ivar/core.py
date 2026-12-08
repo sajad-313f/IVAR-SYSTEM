@@ -320,6 +320,8 @@ def _require_route_feature():
         require_feature('attendance')
     elif path.startswith('/api/performance'):
         require_feature('performance')
+    elif path.startswith('/api/license/customer/'):
+        return  # customer activation is a mandatory account-level control, not an optional business module
     elif path.startswith('/api/license'):
         require_feature('license')
 
