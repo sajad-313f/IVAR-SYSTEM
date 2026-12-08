@@ -266,14 +266,12 @@ def role_label(u):
 
 
 def perms_of(user):
-    # The explicitly registered platform operator is the same privileged account
-    # regardless of whether its displayed role is owner, developer, or platform admin.
-    is_platform_operator = bool(qone(
-        'SELECT 1 FROM platform_operators WHERE user_id=?', (user['id'],)))
-    if is_platform_operator or user['role'] in ('owner', 'developer_super_admin'):
+    if user['role'] in ('owner', 'developer_super_admin'):
         p = {m: set(ACTIONS) for m in MODULES}
     elif user['role'] == 'platform_super_admin':
+        # Platform administrators manage customer tenants, not a customer's business data.
         return {}
+    else:
     else:
         base = EMPLOYEE_DEFAULTS if user['role'] == 'employee' else ROLE_DEFAULTS
         p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in base.items()}
@@ -285,7 +283,7 @@ def perms_of(user):
                 p.setdefault(r['module'], set()).update(a for a in r['actions'].split(',') if a in ACTIONS)
     # Per-customer feature switches apply to every role in that tenant, including its owner.
     # The platform operator's own tenant is never restricted by customer feature settings.
-    if user.get('tenant_id') and not is_platform_operator:
+    if user.get('tenant_id') and not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (user['id'],)):
         disabled = {r['feature_key'] for r in qall(
             'SELECT feature_key FROM tenant_features WHERE tenant_id=? AND enabled=0', (user['tenant_id'],))}
         for module in disabled:
@@ -354,9 +352,7 @@ def owner_or_dev(f):
         if not g.get('user'):
             raise ApiError('يجب تسجيل الدخول', 401)
         _require_route_feature()
-        is_platform_operator = bool(qone(
-            'SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)))
-        if g.user['role'] not in ('owner', 'developer_super_admin') and not is_platform_operator:
+        if g.user['role'] not in ('owner', 'developer_super_admin'):
             raise ApiError('هذا الإجراء للمالك أو مطوّر النظام فقط', 403)
         # Owner-only endpoints still obey the customer-wide module visibility switches.
         path = request.path
