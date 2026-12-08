@@ -473,3 +473,52 @@ a.btn{text-decoration:none;color:var(--text)}
   .cat-chips .cat-chip:hover{filter:brightness(1.18);transform:translateY(-1px);box-shadow:0 0 16px rgba(80,160,255,.2),inset 0 1px 0 rgba(255,255,255,.1)}
 }
 .cat-chips .cat-chip:active{transform:scale(.985);filter:brightness(1.12)}
+
+
+/* Home gaming hero: premium arcade monitor with restrained electric glow. */
+.home-gaming-hero{
+  position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,1.08fr);
+  align-items:center;gap:18px;min-height:188px;padding:22px 24px;margin-bottom:14px;
+  border:1px solid rgba(74,153,255,.24);border-radius:24px;
+  background:radial-gradient(ellipse at 78% 48%,rgba(30,116,255,.16),transparent 44%),
+    radial-gradient(ellipse at 18% 110%,rgba(139,67,255,.14),transparent 48%),#0b1224;
+  box-shadow:0 14px 34px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.045);
+}
+.home-gaming-hero:before{
+  content:"";position:absolute;z-index:-1;inset:-35% 20% -45% 42%;opacity:.25;
+  background:linear-gradient(115deg,transparent 43%,rgba(79,174,255,.55) 44%,transparent 45%,transparent 58%,rgba(153,91,255,.45) 59%,transparent 60%);
+  filter:blur(9px);transform:rotate(-12deg);pointer-events:none;
+}
+.home-greeting{position:relative;z-index:1;min-width:0}
+.home-greeting-kicker{display:block;color:#8fcaff;font-size:14px;font-weight:700;letter-spacing:.3px;margin-bottom:7px}
+.home-greeting h1{font-size:clamp(25px,4vw,34px);line-height:1.2;margin:0;color:#f5f8ff;font-weight:850}
+.lounge-laptop{position:relative;z-index:1;width:min(100%,390px);justify-self:center;padding:0 12px 9px}
+.laptop-screen{
+  position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-height:112px;padding:17px 14px 19px;text-align:center;border:2px solid rgba(105,177,255,.65);
+  border-bottom:3px solid rgba(105,177,255,.38);border-radius:13px 13px 7px 7px;
+  background:radial-gradient(ellipse at 50% 115%,rgba(0,132,255,.3),transparent 55%),linear-gradient(145deg,#111d38,#080f20 72%);
+  box-shadow:0 0 0 1px rgba(255,255,255,.06),0 0 22px rgba(0,132,255,.19),inset 0 0 22px rgba(51,130,255,.09);
+}
+.laptop-screen:before{
+  content:"";position:absolute;z-index:-1;inset:-28%;opacity:.34;
+  background:linear-gradient(125deg,transparent 43%,#38bdf8 44%,transparent 45%,transparent 55%,#a78bfa 56%,transparent 57%);
+  filter:blur(8px);transform:rotate(-13deg);pointer-events:none;
+}
+.laptop-screen-tag{font-size:9px;letter-spacing:3px;font-weight:800;color:#72c7ff;margin-bottom:7px}
+.laptop-hall-name{max-width:100%;font-size:clamp(19px,3vw,27px);font-weight:900;line-height:1.25;color:#fff;text-shadow:0 0 12px rgba(72,164,255,.5);overflow-wrap:anywhere}
+.laptop-screen-date{font-size:11px;color:#9eaccb;margin-top:8px}
+.laptop-base{
+  position:relative;width:112%;height:9px;margin-inline:-6%;border-radius:0 0 12px 12px;
+  background:linear-gradient(180deg,#9ba9c4,#46536d 48%,#202a40);
+  box-shadow:0 8px 13px rgba(0,0,0,.35);
+}
+.laptop-base:after{
+  content:"";position:absolute;top:0;left:40%;width:20%;height:3px;border-radius:0 0 5px 5px;background:rgba(12,24,45,.65)
+}
+@media(max-width:620px){
+  .home-gaming-hero{grid-template-columns:1fr;gap:16px;padding:20px 17px;min-height:0}
+  .home-greeting{text-align:center}
+  .lounge-laptop{width:min(100%,340px)}
+  .laptop-screen{min-height:105px}
+}
