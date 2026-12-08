@@ -534,6 +534,15 @@ def test_tenant_isolation_idor(env):
     feature_profile['attendance'] = False
     feature_profile['license'] = False
     ok(pa.put(f'/api/platform/tenants/{t["id"]}/features', {'features': feature_profile}))
+    preview = ok(pa.post(f'/api/platform/tenants/{t["id"]}/preview'))
+    preview_headers = {'X-IVAR-Preview': preview['preview_url'].rsplit('/', 1)[1]}
+    preview_me = ok(pa.get('/api/me', headers=preview_headers))['user']
+    assert preview_me['is_preview'] is True and preview_me['is_platform_operator'] is False
+    assert preview_me['tenant_id'] == t['id'] and 'products' not in preview_me['perms']
+    assert len(ok(pa.get('/api/devices', headers=preview_headers))['devices']) == 1
+    assert pa.get('/api/platform/tenants', headers=preview_headers).status_code == 403
+    assert pa.get('/api/account/sessions', headers=preview_headers).status_code == 403
+    assert pa.post('/api/products', {'name': 'Preview Write Attempt'}, headers=preview_headers).status_code == 403
     assert o2.get('/api/platform/tenants').status_code == 403  # role name alone never grants platform access
     assert o2.get('/api/products').status_code == 403
     dev_id = ok(o2.post('/api/devices', {'name': 'PC-Second', 'kind': 'pc'}))['id']
