@@ -613,15 +613,17 @@ def init_app(app):
                         ph = hashlib.sha256(preview_token.encode()).hexdigest()
                         pv = qone('SELECT * FROM platform_preview_sessions WHERE token_hash=? AND operator_id=? AND revoked=0 AND expires_at>?',
                                   (ph, u['id'], now()))
-                        if not pv or not is_platform_operator(u['id']):
+                        if not pv or (u['role'] != 'platform_super_admin' and not is_platform_operator(u['id'])):
                             raise ApiError('رابط المعاينة غير صالح أو منتهي', 403)
                         target = qone("SELECT * FROM users WHERE tenant_id=? AND role='owner' AND status='active' ORDER BY id LIMIT 1",
                                       (pv['tenant_id'],))
                         if not target:
                             raise ApiError('لا يوجد حساب مالك نشط لهذا الزبون', 404)
                         g.preview = True
-                        g.user = target
-                        g.perms = perms_of(target)
+                        preview_user = dict(target)
+                        preview_user['must_change_password'] = 0
+                        g.user = preview_user
+                        g.perms = perms_of(preview_user)
                     run('UPDATE sessions SET last_seen=? WHERE id=?', (now(), s['id']))
         if g.preview and request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             raise ApiError('المعاينة للقراءة فقط — لا يمكن تعديل بيانات الزبون', 403)
