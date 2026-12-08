@@ -745,7 +745,7 @@ def test_tenant_isolation_idor(env):
     try:
         ipad_timestamp = str(int(__import__('time').time() * 1000))
         ipad_nonce = 'abcdef0123456789abcdef0123456789'
-        ipad_api_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/status\\n\\n' + ipad_timestamp + '\\n' + ipad_nonce).encode()
+        ipad_api_message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/reports/summary\\n\\n' + ipad_timestamp + '\\n' + ipad_nonce).encode()
         ipad_headers = {
             'X-IVAR-Device-Algorithm': 'ES256',
             'X-IVAR-Device-Public-Key': b64(ipad_public),
@@ -753,7 +753,7 @@ def test_tenant_isolation_idor(env):
             'X-IVAR-Device-Timestamp': ipad_timestamp,
             'X-IVAR-Device-Nonce': ipad_nonce,
         }
-        assert o2.get('/api/status', headers=ipad_headers).status_code == 200
+        assert o2.get('/api/reports/summary', headers=ipad_headers).status_code == 200
     finally:
         env.config['TESTING'] = True
     conn = sqlite3.connect(env.config['DB_PATH'])
