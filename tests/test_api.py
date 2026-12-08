@@ -606,7 +606,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/reports/products').status_code == 403
     assert o2.get('/api/reports/games').status_code == 403
     assert o2.get('/api/reports/staff').status_code == 403
-    assert o2.get('/api/me').status_code == 403
+    assert o2.get('/api/reports/summary').status_code == 403
     assert o2.get('/api/register').status_code == 403
     assert o2.get('/api/expenses').status_code == 403
     assert o2.get('/api/payroll').status_code == 403
@@ -615,7 +615,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get('/api/assets').status_code == 403
     assert o2.get('/api/me/attendance').status_code == 403
     assert o2.get('/api/license/status').status_code == 403
-    report_summary = ok(o2.get('/api/me'))
+    report_summary = ok(o2.get('/api/reports/summary'))
     assert report_summary['registers'] == [] and report_summary['by_method'] == {}
     assert report_summary['operating_expenses'] == 0 and report_summary['payroll_paid'] == 0
     assert o2.post('/api/games', {'name': 'Hidden Feature Game', 'platform': 'pc'}).status_code == 403
@@ -659,7 +659,7 @@ def test_tenant_isolation_idor(env):
     assert o2.get(f'/api/documents/1').status_code == 403
     assert o2.get(f'/api/employees/{S["eid"]}').status_code == 403
     assert o2.get('/api/users').get_json()['users'][0]['email'] == 'o2@example.com' and len(o2.get('/api/users').get_json()['users']) == 1
-    assert o2.get('/api/me').get_json()['gross_sales'] == 0
+    assert o2.get('/api/reports/summary').get_json()['gross_sales'] == 0
     assert o2.get('/api/public/menu?lounge=second').status_code == 403
     tid = [x for x in ok(pa.get('/api/platform/tenants'))['tenants'] if x['slug'] == 'second'][0]['id']
     # Per-customer licensing is isolated and only the platform operator can manage it.
@@ -694,31 +694,31 @@ def test_tenant_isolation_idor(env):
     # Exercise the real production guard: no browser-only session can use business APIs.
     env.config['TESTING'] = False
     try:
-        assert o2.get('/api/me').status_code == 403
+        assert o2.get('/api/status').status_code == 403
         timestamp = str(int(__import__('time').time() * 1000))
         nonce = '0123456789abcdef0123456789abcdef'
-        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/me\\n\\n' + timestamp + '\\n' + nonce).encode()
+        message = ('IVAR-API-REQUEST-v1\\nGET\\n/api/status\\n\\n' + timestamp + '\\n' + nonce).encode()
         headers = {
             'X-IVAR-Device-Public-Key': b64(public),
             'X-IVAR-Device-Signature': b64(key.sign(message)),
             'X-IVAR-Device-Timestamp': timestamp,
             'X-IVAR-Device-Nonce': nonce,
         }
-        signed_response = o2.get('/api/me', headers=headers)
+        signed_response = o2.get('/api/status', headers=headers)
         assert signed_response.status_code == 200, signed_response.get_data(as_text=True)
-        assert o2.get('/api/me', headers=headers).status_code == 403  # replay rejected
+        assert o2.get('/api/status', headers=headers).status_code == 403  # replay rejected
         other_key = Ed25519PrivateKey.generate()
         other_public = other_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         timestamp2 = str(int(__import__('time').time() * 1000))
         nonce2 = 'fedcba9876543210fedcba9876543210'
-        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/me\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
+        msg2 = ('IVAR-API-REQUEST-v1\\nGET\\n/api/status\\n\\n' + timestamp2 + '\\n' + nonce2).encode()
         other_headers = {
             'X-IVAR-Device-Public-Key': b64(other_public),
             'X-IVAR-Device-Signature': b64(other_key.sign(msg2)),
             'X-IVAR-Device-Timestamp': timestamp2,
             'X-IVAR-Device-Nonce': nonce2,
         }
-        assert o2.get('/api/me', headers=other_headers).status_code == 403
+        assert o2.get('/api/status', headers=other_headers).status_code == 403
     finally:
         env.config['TESTING'] = True
     assert pa.post(f'/api/platform/tenants/{tid}/license/issue', {}).status_code == 409
