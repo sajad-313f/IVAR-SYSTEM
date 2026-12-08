@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 
 from .core import (ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, send_link_email, now, now_dt,
-                   own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS)
+                   own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS, MODULES)
 from .hr import performance_data, period_range
 from .inventory import items_list
 from .reports import game_usage, peak_hours, summary, top_products
@@ -349,7 +349,7 @@ def tenants_features_update(tid):
     if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
         raise ApiError('غير موجود', 404)
     d = body()
-    allowed = {'assistant', 'maintenance', 'audit', 'branches', 'tournaments', 'marketing', 'inventory', 'payroll'}
+    allowed = set(MODULES)
     features = d.get('features')
     if not isinstance(features, dict) or any(k not in allowed or not isinstance(v, bool) for k, v in features.items()):
         raise ApiError('قائمة المميزات غير صالحة')
