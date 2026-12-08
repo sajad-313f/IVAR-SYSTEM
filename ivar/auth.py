@@ -34,8 +34,13 @@ def public_user(u):
 def status():
     n = qone('SELECT COUNT(*) c FROM users')['c']
     from . import license
+    tenant_license = None
+    if g.get('user') and not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)):
+        row = qone('SELECT status FROM tenant_licenses WHERE tenant_id=?', (g.user['tenant_id'],))
+        tenant_license = {'status': row['status'] if row else 'unissued'}
     return jsonify({'needs_setup': n == 0, 'smtp_configured': bool(os.environ.get('SMTP_HOST')),
-                    'setup_token_required': True, 'build': current_app.config.get('BUILD', ''), 'license': license.summary()})
+                    'setup_token_required': True, 'build': current_app.config.get('BUILD', ''),
+                    'license': license.summary(), 'tenant_license': tenant_license})
 
 
 @bp.post('/setup')
