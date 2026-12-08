@@ -45,12 +45,14 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
     return; // Customer tenants use only their own tenant-scoped device license, never the legacy installation license UI.
   } else if (state.user && state.user.is_platform_operator) {
     const data = await GET('/api/platform/licenses');
-    const stateLabel = status => ({unissued:'لم يصدر كود',pending:'بانتظار التفعيل',active:'مفعّل على جهاز واحد',suspended:'موقوف'})[status] || 'لم يصدر كود';
+    const stateLabel = (status, generation) => status === 'pending' && !generation ? 'بانتظار إصدار الكود' : ({unissued:'لم يصدر كود',pending:'بانتظار التفعيل',active:'مفعّل على جهاز واحد',suspended:'موقوف'})[status] || 'لم يصدر كود';
     const cards = data.licenses.map(r => {
       const status = r.license_status || 'unissued';
       const issue = r.tenant_status === 'active' && status !== 'suspended'
-        ? btn(status === 'active' ? 'استبدال الجهاز وإصدار كود جديد' : 'إصدار كود تفعيل', async () => {
+        ? btn(status === 'active' ? 'استبدال الجهاز وإصدار كود جديد' :
+            status === 'pending' && r.generation > 0 ? 'إعادة إصدار كود التفعيل' : 'إصدار كود تفعيل', async () => {
             if (status === 'active' && !confirm('سيُلغى ارتباط الجهاز الحالي فوراً، ولن يعمل إلا الجهاز الجديد بعد التفعيل. هل تريد المتابعة؟')) return;
+            if (status === 'pending' && r.generation > 0 && !confirm('سيُلغى كود التفعيل السابق ويصبح غير صالح. هل تريد إصدار كود بديل؟')) return;
             const issued = await act(() => POST('/api/platform/tenants/' + r.id + '/license/issue', {replace_device: status === 'active'}));
             if (!issued) return;
             modal('كود تفعيل ' + r.name, h('div', {},
@@ -84,7 +86,7 @@ page('license', {title: 'الترخيص', icon: '🔑', perm: ['license', 'view'
       return h('div', {class:'card'},
         h('div', {class:'row sb', style:'flex-wrap:wrap'},
           h('div', {}, h('h3', {style:'margin:0'}, r.name), h('div', {class:'small muted'}, r.slug)),
-          badge(stateLabel(status), status === 'active' ? 'ok' : status === 'suspended' ? 'bad' : 'warn')),
+          badge(stateLabel(status, r.generation), status === 'active' ? 'ok' : status === 'suspended' ? 'bad' : 'warn')),
         h('p', {class:'small muted'}, 'حالة النسخة: ' + (r.tenant_status === 'active' ? 'فعّالة' : 'موقوفة') +
           ' • جيل الترخيص: ' + (r.generation || 0) +
           (r.active_device_label ? ' • الجهاز: ' + r.active_device_label : '') +
