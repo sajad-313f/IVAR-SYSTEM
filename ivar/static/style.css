@@ -1112,19 +1112,19 @@ html,body{min-width:0}
   position:absolute;
   inset:-90% -35%;
   display:block;
-  opacity:.38;
-  filter:blur(9px);
+  opacity:0;
+  filter:blur(8px);
   background:
-    radial-gradient(ellipse at 18% 55%,rgba(139,92,246,.46),transparent 33%),
-    radial-gradient(ellipse at 62% 40%,rgba(34,211,238,.3),transparent 34%),
-    radial-gradient(ellipse at 88% 65%,rgba(99,102,241,.38),transparent 30%);
-  animation:tickerFogDrift 13s ease-in-out infinite alternate;
+    radial-gradient(ellipse at 18% 55%,rgba(139,92,246,.48),transparent 33%),
+    radial-gradient(ellipse at 62% 40%,rgba(34,211,238,.32),transparent 34%),
+    radial-gradient(ellipse at 88% 65%,rgba(99,102,241,.4),transparent 30%);
+  animation:tickerFogPulse 2s ease-in-out infinite;
 }
 .brand .brand-ticker-fog-two{
-  opacity:.25;
-  filter:blur(13px);
+  opacity:0;
+  filter:blur(10px);
   transform:translateX(30%);
-  animation:tickerFogDriftTwo 18s ease-in-out infinite alternate;
+  animation:tickerFogPulse 2s ease-in-out -1s infinite;
 }
 .brand .brand-ticker-bolt{
   position:absolute;
@@ -1136,15 +1136,15 @@ html,body{min-width:0}
   background:linear-gradient(180deg,rgba(255,255,255,1),rgba(34,211,238,.98) 45%,rgba(167,139,250,.92));
   clip-path:polygon(48% 0,100% 0,65% 39%,93% 39%,22% 100%,40% 53%,8% 53%);
   filter:drop-shadow(0 0 6px rgba(103,232,249,1)) drop-shadow(0 0 14px rgba(139,92,246,.95));
-  animation:tickerLightningFlash 6.8s linear infinite;
+  animation:tickerLightningFlash 2s linear infinite;
 }
-.brand .brand-ticker-bolt-one{left:17%;animation-delay:-1.4s}
+.brand .brand-ticker-bolt-one{left:17%;animation-delay:0s}
 .brand .brand-ticker-bolt-two{
   left:76%;
   width:16px;
   height:31px;
-  animation-delay:-4.1s;
-  animation-duration:8.2s;
+  animation-delay:-1s;
+  animation-duration:2s;
 }
 .brand .brand-ticker-geometry{
   position:absolute;
@@ -1171,20 +1171,18 @@ html,body{min-width:0}
 .auth.login-water-stage .brand-marquee-separator{
   text-shadow:0 0 7px rgba(34,211,238,.38),0 0 13px rgba(139,92,246,.3);
 }
-@keyframes tickerFogDrift{
-  0%{transform:translate3d(-8%,3%,0) scale(.95)}
-  100%{transform:translate3d(9%,-5%,0) scale(1.12)}
-}
-@keyframes tickerFogDriftTwo{
-  0%{transform:translate3d(8%,0,0) scale(1.08)}
-  100%{transform:translate3d(-10%,5%,0) scale(.94)}
+@keyframes tickerFogPulse{
+  0%,50%,100%{opacity:0;transform:translate3d(-3%,2%,0) scale(.78)}
+  12%{opacity:.3;transform:translate3d(0,0,0) scale(.96)}
+  30%{opacity:.24;transform:translate3d(3%,-2%,0) scale(1.12)}
+  48%{opacity:0;transform:translate3d(6%,-4%,0) scale(1.28)}
 }
 @keyframes tickerLightningFlash{
-  0%,8%,11%,100%{opacity:0}
-  9%{opacity:1}
-  10%{opacity:.35}
-  10.5%{opacity:1}
-  12%{opacity:0}
+  0%,5%,14%,100%{opacity:0}
+  6%{opacity:1}
+  8%{opacity:.35}
+  10%{opacity:1}
+  13%{opacity:0}
 }
 @keyframes tickerGeometryFloat{
   0%,100%{opacity:0;transform:translate3d(0,5px,0) rotate(45deg) scale(.7)}
