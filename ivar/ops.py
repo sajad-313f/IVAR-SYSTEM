@@ -734,7 +734,8 @@ def cats_create():
         raise ApiError('اسم القسم ونوعه (مشروبات/أركيلة) مطلوبان')
     if qone('SELECT 1 FROM categories WHERE tenant_id=? AND active=1 AND name=?', (T(), name)):
         raise ApiError('هذا القسم موجود')
-    cid = run('INSERT INTO categories(tenant_id,name,department) VALUES(?,?,?)', (T(), name, dept)).lastrowid
+    emoji = clean(d.get('emoji'), 12) or '📦'
+    cid = run('INSERT INTO categories(tenant_id,name,department,emoji) VALUES(?,?,?,?)', (T(), name, dept, emoji)).lastrowid
     audit('category_create', 'category', cid, new=d)
     return jsonify({'id': cid})
 
@@ -755,6 +756,8 @@ def cats_update(cid):
         if d['department'] not in ('mini_bar', 'hookah'):
             raise ApiError('نوع القسم غير صالح')
         f['department'] = d['department']
+    if 'emoji' in d:
+        f['emoji'] = clean(d['emoji'], 12) or '📦'
     if 'sort' in d:
         f['sort'] = to_int(d['sort'], 'الترتيب', 0)
     if not f:

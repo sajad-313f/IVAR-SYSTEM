@@ -175,13 +175,15 @@ page('products', {title: 'المنتجات', icon: '🍹', perm: ['products', 'v
   }
   const deptOf = d => d === 'hookah' ? 'الأركيلة' : 'المشروبات والحلويات';
   function sectionForm(c) {
-    openForm(c ? 'تعديل القسم' : 'قسم جديد', [{name: 'name', label: 'اسم القسم', required: true, value: c && c.name},
-      {name: 'department', label: 'النوع', type: 'select', options: [['mini_bar', 'مشروبات وحلويات'], ['hookah', 'أركيلة']], value: c ? c.department : 'mini_bar', hint: 'يحدد أي قسم (بار/أركيلة) يستلم الطلب'}],
+    openForm(c ? 'تعديل القسم' : 'قسم جديد', [
+      {name: 'name', label: 'اسم القسم', required: true, value: c && c.name},
+      {name: 'emoji', label: 'إيموجي القسم', value: c && c.emoji || '📦', placeholder: 'مثال: 🥤'},
+      {name: 'department', label: 'نوع القسم', type: 'select', options: [['mini_bar', 'مشروبات وحلويات'], ['hookah', 'أركيلة']], value: c ? c.department : 'mini_bar', hint: 'يحدد أي قسم يستلم الطلب'}],
       async v => { if (c) await PATCH('/api/categories/' + c.id, v); else await POST('/api/categories', v); toast('تم الحفظ', 'ok'); again(); });
   }
   const secCard = h('div', {class: 'card'}, h('div', {class: 'row sb'}, h('h3', {}, 'الأقسام'), can('products', 'create') ? btn('+ قسم', () => sectionForm(null), 'sm') : null),
     h('div', {class: 'sec-list'}, ca.categories.length ? ca.categories.map(c => h('div', {class: 'sec-row'},
-      h('div', {class: 'sec-nm'}, h('b', {}, c.name), h('small', {class: 'muted'}, `${deptOf(c.department)} · ${num(c.n, 0)} صنف`)),
+      h('div', {class: 'sec-nm'}, h('b', {}, `${c.emoji || '📦'} ${c.name}`), h('small', {class: 'muted'}, `${deptOf(c.department)} · ${num(c.n, 0)} صنف`)),
       can('products', 'edit') ? btn('تعديل', () => sectionForm(c), 'sm') : null,
       can('products', 'delete') ? btn('حذف', () => c.n ? toast(`بهذا القسم ${c.n} صنف. انقلها لقسم ثاني أو احذفها أولاً.`, 'err') : confirmBox(`حذف القسم «${c.name}»؟`, async () => { await act(() => DEL('/api/categories/' + c.id)); again(); }), 'sm') : null)) : h('div', {class: 'muted'}, 'لا توجد أقسام.')));
   const cols = [{t: '', f: r => prodSrc(r) ? h('span', {class: 'pthumb'}, h('img', {src: prodSrc(r), alt: '', loading: 'lazy'})) : ''}, {t: 'المنتج', k: 'name'}, {t: 'القسم', f: r => r.category_name || '—'}, {t: 'السعر', f: r => money(r.price)}];
