@@ -9,7 +9,7 @@
 <path d="M64 12 105 29v31c0 24-15 42-41 54C38 102 23 84 23 60V29z" fill="url(#glass)"/>
 <g fill="none" stroke="#f4fbff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)">
  <path d="M43 39v49"/>
- <path d="m57 39 21 49 21-49"/>
+ <path d="M78 39a24 24 0 1 0 0 48a24 24 0 1 0 0-48M91 78l13 13"/>
 </g>
 <path d="M34 25h60" stroke="#fff" stroke-opacity=".32" stroke-width="2" stroke-linecap="round"/>
 <circle cx="101" cy="19" r="3" fill="#22d3ee"/>
