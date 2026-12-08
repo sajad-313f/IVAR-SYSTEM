@@ -67,7 +67,10 @@ page('home', {title: 'الرئيسية', icon: '🏠', perm: ['dashboard', 'view
 page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async render(root) {
   let tab = 'open', reg = null;
   const head = h('div', {}), list = h('div', {});
-  async function loadReg() { reg = (await GET('/api/register')).register; drawHead(); }
+  async function loadReg() {
+    reg = can('checkout', 'view') ? (await GET('/api/register')).register : null;
+    drawHead();
+  }
   function drawHead() {
     clear(head);
     if (!reg) head.append(h('div', {class: 'note'}, 'الصندوق مغلق. افتح الصندوق لاستلام الدفعات. ', can('checkout', 'create') ? btn('فتح الصندوق', () => openForm('فتح الصندوق', [{name: 'opening_amount', label: 'الرصيد الافتتاحي (نقداً)', type: 'number', value: 0}], async v => { await POST('/api/register/open', v); loadReg(); }), 'sm pri') : null));
