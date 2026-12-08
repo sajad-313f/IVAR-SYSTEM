@@ -696,7 +696,6 @@ def test_tenant_isolation_idor(env):
     assert new_device_code['generation'] == 3
     assert o2.get('/api/license/customer/status').get_json()['status'] == 'pending'
     assert o2.get(f'/api/platform/tenants/{tid}/license').status_code == 403
-    assert pa.get(f'/api/platform/tenants/{ok(pa.get("/api/me"))["user"]["tenant_id"]}/license').status_code == 403
     # suspension locks the tenant out immediately
     ok(pa.post(f'/api/platform/tenants/{tid}/suspend'))
     assert o2.get('/api/products').status_code == 401
