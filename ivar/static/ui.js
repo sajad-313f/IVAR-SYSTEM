@@ -244,7 +244,7 @@ const brandEl = name => {
   }
   return brand;
 };
-const FEATURES =const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
+const FEATURES = ['خريطة صالة حيّة', 'كاشير سريع', 'مخزون ووصفات', 'رواتب وأداء الموظفين', 'مساعد يقرأ بياناتك', 'سجل تدقيق كامل'];
 function authShell(title, ...body) {
   const loginArtwork = h('section', {class: 'home-gaming-hero login-home-hero'},
     h('div', {class: 'login-energy-orb login-energy-orb-one', 'aria-hidden': 'true'}),
