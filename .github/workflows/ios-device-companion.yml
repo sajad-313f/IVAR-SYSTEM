@@ -4,17 +4,19 @@ on:
   pull_request:
     paths:
       - "ios-device-companion/**"
+      - ".github/workflows/ios-device-companion.yml"
   push:
     branches: [main]
     paths:
       - "ios-device-companion/**"
+      - ".github/workflows/ios-device-companion.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
-  build-ios-simulator:
+  build-ios:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,13 +27,30 @@ jobs:
             -scheme IVARDevice \
             -sdk iphonesimulator \
             -configuration Debug \
-            -derivedDataPath /tmp/ivar-device-derived \
+            -derivedDataPath /tmp/ivar-device-simulator \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Build IVAR Device for physical iPad architecture (unsigned)
+        run: |
+          xcodebuild \
+            -project ios-device-companion/IVARDevice.xcodeproj \
+            -scheme IVARDevice \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath /tmp/ivar-device-iphoneos \
             CODE_SIGNING_ALLOWED=NO \
             build
       - name: Upload simulator build
         uses: actions/upload-artifact@v4
         with:
           name: ivar-device-ipad-simulator
-          path: /tmp/ivar-device-derived/Build/Products/Debug-iphonesimulator/IVARDevice.app
+          path: /tmp/ivar-device-simulator/Build/Products/Debug-iphonesimulator/IVARDevice.app
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload unsigned iPad device build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ivar-device-ipad-unsigned
+          path: /tmp/ivar-device-iphoneos/Build/Products/Release-iphoneos/IVARDevice.app
           if-no-files-found: error
           retention-days: 14
