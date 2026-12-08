@@ -389,15 +389,14 @@ def users_create():
     if role not in ('manager', 'employee', 'cashier', 'developer_super_admin'):
         raise ApiError('الدور غير صالح')
     job = None
-    if role == 'cashier':                       # a cashier is an employee account that may also take payment
-        role, job = 'employee', 'cashier'
+    if role in ('employee', 'cashier'):
+        job = 'cashier' if role == 'cashier' else 'employee'
+        role = 'employee'
     if role == 'developer_super_admin' and g.user['role'] not in ('owner', 'developer_super_admin'):
         raise ApiError('غير مسموح', 403)
     name = (d.get('full_name') or '').strip()
     if len(name) < 3:
         raise ApiError('الاسم مطلوب (الاسم الثلاثي للموظف)')
-    if role == 'employee' and len(name.split()) < 3:
-        raise ApiError('الموظف يدخل بالاسم الثلاثي: أدخل ثلاث كلمات على الأقل')
     email = valid_email(d['email']) if (d.get('email') or role != 'employee') else None
     if email and qone('SELECT id FROM users WHERE lower(email)=?', (email,)):
         raise ApiError('البريد مستخدم')
@@ -405,7 +404,7 @@ def users_create():
     if role == 'employee':
         pw = d.get('password')
         validate_password(pw, T(), 'employee')
-        must = 1
+        must = 0
     else:
         pw = secrets.token_urlsafe(24)
         must = 1
@@ -485,7 +484,7 @@ def users_reset_pw(uid):
         raise ApiError('يستخدم هذا الحساب "نسيت كلمة المرور" عبر بريده', 403)
     pw = body().get('password')
     validate_password(pw, u['tenant_id'], u['role'])
-    run('UPDATE users SET password_hash=?,must_change_password=1,failed_logins=0,locked_until=NULL WHERE id=?',
+    run('UPDATE users SET password_hash=?,must_change_password=0,failed_logins=0,locked_until=NULL WHERE id=?',
         (hash_pw(pw), uid))
     revoke_user_sessions(uid)
     audit('user_password_reset', 'user', uid)
@@ -515,6 +514,8 @@ def perms_set(uid):
     u = _manageable(uid)
     if u['role'] in ('owner', 'developer_super_admin'):
         raise ApiError('صلاحيات هذا الحساب كاملة ولا تُعدَّل', 403)
+    if u['role'] == 'employee':
+        raise ApiError('صلاحيات الموظف والكاشير ثابتة حسب نوع الحساب ولا يمكن توسيعها يدوياً', 403)
     d = body().get('perms')
     if not isinstance(d, dict):
         raise ApiError('الصلاحيات غير صالحة')

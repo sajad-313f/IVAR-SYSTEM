@@ -191,7 +191,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '38';   // bump with sw.js VER when the interface changes
+const UI_VER = '41';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => {
   const viewport = h('div', {class: 'brand-marquee-viewport', 'aria-label': 'اسم النظام والتاريخ والوقت'});

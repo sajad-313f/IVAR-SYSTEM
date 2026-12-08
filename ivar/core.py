@@ -248,9 +248,9 @@ ROLE_DEFAULTS = {
     'kitchen': {'view', 'edit'}, 'bookings': {'view', 'create', 'edit'}, 'tournaments': {'view'},
 }
 # an employee account only takes orders for the customer at the tables (and clocks in/out): no dashboard, kitchen, bookings, tournaments,
-# customers or catalogue pages. The manager can still grant more per person from «المستخدمون».
+# customers or catalogue management. Employee and cashier permissions are fixed by account type.
 EMPLOYEE_DEFAULTS = {'sessions': {'view', 'create', 'edit'}, 'devices': {'view'}, 'pos': {'view', 'create'}, 'products': {'view'}}
-JOBS = {'cashier': 'كاشير'}                     # an employee account can be a cashier: it may also take payment (module «checkout»)
+JOBS = {'employee': 'موظف', 'cashier': 'كاشير'}
 CASHIER_EXTRA = {'checkout': {'view', 'create'}}
 ROLES = {'owner': 'المالك', 'developer_super_admin': 'مطوّر النظام (Super Admin)', 'manager': 'مدير',
          'employee': 'موظف', 'platform_super_admin': 'مشرف المنصة'}
@@ -271,12 +271,16 @@ def perms_of(user):
     elif user['role'] == 'platform_super_admin':
         # Platform administrators manage customer tenants, not a customer's business data.
         return {}
-    else:
-        base = EMPLOYEE_DEFAULTS if user['role'] == 'employee' else ROLE_DEFAULTS
-        p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in base.items()}
-        if user.get('perm_mode') != 'custom' and user['role'] == 'employee' and user.get('job') == 'cashier':
+    elif user['role'] == 'employee':
+        # Staff accounts have fixed, non-escalating profiles. Department and job title
+        # never grant permissions; only the explicit account type (job) does.
+        p = {m: set(a) for m, a in EMPLOYEE_DEFAULTS.items()}
+        if user.get('job') == 'cashier':
             for m, a in CASHIER_EXTRA.items():
                 p.setdefault(m, set()).update(a)
+    else:
+        base = ROLE_DEFAULTS
+        p = {} if user.get('perm_mode') == 'custom' else {m: set(a) for m, a in base.items()}
         for r in qall('SELECT module,actions FROM user_permissions WHERE user_id=?', (user['id'],)):
             if r['module'] in MODULES:
                 p.setdefault(r['module'], set()).update(a for a in r['actions'].split(',') if a in ACTIONS)
@@ -665,6 +669,10 @@ def init_app(app):
                 raise ApiError('هذه الصفحة غير متاحة أثناء معاينة نسخة الزبون', 403)
             if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path != '/api/platform/preview/exit':
                 raise ApiError('المعاينة للقراءة فقط ولا تسمح بتغيير بيانات الزبون', 403)
+        # Staff may change only their own password; profile, email and session-management APIs stay owner-only.
+        if (g.user and g.user['role'] == 'employee' and request.path.startswith('/api/account/')
+                and request.path != '/api/account/password'):
+            raise ApiError('هذا القسم غير متاح لحساب الموظف أو الكاشير', 403)
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.path not in PUBLIC_POST:
             if g.user and not hmac.compare_digest(request.headers.get('X-CSRF-Token', ''), g.sess['csrf']):
                 raise ApiError('رمز الحماية غير صالح، أعد تحميل الصفحة', 403)
