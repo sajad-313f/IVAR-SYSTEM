@@ -639,7 +639,7 @@ def _tenant_license_request_guard():
             return
         raise ApiError('نسخة الصالة غير مفعّلة على جهاز. أدخل كود التفعيل من قسم الترخيص.', 402,
                        tenant_license_required=True)
-    if path in {'/api/license/customer/status', '/api/logout'}:
+    if path in {'/api/license/customer/status', '/api/status', '/api/logout'}:
         return
     try:
         public_value = request.headers.get('X-IVAR-Device-Public-Key', '')
