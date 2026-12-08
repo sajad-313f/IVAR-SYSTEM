@@ -115,11 +115,12 @@ def dashboard():
         out['week'] = [summary(d, d) for d in [(local_now() - timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6, -1, -1)]]
         if has('products', 'view'):
             out['top_products'] = top_products(*day_range(today, today), limit=5)
-        hrs = [0] * 24       # completed orders per Baghdad hour over the last 14 days (UTC+3, no DST)
-        for r in qall("SELECT CAST(substr(completed_at,12,2) AS INTEGER) hh,COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('completed','refunded') "
-                      "AND completed_at>=? GROUP BY hh", (t, iso(now_dt() - timedelta(days=14)))):
-            hrs[(r['hh'] + 3) % 24] += r['c']
-        out['hours'] = hrs
+        if has('pos', 'view'):
+            hrs = [0] * 24       # completed orders per Baghdad hour over the last 14 days (UTC+3, no DST)
+            for r in qall("SELECT CAST(substr(completed_at,12,2) AS INTEGER) hh,COUNT(*) c FROM orders WHERE tenant_id=? AND status IN ('completed','refunded') "
+                          "AND completed_at>=? GROUP BY hh", (t, iso(now_dt() - timedelta(days=14)))):
+                hrs[(r['hh'] + 3) % 24] += r['c']
+            out['hours'] = hrs
     if has('bookings', 'view'):
         out['pending_bookings'] = qone("SELECT COUNT(*) c FROM reservations WHERE tenant_id=? AND status='pending' AND starts_at IS NOT NULL", (t,))['c']
     if has('marketing', 'view'):
@@ -138,6 +139,8 @@ def rep_summary():
     s = summary(d1, d2)
     if has('suppliers', 'view'):
         s['supplier_liabilities'] = sum(supplier_balance(r['id']) for r in qall('SELECT id FROM suppliers WHERE tenant_id=?', (T(),)))
+    s['registers'] = []
+    s['by_method'] = {}
     if has('checkout', 'view'):
         s['registers'] = qall("SELECT r.*,u.full_name cashier FROM cash_registers r JOIN users u ON u.id=r.user_id WHERE r.tenant_id=? "
                               "AND r.opened_at>=? AND r.opened_at<? ORDER BY r.id DESC", (T(), *day_range(d1, d2)))
