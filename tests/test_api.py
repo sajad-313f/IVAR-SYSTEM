@@ -132,6 +132,7 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     assert sj['user']['role_label'] == 'موظف'
     assert staff.get('/api/devices').status_code == 200
     assert staff.get('/api/account/sessions').status_code == 403
+    assert staff.get('/api/register').status_code == 403
     assert staff.post('/api/orders').status_code == 403  # employee accounts open orders only from a table
     assert staff.put('/api/users/1/permissions', {'perms': {'checkout': ['create']}}).status_code == 403
     # A staff member may change their own permanent password without a forced first-login reset.
