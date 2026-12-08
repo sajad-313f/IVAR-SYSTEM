@@ -11,7 +11,7 @@ const allowed = id => {
   if (state.user.role === 'platform_super_admin') return id === 'account';
   // Staff receive a dedicated, minimal workspace. Department and job title never expand access.
   if (state.user.role === 'employee') {
-    if (id === 'account') return false;
+    if (state.user.role === 'employee' && id === 'account') return false;
     if (id === 'lounge') return can('sessions', 'view') && can('devices', 'view');
     if (id === 'pos') return state.user.job === 'cashier' && can('checkout', 'create');
     return false;
