@@ -76,7 +76,6 @@ async function signWithDevice(message) {
   } finally { clearTimeout(timer); }
 }
 async function deviceProofHeaders(method, url, bodyHash) {
-  try {
     const now = Date.now();
     if (!localDeviceIdentity || now - localDeviceIdentityAt > 30000) {
       localDeviceIdentity = await getDeviceIdentity();
@@ -91,7 +90,6 @@ async function deviceProofHeaders(method, url, bodyHash) {
     return {'X-IVAR-Device-Algorithm':localDeviceIdentity.algorithm || 'Ed25519',
       'X-IVAR-Device-Public-Key':localDeviceIdentity.public_key, 'X-IVAR-Device-Signature':signature,
       'X-IVAR-Device-Timestamp':timestamp, 'X-IVAR-Device-Nonce':nonce};
-  } catch (e) { return {}; }
 }
 async function api(method, url, data) {
   const o = {method, headers: {}, credentials: 'same-origin'};
