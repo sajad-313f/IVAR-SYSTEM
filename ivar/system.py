@@ -314,8 +314,9 @@ def platform_licenses_list():
         'SELECT t.id,t.name,t.slug,t.status tenant_status,l.status license_status,l.generation,'
         'l.active_device_label,l.active_device_id,l.activated_at,l.last_seen_at '
         'FROM tenants t LEFT JOIN tenant_licenses l ON l.tenant_id=t.id '
-        'WHERE NOT EXISTS (SELECT 1 FROM platform_operators po JOIN users u ON u.id=po.user_id '
-        'WHERE u.tenant_id=t.id) ORDER BY t.name,t.id'
+        'WHERE (? IS NULL OR t.id<>?) AND NOT EXISTS (SELECT 1 FROM platform_operators po JOIN users u ON u.id=po.user_id '
+        'WHERE u.tenant_id=t.id) ORDER BY t.name,t.id',
+        (g.user.get('tenant_id'), g.user.get('tenant_id'))
     )
     return jsonify({'licenses': rows})
 
