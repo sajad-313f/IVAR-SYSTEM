@@ -294,7 +294,7 @@ def tenants_list():
     for r in rows:
         r['users'] = qone('SELECT COUNT(*) c FROM users WHERE tenant_id=?', (r['id'],))['c']
         r['devices'] = qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (r['id'],))['c']
-    return jsonify({'tenants': rows, 'plans': PLANS})
+    for r in rows:\n        r['features'] = {x['feature_key']: bool(x['enabled']) for x in qall('SELECT feature_key,enabled FROM tenant_features WHERE tenant_id=?', (r['id'],))}\n    return jsonify({'tenants': rows, 'plans': PLANS})
 
 
 @bp.patch('/platform/tenants/<int:tid>')
@@ -340,6 +340,23 @@ def tenants_create():
     audit('tenant_create', 'tenant', tid, new={'name': name, 'slug': slug}, tenant_id=None)
     return jsonify({'id': tid, 'setup_link': None if sent else link})
 
+
+@bp.put('/platform/tenants/<int:tid>/features')
+@platform_only
+def tenants_features_update(tid):
+    if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
+        raise ApiError('غير موجود', 404)
+    d = body()
+    allowed = {'assistant', 'maintenance', 'audit', 'branches', 'tournaments', 'marketing', 'inventory', 'payroll'}
+    features = d.get('features')
+    if not isinstance(features, dict) or any(k not in allowed or not isinstance(v, bool) for k, v in features.items()):
+        raise ApiError('قائمة المميزات غير صالحة')
+    for key, enabled in features.items():
+        run('INSERT INTO tenant_features(tenant_id,feature_key,enabled,updated_at) VALUES(?,?,?,?) '
+            'ON CONFLICT(tenant_id,feature_key) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at',
+            (tid, key, int(enabled), now()))
+    audit('tenant_features', 'tenant', tid, new=features, tenant_id=None)
+    return jsonify({'ok': True})
 
 @bp.post('/platform/tenants/<int:tid>/<action>')
 @platform_only
