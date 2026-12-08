@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, g, jsonify, request
 
 from .core import (TZ, ApiError, T, audit, body, client_ip, has, iso, local_now, need, now, now_dt, own, parse, qall, qone,
-                   rate_limit, require_tenant_feature, run, setting, to_int, today_local)
+                   rate_limit, require_feature, require_tenant_feature, run, setting, to_int, today_local)
 from .ops import DEPTS, _order, clean, norm_birthday, recalc
 
 bp = Blueprint('venue', __name__, url_prefix='/api')
@@ -670,6 +670,7 @@ def _rng():
 @bp.get('/reports/devices')
 @need('reports', 'view')
 def rep_devices():
+    require_feature('devices')
     from .ops import active_seconds
     _, _, a, b = _rng()
     out = {r['id']: {**r, 'sessions': 0, 'seconds': 0, 'revenue': 0} for r in
@@ -690,6 +691,7 @@ def rep_devices():
 @bp.get('/reports/staff')
 @need('reports', 'view')
 def rep_staff():
+    require_feature('employees')
     _, _, a, b = _rng()
     rows = qall("SELECT u.id,u.full_name,COUNT(o.id) orders,COALESCE(SUM(o.total),0) sales,COALESCE(SUM(o.discount+o.points_discount),0) discounts "
                 "FROM orders o JOIN users u ON u.id=o.user_id WHERE o.tenant_id=? AND o.status IN ('completed','refunded') AND o.completed_at>=? AND o.completed_at<? "
@@ -704,6 +706,7 @@ def rep_staff():
 @bp.get('/reports/departments')
 @need('reports', 'view')
 def rep_departments():
+    require_feature('pos')
     _, _, a, b = _rng()
     rows = qall("SELECT i.department,SUM(i.qty*i.price) sales,SUM(i.qty*i.cost) cost FROM order_items i JOIN orders o ON o.id=i.order_id "
                 "WHERE o.tenant_id=? AND o.status IN ('completed','refunded') AND o.completed_at>=? AND o.completed_at<? GROUP BY i.department", (T(), a, b))
