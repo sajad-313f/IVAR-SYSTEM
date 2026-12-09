@@ -1314,33 +1314,3 @@ html,body{min-width:0}
   .side .brand img{flex:0 0 38px;width:38px;height:38px}
   .side .brand-marquee-viewport{flex:0 0 30px;width:100%;height:30px}
 }
-
-
-/* v57 correction: retain the existing fiery welcome style; style only the wrapper and developer credit. */
-.auth.login-water-stage .login-welcome-block{
-  position:relative;z-index:2;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;width:100%;
-  margin:0 auto;padding:0 14px;box-sizing:border-box;
-}
-.auth.login-water-stage .login-welcome-block .login-welcome-slogan{
-  /* Keep the pre-existing loginWelcomeFire treatment unchanged. */
-  margin:7px auto 10px;
-}
-.auth.login-water-stage .login-developer-credit{
-  display:flex;align-items:center;justify-content:center;gap:9px;
-  min-height:27px;padding:3px 16px;border-radius:999px;
-  color:#f5e8bd;
-  background:linear-gradient(90deg,rgba(15,23,42,.15),rgba(251,191,36,.1),rgba(15,23,42,.15));
-  border:1px solid rgba(251,191,36,.3);
-  box-shadow:0 0 13px rgba(251,191,36,.1),inset 0 1px 0 rgba(255,255,255,.08);
-  font-size:13px;font-weight:700;letter-spacing:.15px;
-}
-.auth.login-water-stage .login-developer-label{color:rgba(219,226,245,.78);font-weight:600}
-.auth.login-water-stage .login-developer-credit strong{
-  color:#ffe6a3;font-size:15px;font-weight:900;letter-spacing:.5px;
-  text-shadow:0 0 7px rgba(251,191,36,.65),0 0 15px rgba(251,191,36,.3);
-}
-.auth.login-water-stage .login-developer-line{
-  width:18px;height:1px;background:linear-gradient(90deg,transparent,#fbbf24);
-  box-shadow:0 0 7px rgba(251,191,36,.7);
-}
