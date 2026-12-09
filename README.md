@@ -164,13 +164,19 @@ Covered by `tests/test_venue.py` (35 tests there, 62 in total) and checked with 
 - **Register (الصندوق)**: a payment needs an open cashier shift. If it is closed, the payment screen now offers to open it on the spot (opening cash amount), instead of an error.
 - **Receipt**: invoice number, date, table, cashier, customer, every line, discount, points, total and payment methods. **Printing uses the browser's print dialog** (`window.print`, 72 mm layout). The system does not talk to a thermal/LAN printer directly: the device must have a printer available to its browser/OS (AirPrint on iOS, or a print service for the receipt printer). Not verified on real hardware.
 
-### Updating a Codespace (one command)
+### One system: `main` (updating a Codespace)
+
+`main` is the only version of the system. Every change is merged into it, nothing else is ever deployed, and a Codespace is always updated *to* it. To update, **type by hand** in the Codespace terminal:
 
 ```
-git fetch origin main && git reset --hard origin/main && bash .devcontainer/update.sh
+bash .devcontainer/update.sh
 ```
 
-It replaces the code only (the database in `instance/` is untouched), restarts the server (gunicorn or the python fallback) and prints the running build. The same build number (`app version.git commit`) is shown under the login screen and in the menu, next to the interface version, so a stale server or a stale browser tab is visible at a glance.
+It fetches `main`, switches to it, installs the libraries into the project's `.venv`, and **restarts both programs on the new code**: the system (port 8000) and the activation-code console (port 8800). Then it prints the running build for each. The database (`instance/`) and the vendor key (`vendor_data/`) are never touched.
+
+Startup rules (`.devcontainer/start.sh`, run when the Codespace starts or is opened): the system always starts **first**; the code console starts after it and a console problem is only reported, it can never stop the system from starting; two simultaneous starts (the Codespace runs the script twice) end with exactly one copy of each program.
+
+The build number appears under the login screen and in «المزيد»; after an update close the browser tab and open it again so the page is not served from the old cache. (The very first time after this change, if the old updater complains, run once: `git fetch origin main && git reset --hard origin/main && bash .devcontainer/update.sh`.)
 
 ## Login, sections, photos, till purchases, shift report, peak hours (v4–v5)
 
