@@ -191,7 +191,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '57';   // bump with sw.js VER when the interface changes
+const UI_VER = '58';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => {
   const viewport = h('div', {class: 'brand-marquee-viewport', 'aria-label': 'اسم النظام والتاريخ والوقت'});
@@ -267,9 +267,7 @@ function authShell(title, ...body) {
       h('p', {}, 'الجلسات والكاشير والمخزون والموظفون والتقارير بمكان واحد، بأرقام حقيقية وصلاحيات دقيقة.'),
       h('div', {class: 'chips'}, FEATURES.map(f => h('span', {class: 'chip'}, f)))),
     h('div', {class: 'auth-panel'}, h('div', {class: 'auth-card'}, h('h1', {}, title), body), h('div', {class: 'small muted login-build-info', style: 'text-align:center;margin-top:12px;direction:rtl'}, versionText()),
-      h('div', {class: 'login-welcome-block'},
-        h('div', {class: 'login-welcome-slogan', role: 'note'}, 'مرحبا بك في أقوى نظام محاسبة متكامل'),
-        h('div', {class: 'login-developer-credit'}, h('span', {class: 'login-developer-line'}), h('span', {class: 'login-developer-label'}, 'المطور'), h('strong', {}, 'سجاد')))));
+      h('div', {class: 'login-welcome-slogan', role: 'note'}, 'مرحبا بك في أقوى نظام محاسبة متكامل'));
   authScreen.addEventListener('pointerdown', event => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const bounds = authScreen.getBoundingClientRect();
