@@ -3,10 +3,14 @@
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "postCreateCommand": "bash .devcontainer/install.sh",
   "postStartCommand": "bash .devcontainer/start.sh",
-  "forwardPorts": [8000],
+  "forwardPorts": [8000, 8800],
   "portsAttributes": {
     "8000": {
       "label": "IVAR GAMING",
+      "onAutoForward": "notify"
+    },
+    "8800": {
+      "label": "IVAR Activation Codes",
       "onAutoForward": "notify"
     }
   },
