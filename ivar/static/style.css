@@ -1316,35 +1316,26 @@ html,body{min-width:0}
 }
 
 
-/* v57: premium welcome signature and developer credit on the login screen. */
+/* v57 correction: retain the existing fiery welcome style; style only the wrapper and developer credit. */
 .auth.login-water-stage .login-welcome-block{
-  position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;
-  gap:8px;width:100%;margin:7px auto 24px;padding:0 14px;box-sizing:border-box;
+  position:relative;z-index:2;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;width:100%;
+  margin:0 auto;padding:0 14px;box-sizing:border-box;
 }
 .auth.login-water-stage .login-welcome-block .login-welcome-slogan{
-  width:fit-content;max-width:100%;margin:0;padding:12px 22px;
-  color:#f8fbff;
-  background:linear-gradient(110deg,rgba(34,211,238,.13),rgba(124,58,237,.25),rgba(236,72,153,.13));
-  border:1px solid rgba(167,139,250,.62);
-  border-radius:18px;
-  text-shadow:0 0 8px rgba(34,211,238,.7),0 0 18px rgba(139,92,246,.65),0 2px 3px rgba(0,0,0,.75);
-  box-shadow:0 0 16px rgba(34,211,238,.14),0 0 28px rgba(139,92,246,.2),inset 0 1px 0 rgba(255,255,255,.13);
-  animation:loginWelcomeGlow 3.6s ease-in-out infinite alternate;
-}
-.auth.login-water-stage .login-welcome-block .login-welcome-slogan:after{
-  content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(115deg,transparent 18%,rgba(255,255,255,.28) 48%,transparent 76%);
-  background-size:220% 100%;animation:loginWelcomeShine 5s linear infinite;
+  /* Keep the pre-existing loginWelcomeFire treatment unchanged. */
+  margin:7px auto 10px;
 }
 .auth.login-water-stage .login-developer-credit{
   display:flex;align-items:center;justify-content:center;gap:9px;
-  min-height:27px;padding:2px 16px;border-radius:999px;
-  color:#f5e8bd;background:linear-gradient(90deg,rgba(15,23,42,.15),rgba(251,191,36,.1),rgba(15,23,42,.15));
-  border:1px solid rgba(251,191,36,.27);
-  box-shadow:0 0 13px rgba(251,191,36,.09),inset 0 1px 0 rgba(255,255,255,.08);
+  min-height:27px;padding:3px 16px;border-radius:999px;
+  color:#f5e8bd;
+  background:linear-gradient(90deg,rgba(15,23,42,.15),rgba(251,191,36,.1),rgba(15,23,42,.15));
+  border:1px solid rgba(251,191,36,.3);
+  box-shadow:0 0 13px rgba(251,191,36,.1),inset 0 1px 0 rgba(255,255,255,.08);
   font-size:13px;font-weight:700;letter-spacing:.15px;
 }
-.auth.login-water-stage .login-developer-label{color:rgba(219,226,245,.76);font-weight:600}
+.auth.login-water-stage .login-developer-label{color:rgba(219,226,245,.78);font-weight:600}
 .auth.login-water-stage .login-developer-credit strong{
   color:#ffe6a3;font-size:15px;font-weight:900;letter-spacing:.5px;
   text-shadow:0 0 7px rgba(251,191,36,.65),0 0 15px rgba(251,191,36,.3);
@@ -1352,13 +1343,4 @@ html,body{min-width:0}
 .auth.login-water-stage .login-developer-line{
   width:18px;height:1px;background:linear-gradient(90deg,transparent,#fbbf24);
   box-shadow:0 0 7px rgba(251,191,36,.7);
-}
-@keyframes loginWelcomeGlow{
-  from{filter:drop-shadow(0 0 3px rgba(34,211,238,.16));transform:translateY(0)}
-  to{filter:drop-shadow(0 0 10px rgba(139,92,246,.3));transform:translateY(-1px)}
-}
-@keyframes loginWelcomeShine{from{background-position:110% 0}to{background-position:-120% 0}}
-@media(prefers-reduced-motion:reduce){
-  .auth.login-water-stage .login-welcome-block .login-welcome-slogan,
-  .auth.login-water-stage .login-welcome-block .login-welcome-slogan:after{animation:none}
 }
