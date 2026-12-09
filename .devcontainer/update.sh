@@ -16,6 +16,7 @@ update_ivar() {
   echo "4/4 النسخة الشغّالة الآن:"
   echo -n "النظام: "; curl -s --max-time 5 "localhost:$PORT/healthz" || echo "غير شغّال"; echo
   echo -n "موقع الأكواد: "; curl -fs --max-time 5 -o /dev/null "http://localhost:${VENDOR_PORT:-8800}/" && echo "شغّال" || echo "غير شغّال (لا يؤثر على النظام)"
+  echo -n "المراقب (يعيد تشغيلهما تلقائياً إذا توقفا): "; pgrep -f '[w]atchdog[.]sh' >/dev/null 2>&1 && echo "شغّال" || echo "غير شغّال"
   echo "بالمتصفح: أغلق تبويب الموقع وافتحه من جديد، ويجب أن ترى نفس الرقم أسفل شاشة الدخول أو بقائمة «المزيد»."
 }
 update_ivar "$@"

@@ -44,6 +44,8 @@ start_main() {
       return 1
     fi
     stop_gracefully '[g]unicorn wsgi:app' "IVAR" || return 1
+  elif pgrep -f '[g]unicorn wsgi:app' >/dev/null 2>&1; then
+    stop_gracefully '[g]unicorn wsgi:app' "IVAR" || return 1        # running but not answering: replace it, never keep two
   fi
   export IVAR_SETUP_TOKEN="$(cat instance/SETUP_TOKEN.txt)"
   export IVAR_TRUST_PROXY=1
@@ -85,9 +87,19 @@ start_vendor() {
   return 1
 }
 
+start_watchdog() {           # the guard that brings either program back if it ever stops (see watchdog.sh); one copy only
+  [ "${IVAR_NO_WATCHDOG:-0}" = "1" ] && return 0
+  if [ "$RESTART" = "1" ] && pgrep -f '[w]atchdog[.]sh' >/dev/null 2>&1; then
+    pkill -f '[w]atchdog[.]sh' 2>/dev/null || true               # an update replaces the guard too, so no old code stays alive
+    for _ in $(seq 1 10); do pgrep -f '[w]atchdog[.]sh' >/dev/null 2>&1 || break; sleep 1; done
+  fi
+  setsid nohup bash .devcontainer/watchdog.sh >> instance/watchdog.log 2>&1 < /dev/null 9>&- &
+}
+
 start_main
 main_rc=$?
 if ! start_vendor; then
   echo "تنبيه: موقع الأكواد ما اشتغل، لكن النظام الرئيسي لا يتأثر. شغّله لاحقاً بـ: bash .devcontainer/start.sh"
 fi
+start_watchdog
 exit "$main_rc"

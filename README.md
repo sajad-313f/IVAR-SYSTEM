@@ -176,6 +176,8 @@ It fetches `main`, switches to it, installs the libraries into the project's `.v
 
 Startup rules (`.devcontainer/start.sh`, run when the Codespace starts or is opened): the system always starts **first**; the code console starts after it and a console problem is only reported, it can never stop the system from starting; two simultaneous starts (the Codespace runs the script twice) end with exactly one copy of each program.
 
+**The guard (`.devcontainer/watchdog.sh`).** `start.sh` also starts a small guard (one copy only, restarted by every update). While the Codespace is running it checks every 20 seconds that both the system and the activation-code console answer, and starts whichever stopped. If a restart does not work it waits longer between tries (up to 5 minutes). Its log is `instance/watchdog.log`. It cannot keep the Codespace itself awake: a free Codespace stops after its idle timeout (30 minutes by default, 240 at most, set at github.com/settings/codespaces) and the free plan includes 120 core-hours a month, so a Codespace is for testing. Running 24/7 needs a PC that stays on in the lounge or a rented server.
+
 The build number appears under the login screen and in «المزيد»; after an update close the browser tab and open it again so the page is not served from the old cache. (The very first time after this change, if the old updater complains, run once: `git fetch origin main && git reset --hard origin/main && bash .devcontainer/update.sh`.)
 
 ## Login, sections, photos, till purchases, shift report, peak hours (v4–v5)
