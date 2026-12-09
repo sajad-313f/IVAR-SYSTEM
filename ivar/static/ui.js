@@ -267,7 +267,7 @@ function authShell(title, ...body) {
       h('p', {}, 'الجلسات والكاشير والمخزون والموظفون والتقارير بمكان واحد، بأرقام حقيقية وصلاحيات دقيقة.'),
       h('div', {class: 'chips'}, FEATURES.map(f => h('span', {class: 'chip'}, f)))),
     h('div', {class: 'auth-panel'}, h('div', {class: 'auth-card'}, h('h1', {}, title), body), h('div', {class: 'small muted login-build-info', style: 'text-align:center;margin-top:12px;direction:rtl'}, versionText()),
-      h('div', {class: 'login-welcome-slogan', role: 'note'}, 'مرحبا بك في أقوى نظام محاسبة متكامل'));
+      h('div', {class: 'login-welcome-slogan', role: 'note'}, 'مرحبا بك في أقوى نظام محاسبة متكامل')));
   authScreen.addEventListener('pointerdown', event => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const bounds = authScreen.getBoundingClientRect();
