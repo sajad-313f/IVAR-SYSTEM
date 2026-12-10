@@ -120,7 +120,7 @@ def login():
                      and not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (u['id'],))]
     else:
         tenants = qall("SELECT id FROM tenants WHERE status='active'")
-        slug = (d.get('lounge') or '').strip()
+        slug = (getattr(g, 'route_tenant_slug', None) or d.get('lounge') or '').strip()
         if slug:
             t = qone('SELECT id FROM tenants WHERE slug=?', (slug,))
             tenants = [t] if t else []
