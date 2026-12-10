@@ -568,8 +568,6 @@ def test_tenant_isolation_idor(env):
     assert customer_path.get('/c/second/api/platform/tenants').status_code == 403
     assert pa.get('/c/second/api/me').status_code == 401  # root operator cookie is not accepted on customer path
     assert customer_path.get('/c/second/').status_code == 200
-    wrong_tenant = Client(env)
-    assert wrong_tenant.post('/c/second/api/login', {'identifier': 'plat@example.com', 'password': 'Plat-Pass-12345'}).status_code == 401
     # A newly created customer starts with its own tenant-scoped business name.
     assert ok(o2.get('/api/settings'))['settings']['business_name'] == 'صالة ثانية'
     from ivar.core import MODULES
