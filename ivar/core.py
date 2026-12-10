@@ -556,7 +556,15 @@ def go_link(kind, token):
     if not base:
         current_app.logger.error('Cannot build an email link: set IVAR_BASE_URL to the public address of the site')
         return None
-    return f'{base}/go/{kind}/{token}'
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    customer = qone(
+        "SELECT tenants.slug FROM email_tokens "
+        "JOIN users ON users.id=email_tokens.user_id "
+        "JOIN tenants ON tenants.id=users.tenant_id "
+        "WHERE email_tokens.token_hash=? AND email_tokens.kind=? AND email_tokens.used_at IS NULL",
+        (digest, kind))
+    prefix = f"/c/{customer['slug']}" if customer else ""
+    return f'{base}{prefix}/go/{kind}/{token}'
 
 
 def send_link_email(to, subject, intro, button, kind, token, note='الرابط يعمل مرة واحدة فقط.'):
