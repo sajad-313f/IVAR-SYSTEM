@@ -358,7 +358,7 @@ def tenants_create():
 def tenant_delivery_link(tid):
     """Issue a fresh one-time owner setup/password-reset link for handing a customer copy over."""
     _protect_operator_tenant(tid)
-    tenant = qone('SELECT id,name,status FROM tenants WHERE id=?', (tid,))
+    tenant = qone('SELECT id,name,slug,status FROM tenants WHERE id=?', (tid,))
     if not tenant:
         raise ApiError('الصالة غير موجودة', 404)
     if tenant['status'] != 'active':
@@ -381,7 +381,7 @@ def tenant_delivery_link(tid):
           new={'owner_email': owner['email'], 'email_sent': bool(sent)}, tenant_id=None)
     return jsonify({'setup_link': link, 'email_sent': bool(sent), 'owner_email': owner['email'],
                     'owner_name': owner['full_name'], 'tenant_name': tenant['name'],
-                    'login_path': '/#/login', 'expires_hours': 72})
+                    'login_path': '/c/' + tenant['slug'] + '/', 'expires_hours': 72})
 
 
 @bp.post('/platform/tenants/<int:tid>/preview')
