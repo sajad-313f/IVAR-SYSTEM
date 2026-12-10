@@ -1334,3 +1334,22 @@ html,body{min-width:0}
   .login-home-hero .lounge-laptop{width:min(100%,230px)}
   .login-home-hero .laptop-screen{min-height:112px}
 }
+
+
+/* v62: compact the large outer login hero panel, keeping the laptop artwork intact. */
+.login-home-hero{
+  width:min(100%,420px);
+  min-height:0;
+  height:auto;
+  padding:10px 12px 14px;
+  gap:0;
+  align-content:center;
+}
+@media(max-width:620px){
+  .login-home-hero{
+    width:min(100%,420px);
+    min-height:0;
+    padding:9px 10px 12px;
+    gap:0;
+  }
+}
