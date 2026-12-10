@@ -59,7 +59,9 @@ def create_app(config=None):
         apps that drop the #fragment; it only forwards to the page that uses the token (nothing is consumed by this GET)."""
         if kind not in ('verify', 'reset', 'confirm-email') or not re.fullmatch(r'[A-Za-z0-9_-]{16,128}', token):
             abort(404)
-        r = redirect(f'/#/{kind}/{token}', code=302)
+        slug = request.environ.get('ivar.tenant_slug')
+        prefix = f'/c/{slug}' if slug else ''
+        r = redirect(f'{prefix}/#/{kind}/{token}', code=302)
         r.headers['Referrer-Policy'] = 'no-referrer'
         r.headers['Cache-Control'] = 'no-store'
         return r
