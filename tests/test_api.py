@@ -554,12 +554,22 @@ def test_tenant_isolation_idor(env):
     assert delivery['owner_email'] == 'o2@example.com'
     assert delivery['owner_name'] == 'Owner Two'
     assert delivery['tenant_name'] == 'صالة ثانية'
-    assert delivery['login_path'] == '/#/login'
+    assert delivery['login_path'] == '/c/second/'
     assert delivery['expires_hours'] == 72
     assert delivery['setup_link']
     o2 = Client(env)
     ok(o2.post('/api/password/reset', {'token': delivery['setup_link'].rsplit('/', 1)[1], 'new_password': 'Second-Pass-123'}))
     ok(o2.login('o2@example.com', 'Second-Pass-123'))
+    # The customer URL uses its own cookie and can never reuse the platform operator session.
+    customer_path = Client(env)
+    path_login = ok(customer_path.post('/c/second/api/login', {'identifier': 'o2@example.com', 'password': 'Second-Pass-123'}))
+    assert path_login['user']['is_platform_operator'] is False
+    assert customer_path.get('/c/second/api/me').status_code == 200
+    assert customer_path.get('/c/second/api/platform/tenants').status_code == 403
+    assert pa.get('/c/second/api/me').status_code == 401  # root operator cookie is not accepted on customer path
+    assert customer_path.get('/c/second/').status_code == 200
+    wrong_tenant = Client(env)
+    assert wrong_tenant.post('/c/second/api/login', {'identifier': 'plat@example.com', 'password': 'Plat-Pass-12345'}).status_code == 401
     # A newly created customer starts with its own tenant-scoped business name.
     assert ok(o2.get('/api/settings'))['settings']['business_name'] == 'صالة ثانية'
     from ivar.core import MODULES
