@@ -355,6 +355,9 @@ def reset():
     d = body()
     t = use_token(d.get('token'), 'password_reset')   # a failed check below rolls this back, so the link stays usable
     u = qone('SELECT * FROM users WHERE id=?', (t['user_id'],))
+    route_tenant_id = getattr(g, 'route_tenant_id', None)
+    if route_tenant_id is not None and u['tenant_id'] != route_tenant_id:
+        raise ApiError('رابط إعادة التعيين لا يخص هذه النسخة', 403)
     validate_password(d.get('new_password'), u['tenant_id'], u['role'])
     run('UPDATE users SET password_hash=?,must_change_password=0,failed_logins=0,locked_until=NULL '
         'WHERE id=?', (hash_pw(d['new_password']), u['id']))
