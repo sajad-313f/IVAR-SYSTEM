@@ -418,9 +418,17 @@ def erase_user(uid):
     revoke_user_sessions(uid)
 
 
+def session_cookie_name():
+    slug = request.environ.get('ivar.tenant_slug')
+    return ('ivar_session_' + slug) if slug else 'ivar_session'
+
+
 def set_cookie(resp, tok):
-    resp.set_cookie('ivar_session', tok, max_age=SESSION_DAYS * 86400, httponly=True,
-                    secure=not current_app.config['DEV'], samesite='Lax', path='/')
+    slug = request.environ.get('ivar.tenant_slug')
+    name = session_cookie_name()
+    path = ('/c/' + slug) if slug else '/'
+    resp.set_cookie(name, tok, max_age=SESSION_DAYS * 86400, httponly=True,
+                    secure=not current_app.config['DEV'], samesite='Lax', path=path)
 
 
 # ---------------------------------------------------------------- audit
@@ -649,16 +657,27 @@ def init_app(app):
         g.perms = {}
         g.preview_tenant_id = None
         g.preview_tenant_name = None
+        route_slug = request.environ.get('ivar.tenant_slug')
+        g.route_tenant_id = None
+        g.route_tenant_slug = route_slug
+        if route_slug:
+            route_tenant = qone("SELECT id,status FROM tenants WHERE slug=?", (route_slug,))
+            if not route_tenant or route_tenant['status'] != 'active':
+                raise ApiError('رابط نسخة الزبون غير صالح أو موقوف', 404)
+            g.route_tenant_id = route_tenant['id']
         if not request.path.startswith('/api/'):
             return
-        tok = request.cookies.get('ivar_session')
+        tok = request.cookies.get(session_cookie_name())
         if tok:
             h = hashlib.sha256(tok.encode()).hexdigest()
             s = qone('SELECT * FROM sessions WHERE token_hash=? AND revoked=0 AND expires_at>?', (h, now()))
             if s:
                 u = qone('SELECT * FROM users WHERE id=?', (s['user_id'],))
                 tn = qone('SELECT status FROM tenants WHERE id=?', (u['tenant_id'],)) if u and u['tenant_id'] else None
-                if u and u['status'] == 'active' and (tn is None or tn['status'] == 'active'):
+                route_ok = (not route_slug or
+                            (u and u['tenant_id'] == g.route_tenant_id and
+                             not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (u['id'],))))
+                if route_ok and u and u['status'] == 'active' and (tn is None or tn['status'] == 'active'):
                     g.user, g.sess, g.perms = u, s, perms_of(u)
                     run('UPDATE sessions SET last_seen=? WHERE id=?', (now(), s['id']))
         preview_token = request.headers.get('X-IVAR-Preview', '').strip()
