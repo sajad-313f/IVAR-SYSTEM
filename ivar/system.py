@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 
 from .core import (system_name, ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, send_link_email, now, now_dt,
-                   own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS, MODULES)
+                   own, public_base_url, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS, MODULES)
 from .hr import performance_data, period_range
 from .inventory import items_list
 from .reports import game_usage, peak_hours, summary, top_products
@@ -379,9 +379,12 @@ def tenant_delivery_link(tid):
         raise ApiError('تعذر إنشاء رابط التسليم. تحقق من إعداد عنوان الموقع العام على الخادم.', 503)
     audit('tenant_delivery_link', 'tenant', tid,
           new={'owner_email': owner['email'], 'email_sent': bool(sent)}, tenant_id=None)
+    login_path = '/c/' + tenant['slug'] + '/'
+    base = public_base_url()
+    customer_url = f'{base}{login_path}' if base else None
     return jsonify({'setup_link': link, 'email_sent': bool(sent), 'owner_email': owner['email'],
                     'owner_name': owner['full_name'], 'tenant_name': tenant['name'],
-                    'login_path': '/c/' + tenant['slug'] + '/', 'expires_hours': 72})
+                    'login_path': login_path, 'customer_url': customer_url, 'expires_hours': 72})
 
 
 @bp.post('/platform/tenants/<int:tid>/preview')
