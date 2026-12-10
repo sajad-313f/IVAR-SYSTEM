@@ -563,7 +563,8 @@ def go_link(kind, token):
         "SELECT tenants.slug FROM email_tokens "
         "JOIN users ON users.id=email_tokens.user_id "
         "JOIN tenants ON tenants.id=users.tenant_id "
-        "WHERE email_tokens.token_hash=? AND email_tokens.kind=? AND email_tokens.used_at IS NULL",
+        "WHERE email_tokens.token_hash=? AND email_tokens.kind=? AND email_tokens.used_at IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM platform_operators WHERE platform_operators.user_id=users.id)",
         (digest, token_kind))
     prefix = f"/c/{customer['slug']}" if customer else ""
     return f'{base}{prefix}/go/{kind}/{token}'
