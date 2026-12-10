@@ -555,10 +555,18 @@ def test_tenant_isolation_idor(env):
     assert delivery['owner_name'] == 'Owner Two'
     assert delivery['tenant_name'] == 'صالة ثانية'
     assert delivery['login_path'] == '/c/second/'
+    assert delivery['customer_url'].endswith('/c/second/')
     assert delivery['expires_hours'] == 72
-    assert delivery['setup_link']
+    assert '/c/second/go/reset/' in delivery['setup_link']
+    reset_token = delivery['setup_link'].rsplit('/', 1)[1]
+    redirect = customer_path = Client(env)
+    go = redirect.get('/c/second/go/reset/' + reset_token)
+    assert go.status_code == 302
+    assert go.headers['Location'].startswith('/c/second/#/reset/')
+    # A token for customer two cannot be redeemed through customer one's URL.
+    assert redirect.post('/c/main/api/password/reset', {'token': reset_token, 'new_password': 'Second-Pass-123'}).status_code == 403
+    ok(redirect.post('/c/second/api/password/reset', {'token': reset_token, 'new_password': 'Second-Pass-123'}))
     o2 = Client(env)
-    ok(o2.post('/api/password/reset', {'token': delivery['setup_link'].rsplit('/', 1)[1], 'new_password': 'Second-Pass-123'}))
     ok(o2.login('o2@example.com', 'Second-Pass-123'))
     # The customer URL uses its own cookie and can never reuse the platform operator session.
     customer_path = Client(env)
