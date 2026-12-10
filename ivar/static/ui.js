@@ -34,6 +34,8 @@ const METHODS = {cash: 'نقداً', card: 'بطاقة', zaincash: 'زين كا�
 
 /* ---------- api ---------- */
 async function api(method, url, data) {
+  const tenantPath = location.pathname.match(/^\\/c\\/([a-z0-9][a-z0-9_-]{1,47})(?:\\/|$)/);
+  if (tenantPath && url.startsWith('/api/')) url = '/c/' + tenantPath[1] + url;
   const o = {method, headers: {}, credentials: 'same-origin'};
   if (state.csrf) o.headers['X-CSRF-Token'] = state.csrf;
   const previewToken = sessionStorage.getItem('ivar_preview_token');
