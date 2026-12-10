@@ -1353,3 +1353,35 @@ html,body{min-width:0}
     gap:0;
   }
 }
+
+
+/* v63: reduce the large blue-purple lightning panel behind the login laptop. */
+.auth.login-water-stage .login-home-hero{
+  width:min(100%,350px);
+  max-width:350px;
+  min-height:0;
+  height:300px;
+  max-height:300px;
+  margin:8px auto 0;
+  padding:10px 12px 12px;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-end;
+  gap:0;
+}
+.auth.login-water-stage .login-home-hero .lounge-laptop{
+  width:min(100%,250px);
+  flex:0 0 auto;
+}
+@media(max-width:620px){
+  .auth.login-water-stage .login-home-hero{
+    width:min(100%,330px);
+    max-width:330px;
+    height:280px;
+    max-height:280px;
+    min-height:0;
+    padding:8px 10px 10px;
+  }
+  .auth.login-water-stage .login-home-hero .lounge-laptop{width:min(100%,230px)}
+}
