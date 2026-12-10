@@ -32,3 +32,8 @@ button.block{width:100%;margin-top:14px}
 #toast{position:fixed;inset-inline:16px;bottom:18px;display:none;background:#0c1a2e;border:1px solid var(--a);border-radius:12px;padding:11px 14px;z-index:9;text-align:center}
 #toast.err{border-color:var(--bad);color:#ffd5db}
 #toast.on{display:block}
+
+.chk{display:flex;gap:8px;align-items:center;margin:6px 0;font-weight:500}
+.chk input{width:auto;margin:0}
+.feat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:0 14px;margin-top:6px}
+.feat-grid[hidden]{display:none}

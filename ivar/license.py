@@ -28,7 +28,7 @@ from datetime import timedelta
 from flask import Blueprint, current_app, g, jsonify, request
 
 from . import ed25519
-from .core import ApiError, audit, body, check_pw, client_ip, norm_name, now, now_dt, owner_or_dev, parse, qone, rate_limit, require_feature, run
+from .core import MODULES, ApiError, audit, body, check_pw, client_ip, norm_name, now, now_dt, owner_or_dev, parse, qone, rate_limit, require_feature, run
 
 bp = Blueprint('license', __name__, url_prefix='/api/license')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,11 +53,41 @@ def canonical(d):
     return json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
 
 
-def make_code(seed, *, lid, gen, dev, venue, owner, srv='', iat=None):
-    """Vendor side: sign an activation code."""
+DEFAULT_BRAND = 'IVAR GAMING'
+BRAND_MAX = 40
+ALWAYS_ON = ('license',)      # the page where an update code is typed can never be switched off, or the copy could never be updated
+
+
+def clean_brand(s):
+    """The system name written in a code: one line, no control or direction characters."""
+    s = re.sub(r'[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+', ' ', str(s or ''))
+    return re.sub(r'\s+', ' ', s).strip()
+
+
+def make_code(seed, *, lid, gen, dev, venue, owner, srv='', iat=None, brand='', features=None, rev=0):
+    """Vendor side: sign an activation code.
+    Optional, all inside the signature (a customer cannot change them):
+      brand    the system name shown to this customer instead of «IVAR GAMING» (white label)
+      features the list of modules this customer has (None = all of them)
+      rev      update number: a newer code for the SAME device (same lid and gen) with a higher rev replaces the older one, so a new
+               feature is delivered by sending a code, with no device move."""
     payload = {'v': 1, 'lid': lid, 'gen': int(gen), 'dev': norm_device(dev), 'venue': venue.strip(), 'owner': owner.strip(), 'iat': iat or now()}
     if srv:
         payload['srv'] = srv.strip().rstrip('/')
+    b = clean_brand(brand)
+    if b:
+        if len(b) > BRAND_MAX:
+            raise ValueError('brand')
+        payload['brand'] = b
+    if features is not None:
+        feats = sorted({str(x) for x in features})
+        if any(x not in MODULES for x in feats):
+            raise ValueError('features')
+        payload['feat'] = feats
+    if rev:
+        if type(rev) is not int or rev < 0:
+            raise ValueError('rev')
+        payload['rev'] = rev
     raw = canonical(payload)
     return f'{PREFIX}.{b64e(raw)}.{b64e(ed25519.sign(seed, DOMAIN_CODE + raw))}'
 
@@ -79,10 +109,22 @@ def read_code(code, pub):
     if not ed25519.verify(pub, DOMAIN_CODE + raw, sig):
         raise ValueError('signature')
     ok = (isinstance(payload, dict) and payload.get('v') == 1 and isinstance(payload.get('gen'), int) and payload['gen'] >= 1
-          and all(isinstance(payload.get(k), str) and payload[k].strip() for k in ('lid', 'dev', 'venue', 'owner', 'iat')))
+          and all(isinstance(payload.get(k), str) and payload[k].strip() for k in ('lid', 'dev', 'venue', 'owner', 'iat'))
+          and _optional_ok(payload))
     if not ok:
         raise ValueError('format')
     return payload
+
+
+def _optional_ok(p):
+    b, f, r = p.get('brand'), p.get('feat'), p.get('rev')
+    return ((b is None or (isinstance(b, str) and 1 <= len(clean_brand(b)) <= BRAND_MAX))
+            and (f is None or (isinstance(f, list) and len(f) <= 200 and all(isinstance(x, str) for x in f)))
+            and (r is None or (type(r) is int and 0 <= r < 10 ** 6)))
+
+
+def rev_of(p):
+    return (p or {}).get('rev') or 0
 
 
 def norm_device(s):
@@ -249,6 +291,28 @@ def current():
     return {'state': 'active', 'payload': p, 'row': r}
 
 
+def brand():
+    """The system name for this copy: the one signed into its activation code, otherwise «IVAR GAMING» (the owner's own system has no code)."""
+    try:
+        c = current()
+    except Exception:  # noqa: BLE001  (no database / outside a request)
+        return DEFAULT_BRAND
+    return (clean_brand(c['payload'].get('brand')) if c['state'] == 'active' else '') or DEFAULT_BRAND
+
+
+def disabled_features():
+    """Modules this copy does NOT have, according to the signed code. Empty when the copy has no code (the owner's system), when the
+    code has no feature list (every module), or for the modules that are always on."""
+    try:
+        c = current()
+    except Exception:  # noqa: BLE001
+        return set()
+    feat = c['payload'].get('feat') if c['state'] == 'active' else None
+    if feat is None:
+        return set()
+    return {m for m in MODULES if m not in feat and m not in ALWAYS_ON}
+
+
 STATE_TEXT = {
     'unconfigured': 'نسخة تطوير/تجربة (غير مقفلة).',
     'inactive': 'النسخة غير مفعّلة. أدخل كود التفعيل الذي استلمته.',
@@ -264,7 +328,9 @@ def summary(detail=False):
     c = current()
     st, p, r = c['state'], c['payload'], c['row'] or {}
     out = {'enforced': st != 'unconfigured', 'state': st, 'active': st in ('active', 'unconfigured'), 'device_code': device_code() if st != 'unconfigured' else None,
-           'message': STATE_TEXT[st], 'suspended': suspended()}
+           'message': STATE_TEXT[st], 'suspended': suspended(),
+           'brand': (clean_brand(p.get('brand')) if st == 'active' else '') or DEFAULT_BRAND,
+           'restricted': bool(st == 'active' and p.get('feat') is not None)}
     if st == 'unconfigured' and out['suspended']:
         out['message'] = 'أكواد التفعيل موقوفة مؤقتاً: النسخة تعمل بدون كود.'
     if st == 'active':
@@ -272,7 +338,7 @@ def summary(detail=False):
         if not detail and not qone('SELECT 1 FROM users LIMIT 1'):
             out['owner'] = p['owner']              # only until the account exists: the setup screen shows the registered names
         if detail:
-            out.update(owner=p['owner'], lid=p['lid'], gen=p['gen'], issued_at=p['iat'], activated_at=r.get('activated_at'),
+            out.update(owner=p['owner'], lid=p['lid'], gen=p['gen'], rev=rev_of(p), features=p.get('feat'), issued_at=p['iat'], activated_at=r.get('activated_at'),
                        online_check=bool(p.get('srv')), last_check_at=r.get('last_check_at'), last_check_status=r.get('last_check_status'))
     elif st in ('wrong_device', 'revoked', 'released') and r.get('venue'):
         out['venue'] = r['venue']
@@ -302,6 +368,8 @@ def gate():
     if c['state'] != 'active':
         raise ApiError(STATE_TEXT[c['state']], 402, license_required=True, license_state=c['state'])
     p = c['payload']
+    if path.startswith('/api/platform/'):       # managing other customers is the vendor's own tool, never part of a sold copy
+        raise ApiError('هذه الصفحة غير متاحة في هذه النسخة', 403)
     if p.get('srv') and not current_app.testing:
         last = c['row'].get('last_check_at')
         if not last or now_dt() - parse(last) > CHECK_EVERY:
@@ -328,6 +396,7 @@ def activate(code):
     if norm_device(p['dev']) != norm_device(mine):
         raise ApiError(f'هذا الكود مخصص لجهاز آخر. الكود يشتغل على جهاز واحد فقط. رمز هذا الجهاز: {mine}. أرسله لمزوّد النظام ليعطيك كوداً لهذا الجهاز.', 403)
     r = _row()
+    updating = False
     if p['gen'] < (r['min_gen'] or 0):
         raise ApiError('هذا الكود أُلغي لأن النظام نُقل لجهاز آخر. اطلب كوداً جديداً.', 403)
     if r['revoked_at'] and r['gen'] is not None and p['gen'] <= r['gen']:
@@ -337,10 +406,12 @@ def activate(code):
         if cur and norm_device(cur['dev']) == norm_device(mine):        # a code that is working on this very device
             if cur['lid'] != p['lid']:
                 raise ApiError('هذه النسخة مفعّلة بترخيص آخر. انقلها أولاً (زر «نقل») ثم فعّلها من جديد.', 409)
-            if p['gen'] < cur['gen']:
+            if p['gen'] < cur['gen'] or (p['gen'] == cur['gen'] and rev_of(p) < rev_of(cur)):
                 raise ApiError('عندك كود أحدث مفعّل أصلاً.', 409)
+            updating = True
     venue_now, owner_now = _registered_names()          # a copy that already holds data must belong to the same lounge and owner
-    if venue_now is not None and (norm_name(venue_now) != norm_name(p['venue']) or (owner_now and norm_name(owner_now) != norm_name(p['owner']))):
+    # (an update of the licence that is already working here is identified by its licence number: the owner may have renamed the lounge since)
+    if venue_now is not None and not updating and (norm_name(venue_now) != norm_name(p['venue']) or (owner_now and norm_name(owner_now) != norm_name(p['owner']))):
         raise ApiError(f'الكود مسجّل باسم صالة «{p["venue"]}» والمالك «{p["owner"]}»، وهذي النسخة مسجّلة باسم «{venue_now}» والمالك «{owner_now}». '
                        'الكود لا يطابق الأسماء، راجع مزوّد النظام.', 403)
     run('INSERT OR IGNORE INTO license_state(id) VALUES(1)')
@@ -349,7 +420,8 @@ def activate(code):
         (clean_code(code), p['lid'], p['gen'], norm_device(p['dev']), p['venue'], p['owner'], p.get('srv'), p['iat'], now()))
     _verified.clear()
     if venue_now is not None:
-        audit('license_activate', 'license', p['lid'], new={'gen': p['gen'], 'venue': p['venue'], 'owner': p['owner']}, tenant_id=_tenant_id())
+        audit('license_activate', 'license', p['lid'], new={'gen': p['gen'], 'rev': rev_of(p), 'venue': p['venue'], 'owner': p['owner'], 'brand': p.get('brand'),
+                                                            'features': p.get('feat')}, tenant_id=_tenant_id())
     return p
 
 
@@ -437,7 +509,12 @@ def status():
 @bp.post('/activate')
 def do_activate():
     rate_limit('licact:' + client_ip(), 15, 600)
+    before = current()
+    prev = before['payload'] if before['state'] == 'active' else None
     p = activate(body().get('code'))
+    if prev and prev['lid'] == p['lid']:
+        return jsonify({'ok': True, 'updated': True, 'venue': p['venue'], 'owner': p['owner'], 'brand': clean_brand(p.get('brand')) or DEFAULT_BRAND,
+                        'message': 'تم تحديث النسخة (الاسم والمميزات). أعد فتح الصفحة لتظهر.'})
     return jsonify({'ok': True, 'venue': p['venue'], 'owner': p['owner'], 'message': 'تم تفعيل النسخة. ما يُطلب الكود مرة ثانية على هذا الجهاز.'})
 
 

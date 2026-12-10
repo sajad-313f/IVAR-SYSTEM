@@ -180,6 +180,16 @@ Startup rules (`.devcontainer/start.sh`, run when the Codespace starts or is ope
 
 The build number appears under the login screen and in «المزيد»; after an update close the browser tab and open it again so the page is not served from the old cache. (The very first time after this change, if the old updater complains, run once: `git fetch origin main && git reset --hard origin/main && bash .devcontainer/update.sh`.)
 
+### Selling a copy: the activation code carries the system name and the features
+
+Every sold copy runs the same `main`. What makes it that customer's system is **inside the signed activation code** (made in the code-issuing site, port 8800, `vendor/`):
+
+- **System name** (`brand`): shown instead of «IVAR GAMING» in the browser tab, the iPhone/iPad home-screen icon, the side menu and the emails. The lounge name is separate and the customer's owner still edits it in Settings.
+- **Features** (`feat`): the modules this customer has (sessions, cashier, payroll, …). The server refuses the others, even for the copy's own owner, and the menu hides them. «الترخيص» is always on, because that is where an update code is typed. Leaving the list as «كل المميزات» gives every module, including ones added later.
+- **Update number** (`rev`): to give an existing customer a new feature (or a new name), open «الزبائن» ← «تعديل الاسم والمميزات» ← «إصدار كود تحديث». The customer pastes it in «الترخيص» ← «تحديث الميزات بكود». Same device, same data, nothing moves. A newer code always wins; an older one is refused. Moving to another device keeps the name and features.
+
+The customer cannot edit any of this: changing one letter breaks the signature. A copy is only locked and branded when it is started with `IVAR_LICENSE=on` and holds the vendor public key (`ivar/license_pubkey.txt`, or the file named by `IVAR_LICENSE_PUBKEY_FILE`). The owner's own system is started without these, so it never changes. A sold copy also has no «الزبائن» (platform) area. Limit: the code is open source, so a programmer who holds the source can remove the check; keep the repository private when you sell.
+
 ## Login, sections, photos, till purchases, shift report, peak hours (v4–v5)
 
 Covered by `tests/test_venue.py` (57 tests in total, run with `python -m pytest tests -q`) and by real-browser clicks in Chromium (iPhone-sized and desktop). **Not yet tested on a real iPhone, a real printer, or a public production URL.**

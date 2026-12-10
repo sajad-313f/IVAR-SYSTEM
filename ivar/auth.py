@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from flask import Blueprint, current_app, g, jsonify, make_response, request
 
-from .core import (ACTIONS, ACTION_LABELS, JOBS, MODULES, ROLES, STATUSES, role_label, ApiError, T, audit, body, check_pw,
+from .core import (system_name, ACTIONS, ACTION_LABELS, JOBS, MODULES, ROLES, STATUSES, role_label, ApiError, T, audit, body, check_pw,
                    client_ip, commit, create_session, erase_user, hash_pw, has, iso, login_required, make_token, norm_name,
                    now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
                    default_paper, password_min, seed_categories, send_email, send_link_email, set_cookie, setting, use_token, valid_email, validate_password)
@@ -69,7 +69,7 @@ def setup():
               'VALUES(?,?,?,?,?,?,?,?,?)',
               (tid, 'owner', email, 0, name, norm_name(name), d.get('owner_phone'), hash_pw(pw), now())).lastrowid
     audit('setup_owner', 'user', uid, new={'email': email, 'role': 'owner'}, user_id=uid, tenant_id=tid)
-    verify_sent, _ = send_link_email(email, 'IVAR GAMING — تأكيد البريد الإلكتروني', f'مرحباً {name}، اضغط الزر لتأكيد بريدك الإلكتروني.',
+    verify_sent, _ = send_link_email(email, f'{system_name()} — تأكيد البريد الإلكتروني', f'مرحباً {name}، اضغط الزر لتأكيد بريدك الإلكتروني.',
                                      'تأكيد البريد', 'verify', make_token(uid, 'email_verify', hours=48), 'الرابط صالح 48 ساعة ويعمل مرة واحدة.')
     dev_email = (d.get('developer_email') or '').strip()
     dev_link = None
@@ -83,7 +83,7 @@ def setup():
         audit('setup_developer', 'user', did, new={'email': dev_email, 'role': 'developer_super_admin'},
               user_id=uid, tenant_id=tid)
         tok = make_token(did, 'password_reset', hours=72)
-        sent, link = send_link_email(dev_email, 'IVAR GAMING — تفعيل حساب مطوّر النظام', 'تم إنشاء حساب مطوّر النظام لك. اضغط الزر لتعيين كلمة مرورك.',
+        sent, link = send_link_email(dev_email, f'{system_name()} — تفعيل حساب مطوّر النظام', 'تم إنشاء حساب مطوّر النظام لك. اضغط الزر لتعيين كلمة مرورك.',
                                      'تعيين كلمة المرور', 'reset', tok, 'الرابط صالح 72 ساعة ويعمل مرة واحدة.')
         if not sent:
             dev_link = link
@@ -240,7 +240,7 @@ def change_password():
     revoke_user_sessions(g.user['id'], except_id=g.sess['id'])
     audit('password_change', 'user', g.user['id'])
     if g.user['email']:
-        send_email(g.user['email'], 'IVAR GAMING — تم تغيير كلمة المرور',
+        send_email(g.user['email'], f'{system_name()} — تم تغيير كلمة المرور',
                    'تم تغيير كلمة مرور حسابك. إن لم تكن أنت، تواصل مع المالك فوراً.')
     return jsonify({'ok': True})
 
@@ -258,7 +258,7 @@ def email_request():
     if qone('SELECT id FROM users WHERE lower(email)=?', (new,)):
         raise ApiError('هذا البريد مستخدم')
     tok = make_token(g.user['id'], 'email_change', new_email=new, hours=24)
-    sent, _ = send_link_email(new, 'IVAR GAMING — تأكيد البريد الجديد', 'لتأكيد تغيير بريد حسابك إلى هذا العنوان اضغط الزر.',
+    sent, _ = send_link_email(new, f'{system_name()} — تأكيد البريد الجديد', 'لتأكيد تغيير بريد حسابك إلى هذا العنوان اضغط الزر.',
                               'تأكيد البريد الجديد', 'confirm-email', tok, 'الرابط صالح 24 ساعة ويعمل مرة واحدة.')
     audit('email_change_requested', 'user', g.user['id'], new={'new_email': new})
     if not sent:
@@ -278,7 +278,7 @@ def email_confirm():
     audit('email_changed', 'user', u['id'], old={'email': old}, new={'email': t['new_email']},
           user_id=u['id'], tenant_id=u['tenant_id'])
     if old:
-        send_email(old, 'IVAR GAMING — تم تغيير البريد', f'تم تغيير بريد الحساب إلى {t["new_email"]}.')
+        send_email(old, f'{system_name()} — تم تغيير البريد', f'تم تغيير بريد الحساب إلى {t["new_email"]}.')
     return jsonify({'ok': True})
 
 
@@ -298,7 +298,7 @@ def email_resend():
         raise ApiError('البريد مؤكد مسبقاً')
     rate_limit('rs:%s' % g.user['id'], 3, 3600)
     tok = make_token(g.user['id'], 'email_verify', hours=48)
-    sent, _ = send_link_email(g.user['email'], 'IVAR GAMING — تأكيد البريد', 'اضغط الزر لتأكيد بريدك الإلكتروني.',
+    sent, _ = send_link_email(g.user['email'], f'{system_name()} — تأكيد البريد', 'اضغط الزر لتأكيد بريدك الإلكتروني.',
                               'تأكيد البريد', 'verify', tok, 'الرابط صالح 48 ساعة ويعمل مرة واحدة.')
     if not sent:
         raise ApiError('تعذر إرسال رسالة التأكيد: تأكد أن البريد (SMTP) وعنوان الموقع (IVAR_BASE_URL) مضبوطان على الخادم', 503)
@@ -339,7 +339,7 @@ def forgot():
     u = qone("SELECT * FROM users WHERE lower(email)=? AND status='active'", (email,)) if email else None
     if u:
         tok = make_token(u['id'], 'password_reset', hours=1)
-        send_link_email(u['email'], 'IVAR GAMING — استعادة كلمة المرور', 'وصلنا طلب لاستعادة كلمة مرور حسابك. اضغط الزر لتعيين كلمة جديدة.',
+        send_link_email(u['email'], f'{system_name()} — استعادة كلمة المرور', 'وصلنا طلب لاستعادة كلمة مرور حسابك. اضغط الزر لتعيين كلمة جديدة.',
                         'تعيين كلمة مرور جديدة', 'reset', tok, 'الرابط صالح ساعة واحدة ويعمل مرة واحدة.')
         audit('password_reset_requested', 'user', u['id'], user_id=u['id'], tenant_id=u['tenant_id'])
     return jsonify({'ok': True, 'message': 'إن كان البريد مسجلاً فسيصلك رابط الاستعادة.'})
@@ -416,7 +416,7 @@ def users_create():
         run("INSERT OR IGNORE INTO user_permissions(user_id,module,actions) VALUES(?,?,?)", (uid, 'checkout', 'view,create'))
     if role != 'employee':
         tok = make_token(uid, 'password_reset', hours=72)
-        sent, l = send_link_email(email, 'IVAR GAMING — تفعيل حسابك', 'تم إنشاء حساب لك. اضغط الزر لتعيين كلمة مرورك.',
+        sent, l = send_link_email(email, f'{system_name()} — تفعيل حسابك', 'تم إنشاء حساب لك. اضغط الزر لتعيين كلمة مرورك.',
                                   'تعيين كلمة المرور', 'reset', tok, 'الرابط صالح 72 ساعة ويعمل مرة واحدة.')
         if not sent:
             link = l

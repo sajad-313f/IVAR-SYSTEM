@@ -5,12 +5,13 @@ import subprocess
 
 import pytest
 
-STATIC = pathlib.Path(__file__).resolve().parent.parent / 'ivar' / 'static'
-JS_FILES = sorted(STATIC.glob('*.js'))
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+STATIC = ROOT / 'ivar' / 'static'
+JS_FILES = sorted(STATIC.glob('*.js')) + sorted((ROOT / 'vendor' / 'static').glob('*.js'))      # the system's pages and the code-issuing site's page
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node is not installed')
-@pytest.mark.parametrize('path', JS_FILES, ids=lambda p: p.name)
+@pytest.mark.parametrize('path', JS_FILES, ids=lambda p: f'{p.parent.parent.name}/{p.name}')
 def test_js_file_has_valid_syntax(path):
     r = subprocess.run(['node', '--check', str(path)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, f'{path.name} has a JavaScript syntax error:\n{r.stderr}'

@@ -1,6 +1,6 @@
 'use strict';
 const app = document.getElementById('app'), outBtn = document.getElementById('out'), toastEl = document.getElementById('toast');
-let tab = 'issue', toastT;
+let tab = 'issue', toastT, st0 = {};
 const h = (tag, attrs, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); }
@@ -22,6 +22,7 @@ const dt = s => (s || '').replace('T', ' ').replace('Z', '');
 
 async function start() {
   const st = await api('GET', '/api/state');
+  st0 = st;
   outBtn.hidden = !st.unlocked;
   if (!st.initialized) return setupView();
   if (!st.unlocked) return loginView();
@@ -48,35 +49,54 @@ function loginView() {
 function mainView(st) {
   const body = h('div', {});
   const tabs = h('div', { class: 'tabs' }, [['issue', 'كود جديد'], ['list', 'الزبائن'], ['set', 'الإعدادات']].map(([k, t]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; mainView(st); } }, t)));
-  clear(app).append(h('div', { class: 'card muted small' }, '⏸ أكواد التفعيل موقوفة مؤقتاً في النظام: الأكواد التي تصدرها الآن لا تُطلب من أي زبون، وكل النسخ تعمل بدون كود. الميزة سليمة وتنرجع عند التشغيل بـ IVAR_LICENSE=on.'), tabs, body);
-  if (tab === 'issue') issueView(body);
-  else if (tab === 'list') listView(body);
+  clear(app).append(h('div', { class: 'card muted small' }, 'نسختك أنت تشتغل بدون كود. النسخة اللي تسلّمها للزبون تُشغَّل بـ IVAR_LICENSE=on فتطلب الكود، والكود هو اللي يحمل اسم النظام والمميزات.'), tabs, body);
+  if (tab === 'issue') issueView(body, st);
+  else if (tab === 'list') listView(body, st);
   else settingsView(body, st);
+}
+
+function featureBox(st, selected) {            // selected: null = every module, or the list of keys the customer has
+  const all = h('input', { type: 'checkbox', checked: selected == null });
+  const rows = Object.entries(st.catalog || {}).map(([k, label]) => {
+    const locked = (st.always_on || []).includes(k);
+    const cb = h('input', { type: 'checkbox', checked: locked || selected == null || selected.includes(k), disabled: locked });
+    return [k, cb, h('label', { class: 'chk' }, cb, ' ' + label + (locked ? ' (دائماً)' : ''))];
+  });
+  const grid = h('div', { class: 'feat-grid' }, rows.map(r => r[2]));
+  const sync = () => { grid.hidden = all.checked; };
+  all.addEventListener('change', sync); sync();
+  return { el: h('div', {}, h('label', { class: 'chk' }, all, ' كل المميزات (وأي ميزة تنضاف مستقبلاً)'), grid),
+           value: () => all.checked ? null : rows.filter(r => r[1].checked).map(r => r[0]) };
 }
 
 function codeBox(res, venue) {
   const ta = h('textarea', { readonly: true, rows: 5 }); ta.value = res.code;
-  const msg = `كود تفعيل نظام IVAR GAMING${venue ? ' لصالة ' + venue : ''}:\n${res.code}`;
+  const sys = res.brand || st0.default_brand || 'IVAR GAMING';
+  const msg = res.update ? `كود تحديث نظام ${sys}${venue ? ' لصالة ' + venue : ''}:\n${res.code}\n\nالصقه بالنظام: الترخيص ← تحديث الميزات بكود ← تطبيق.`
+    : `كود تفعيل نظام ${sys}${venue ? ' لصالة ' + venue : ''}:\n${res.code}`;
   return h('div', { class: 'card code' }, h('h2', {}, 'الكود جاهز'),
-    h('p', { class: 'muted small' }, `رقم الترخيص ${res.lid} — الإصدار ${res.gen}. أرسل الكود للزبون كاملاً. يُدخل مرة وحدة ولا ينطلب بعدها.`), ta,
+    h('p', { class: 'muted small' }, `رقم الترخيص ${res.lid} — الإصدار ${res.gen}${res.rev ? ' — التحديث ' + res.rev : ''}. ` + (res.update ? 'أرسل الكود للزبون: يلصقه بصفحة «الترخيص» عنده، وبياناته وجهازه ما يتغيرون.' : 'أرسل الكود للزبون كاملاً. يُدخل مرة وحدة ولا ينطلب بعدها.')), ta,
     h('div', { class: 'row' }, h('button', { onclick: () => copy(res.code) }, 'نسخ الكود'),
       h('a', { href: 'https://wa.me/?text=' + encodeURIComponent(msg), target: '_blank', rel: 'noopener' }, h('button', { class: 'sec' }, 'إرسال واتساب'))));
 }
 
-function issueView(box) {
-  const f = { venue: h('input', { maxlength: 80 }), owner: h('input', { maxlength: 80 }), device: h('input', { class: 'ltr', placeholder: 'ABCD-1234-EF56-7890', autocapitalize: 'characters' }), phone: h('input', { type: 'tel' }), note: h('input', {}) };
+function issueView(box, st) {
+  const fb = featureBox(st, null);
+  const f = { venue: h('input', { maxlength: 80 }), owner: h('input', { maxlength: 80 }), device: h('input', { class: 'ltr', placeholder: 'ABCD-1234-EF56-7890', autocapitalize: 'characters' }), phone: h('input', { type: 'tel' }), note: h('input', {}), brand: h('input', { maxlength: 40, placeholder: 'اتركه فارغ ليبقى ' + (st.default_brand || 'IVAR GAMING') }) };
   const out = h('div', {});
   clear(box).append(h('div', { class: 'card' }, h('h2', {}, 'إصدار كود لزبون جديد'),
     h('p', { class: 'muted small' }, 'الزبون يفتح النظام عنده، تطلع له شاشة التفعيل بـ«رمز الجهاز». ينسخه ويرسله لك. اكتب هنا الاسم الحقيقي للقاعة والمالك: الكود يتسجّل بهالأسماء فقط.'),
     field('اسم القاعة', f.venue), field('اسم المالك (كما يكتبه بالنظام)', f.owner), field('رمز الجهاز (من شاشة التفعيل عند الزبون)', f.device),
+    field('اسم النظام عند هذا الزبون (اختياري، يطلع بدل IVAR GAMING)', f.brand), field('المميزات اللي يستلمها', fb.el),
     field('هاتف الزبون (للسجل، اختياري)', f.phone), field('ملاحظة (اختياري)', f.note),
     h('button', { class: 'block', onclick: () => act(async () => {
       const v = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
+      v.features = fb.value();
       const r = await api('POST', '/api/issue', v); clear(out).append(codeBox(r, v.venue)); Object.values(f).forEach(el => { el.value = ''; });
     }, 'تم إصدار الكود') }, 'إصدار الكود')), out);
 }
 
-function listView(box) {
+function listView(box, st) {
   clear(box).append(h('p', { class: 'muted' }, 'جاري التحميل…'));
   act(() => api('GET', '/api/licenses')).then(r => {
     if (!r) return;
@@ -87,8 +107,10 @@ function listView(box) {
       box.append(h('div', { class: 'card' },
         h('div', { class: 'row' }, h('b', {}, l.venue), h('span', { class: 'badge ' + (ok ? 'ok' : 'bad') }, ok ? 'فعّال' : 'ملغي'), h('span', { class: 'badge' }, 'إصدار ' + l.gen)),
         h('dl', { class: 'kv' }, h('dt', {}, 'المالك'), h('dd', {}, l.owner), h('dt', {}, 'رقم الترخيص'), h('dd', { class: 'ltr' }, l.lid), h('dt', {}, 'الجهاز الحالي'), h('dd', { class: 'ltr' }, l.device),
+          h('dt', {}, 'اسم النظام'), h('dd', {}, l.brand || st.default_brand), h('dt', {}, 'المميزات'), h('dd', {}, l.features ? l.features.length + ' ميزة' : 'كلها'),
           h('dt', {}, 'آخر إصدار'), h('dd', {}, dt(l.issued_at)), l.phone ? [h('dt', {}, 'الهاتف'), h('dd', {}, l.phone)] : null, !ok ? [h('dt', {}, 'سبب الإلغاء'), h('dd', {}, l.revoked_reason || '')] : null),
         h('div', { class: 'row' }, h('button', { class: 'sec', onclick: () => showDetail(l, detail) }, 'الكود والسجل'),
+          ok ? h('button', { onclick: () => updateForm(l, detail, st) }, 'تعديل الاسم والمميزات') : null,
           ok ? h('button', { class: 'sec', onclick: () => moveForm(l, detail) }, 'نقل لجهاز جديد') : null,
           ok ? h('button', { class: 'bad', onclick: () => revokeForm(l, detail) }, 'إلغاء الترخيص') : null), detail));
     });
@@ -98,11 +120,20 @@ function listView(box) {
 async function showDetail(l, box) {
   const r = await act(() => api('GET', '/api/licenses/' + encodeURIComponent(l.lid)));
   if (!r) return;
-  const ta = h('textarea', { readonly: true, rows: 4 }); ta.value = r.issues[0].code;
-  clear(box).append(h('div', { class: 'code' }, h('p', { class: 'muted small' }, 'الكود الحالي:'), ta, h('div', { class: 'row' }, h('button', { onclick: () => copy(r.issues[0].code) }, 'نسخ')),
+  const ta = h('textarea', { readonly: true, rows: 4 }); ta.value = r.current_code;
+  clear(box).append(h('div', { class: 'code' }, h('p', { class: 'muted small' }, 'الكود الحالي:'), ta, h('div', { class: 'row' }, h('button', { onclick: () => copy(r.current_code) }, 'نسخ')),
+    r.updates.length ? h('p', { class: 'muted small' }, 'تحديثات الميزات: ' + r.updates.map(u => `رقم ${u.rev} (${dt(u.issued_at)})`).join('، ')) : null,
     h('p', { class: 'muted small' }, 'الإصدارات السابقة (كلها ملغاة ما عدا الأحدث):'),
     r.issues.map(i => h('div', { class: 'small' }, `إصدار ${i.gen} — ${i.device} — ${dt(i.issued_at)}`)),
     h('p', { class: 'muted small' }, 'السجل:'), r.events.map(e => h('div', { class: 'small muted' }, `${dt(e.at)} — ${e.action}${e.detail ? ' — ' + e.detail : ''}`))));
+}
+
+function updateForm(l, box, st) {
+  const brand = h('input', { maxlength: 40, value: l.brand || '', placeholder: 'اتركه فارغ ليبقى ' + (st.default_brand || 'IVAR GAMING') }), fb = featureBox(st, l.features), out = h('div', {});
+  clear(box).append(h('div', { class: 'code' },
+    h('div', { class: 'note' }, 'تصدر كود تحديث لنفس جهاز الزبون: يلصقه بصفحة «الترخيص» عنده فتتغير الميزات والاسم، وبياناته ما تتأثر. الكود القديم يبطل مفعوله (الأحدث يغلب).'),
+    field('اسم النظام عند الزبون', brand), field('المميزات', fb.el),
+    h('button', { class: 'block', onclick: () => act(async () => { const r = await api('POST', '/api/update', { lid: l.lid, brand: brand.value, features: fb.value() }); clear(out).append(codeBox(r, l.venue)); }, 'تم إصدار كود التحديث') }, 'إصدار كود تحديث'), out));
 }
 
 function moveForm(l, box) {

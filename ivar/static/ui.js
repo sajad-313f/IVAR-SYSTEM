@@ -1,6 +1,6 @@
 'use strict';
 /* IVAR GAMING UI toolkit. All dynamic text is inserted with textContent (no innerHTML) to avoid XSS. */
-const state = {user: null, csrf: null, business: 'IVAR GAMING', pwMin: 10};
+const state = {user: null, csrf: null, business: 'IVAR GAMING', brand: 'IVAR GAMING', pwMin: 10};      // brand = the system name written in this copy's activation code
 /* native append() prints "null"/"false"; make it skip empty values and accept nested arrays */
 (() => { const orig = Element.prototype.append; Element.prototype.append = function (...a) { return orig.apply(this, a.flat(9).filter(c => c != null && c !== false)); }; })();
 const TZ = 'Asia/Baghdad';
@@ -191,7 +191,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '58';   // bump with sw.js VER when the interface changes
+const UI_VER = '59';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => {
   const viewport = h('div', {class: 'brand-marquee-viewport', 'aria-label': 'اسم النظام والتاريخ والوقت'});
@@ -206,7 +206,7 @@ const brandEl = name => {
   const makeGroup = () => {
     const dateTime = h('span', {class: 'brand-date-time', dir: 'rtl'});
     return h('div', {class: 'brand-marquee-group'},
-      h('span', {class: 'brand-marquee-name'}, name || 'IVAR GAMING'),
+      h('span', {class: 'brand-marquee-name'}, name || state.brand),
       h('span', {class: 'brand-marquee-separator', 'aria-hidden': 'true'}, ' ✦ '),
       dateTime);
   };

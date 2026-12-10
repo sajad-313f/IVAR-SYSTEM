@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 
-from .core import (ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, send_link_email, now, now_dt,
+from .core import (system_name, ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, send_link_email, now, now_dt,
                    own, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS, MODULES)
 from .hr import performance_data, period_range
 from .inventory import items_list
@@ -346,7 +346,7 @@ def tenants_create():
     uid = run('INSERT INTO users(tenant_id,role,email,full_name,name_norm,password_hash,must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?)',
               (tid, 'owner', email, oname, norm_name(oname), hash_pw(secrets.token_urlsafe(24)), 1, now())).lastrowid
     tok = make_token(uid, 'password_reset', hours=72)
-    sent, link = send_link_email(email, 'IVAR GAMING — تفعيل حساب المالك', 'تم إنشاء حساب المالك لصالتك. اضغط الزر لتعيين كلمة مرورك.',
+    sent, link = send_link_email(email, f'{system_name()} — تفعيل حساب المالك', 'تم إنشاء حساب المالك لصالتك. اضغط الزر لتعيين كلمة مرورك.',
                                  'تعيين كلمة المرور', 'reset', tok, 'الرابط صالح 72 ساعة ويعمل مرة واحدة.')
     audit('tenant_create', 'tenant', tid, new={'name': name, 'slug': slug}, tenant_id=None)
     return jsonify({'id': tid, 'setup_link': None if sent else link})
@@ -371,7 +371,7 @@ def tenant_delivery_link(tid):
         (now(), owner['id']))
     token = make_token(owner['id'], 'password_reset', hours=72)
     sent, link = send_link_email(
-        owner['email'], 'IVAR GAMING — رابط استلام نسختك',
+        owner['email'], f'{system_name()} — رابط استلام نسختك',
         f'تم تجهيز نسخة {tenant["name"]} لك. افتح الرابط لتعيين كلمة مرور حساب المالك.',
         'استلام النسخة وتعيين كلمة المرور', 'reset', token,
         'الرابط صالح لمدة 72 ساعة ويعمل مرة واحدة فقط.')

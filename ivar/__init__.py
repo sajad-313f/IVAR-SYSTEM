@@ -1,4 +1,6 @@
 """IVAR GAMING — gaming lounge management platform."""
+import html as htmllib
+import json
 import logging
 import os
 import re
@@ -45,7 +47,23 @@ def create_app(config=None):
 
     @app.get('/')
     def index():
-        return _nocache(send_from_directory(app.static_folder, 'index.html'))
+        name = license.brand()
+        if name == license.DEFAULT_BRAND:
+            return _nocache(send_from_directory(app.static_folder, 'index.html'))
+        # a sold copy shows ITS system name in the browser tab and under the iPhone/iPad home-screen icon
+        with open(os.path.join(app.static_folder, 'index.html'), encoding='utf-8') as fh:
+            page = fh.read()
+        esc = htmllib.escape(name, quote=True)
+        page = page.replace('<title>IVAR GAMING</title>', f'<title>{esc}</title>').replace('name="apple-mobile-web-app-title" content="IVAR GAMING"',
+                                                                                         f'name="apple-mobile-web-app-title" content="{esc}"')
+        return _nocache(app.response_class(page, mimetype='text/html'))
+
+    @app.get('/manifest.webmanifest')
+    def manifest():
+        with open(os.path.join(app.static_folder, 'manifest.webmanifest'), encoding='utf-8') as fh:
+            m = json.load(fh)
+        m['name'] = m['short_name'] = license.brand()
+        return _nocache(app.response_class(json.dumps(m, ensure_ascii=False), mimetype='application/manifest+json'))
 
     @app.get('/sw.js')
     def sw():

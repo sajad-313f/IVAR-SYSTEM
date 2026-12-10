@@ -465,7 +465,7 @@ page('imports', {title: 'استيراد البيانات', icon: '📥', perm: [
 
 /* ---------------- public pages (no login) ---------------- */
 function p4PubShell(...body) {
-  return h('div', {class: 'pub'}, h('div', {class: 'pub-top'}, brandEl()), h('div', {class: 'pub-card'}, body), h('div', {class: 'pub-foot small muted'}, 'مدعوم بنظام IVAR GAMING'));
+  return h('div', {class: 'pub'}, h('div', {class: 'pub-top'}, brandEl()), h('div', {class: 'pub-card'}, body), h('div', {class: 'pub-foot small muted'}, 'مدعوم بنظام ' + state.brand));
 }
 function p4PubError(root, e) {
   clear(root).append(p4PubShell(h('h1', {}, 'هذه الصفحة غير متاحة'), h('p', {class: 'muted'}, (e && e.message) || 'تحقق من الرابط أو اطلب رابطاً جديداً من الصالة.')));

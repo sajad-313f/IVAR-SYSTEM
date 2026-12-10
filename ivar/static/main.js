@@ -7,7 +7,8 @@ const allowed = id => {
   const p = PAGES[id];
   if (!p || p.hidden) return false;
   const operator = state.user.is_platform_operator === true;
-  if (p.platform) return operator;
+  const L = state.license, licensed = !!(L && L.enforced && L.active), limited = licensed && !!L.restricted;      // a sold copy / a sold copy with a feature list
+  if (p.platform) return operator && !licensed;
   if (state.user.role === 'platform_super_admin') return id === 'account';
   // Staff receive a dedicated, minimal workspace. Department and job title never expand access.
   if (state.user.role === 'employee') {
@@ -17,7 +18,7 @@ const allowed = id => {
     return false;
   }
   if (id === 'account') return !state.user.is_preview && !!PAGES.account;
-  if (operator && ['owner', 'developer_super_admin'].includes(state.user.role)) return true;
+  if (operator && !limited && ['owner', 'developer_super_admin'].includes(state.user.role)) return true;
   if (PAGE_FEATURES[id] && !PAGE_FEATURES[id].every(k => can(k, 'view'))) return false;
   if (id === 'products' && !(can('products', 'edit') || can('products', 'create'))) return false;
   return !p.perm || can(p.perm[0], p.perm[1]);
@@ -31,7 +32,7 @@ function drawShell() {
   clear(root);
   const menu = ORDER.filter(allowed), raw = location.hash.split('/')[1], cur = NAVOF[raw] || raw;
   const link = id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, iconTile(PAGES[id].icon), h('span', {}, PAGES[id].title));
-  const side = h('nav', {class: 'side'}, brandEl('IVAR GAMING'), h('div', {class: 'muted small', style: 'margin:0 8px 12px'}, 'نظام IVAR GAMING'), menu.map(link), h('div', {class: 'muted small', style: 'margin:14px 8px'}, versionText()));
+  const side = h('nav', {class: 'side'}, brandEl(state.brand), h('div', {class: 'muted small', style: 'margin:0 8px 12px'}, 'نظام ' + state.brand), menu.map(link), h('div', {class: 'muted small', style: 'margin:14px 8px'}, versionText()));
   const bottom = h('div', {class: 'bottom'}, BOTTOM.filter(allowed).map(id => h('a', {href: '#/' + id, class: cur === id ? 'on' : ''}, h('span', {class: 'ic'}, PAGES[id].icon), h('span', {}, PAGES[id].title))),
     h('a', {onclick: () => { const m = modal('القائمة', h('div', {}, h('div', {class: 'grid'}, menu.map(id => h('a', {href: '#/' + id, class: 'btn', style: 'flex-direction:column;text-decoration:none;color:inherit;min-height:84px', onclick: () => m.close()}, iconTile(PAGES[id].icon), PAGES[id].title))), h('div', {class: 'small muted', style: 'text-align:center;margin-top:14px'}, versionText()))); }}, h('span', {class: 'ic'}, '☰'), h('span', {}, 'المزيد')));
   const main = h('main', {id: 'main'});
@@ -58,7 +59,7 @@ async function route() {
   cleanups.splice(0).forEach(f => f());
   const parts = location.hash.replace(/^#\/?/, '').split('/'), name = parts[0] || '', arg = parts[1];
   const root = $('#app');
-  document.title = 'IVAR GAMING';
+  document.title = state.brand;
   if (state.license && state.license.enforced && !state.license.active) return screenActivate(root, state.license);     // a sold copy waits for its activation code
   if (name === 'menu') return screenMenu(root, arg);
   if (name === 'book') return screenBook(root, arg);
@@ -100,7 +101,7 @@ async function boot() {
     location.hash = '#/home';
   }
   try {
-    const st = await GET('/api/status'); state.build = st.build; state.license = st.license;
+    const st = await GET('/api/status'); state.build = st.build; state.license = st.license; state.brand = (st.license && st.license.brand) || 'IVAR GAMING';
     if (st.license && st.license.enforced && !st.license.active) return route();
     if (st.needs_setup && !/^#\/(setup|menu|book|t)\b/.test(location.hash)) { location.hash = '#/setup'; }
   } catch (e) { toast(e.message, 'err'); }

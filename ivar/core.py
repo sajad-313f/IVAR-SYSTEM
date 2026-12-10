@@ -291,13 +291,28 @@ def perms_of(user):
             'SELECT feature_key FROM tenant_features WHERE tenant_id=? AND enabled=0', (user['tenant_id'],))}
         for module in disabled:
             p.pop(module, None)
+    for module in licence_disabled():            # modules this copy's activation code does not include
+        p.pop(module, None)
     return p
+
+
+def licence_disabled():
+    from . import license          # imported here: license.py imports this module
+    return license.disabled_features()
+
+
+def system_name():
+    """The name of the system shown to this customer (signed into the activation code; «IVAR GAMING» on the owner's own system)."""
+    from . import license
+    return license.brand()
 
 def has(module, action='view'):
     return action in g.get('perms', {}).get(module, ())
 
 def require_tenant_feature(tenant_id, feature):
     """Enforce a customer feature for both authenticated and public tenant endpoints."""
+    if feature in licence_disabled():
+        raise ApiError('هذه الميزة غير متاحة في نسخة الصالة', 403)
     row = qone('SELECT enabled FROM tenant_features WHERE tenant_id=? AND feature_key=?',
                (tenant_id, feature))
     if row and not row['enabled']:
@@ -308,6 +323,8 @@ def require_feature(feature):
     """Reject direct API access when a tenant feature is hidden; the owner's own version is exempt."""
     if not g.get('user'):
         return
+    if feature in licence_disabled():            # the activation code decides, even for the copy's own owner
+        raise ApiError('هذه الميزة غير متاحة في نسخة الصالة', 403)
     is_operator = bool(qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)))
     if is_operator and not getattr(g, 'preview_tenant_id', None):
         return
@@ -543,7 +560,7 @@ def send_link_email(to, subject, intro, button, kind, token, note='الرابط 
     text = f'{intro}\n\n{button}:\n{link}\n\n{note}\nإذا لم تطلب هذا الإجراء تجاهل الرسالة.'
     page = (f'<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;padding:20px;background:#eef0f7;font-family:Tahoma,Arial,sans-serif">'
             f'<div style="max-width:480px;margin:0 auto;background:#fff;border-radius:14px;padding:26px;text-align:right;direction:rtl;color:#1b1f3b">'
-            f'<h2 style="margin:0 0 14px;color:#6d28d9">IVAR GAMING</h2><p style="font-size:16px;line-height:1.8;margin:0 0 20px">{e(intro)}</p>'
+            f'<h2 style="margin:0 0 14px;color:#6d28d9">{e(system_name())}</h2><p style="font-size:16px;line-height:1.8;margin:0 0 20px">{e(intro)}</p>'
             f'<p style="text-align:center;margin:0 0 22px"><a href="{e(link)}" style="display:inline-block;background:#7c3aed;color:#fff;'
             f'padding:14px 30px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:16px">{e(button)}</a></p>'
             f'<p style="font-size:13px;color:#555;margin:0 0 6px">إذا الزر ما اشتغل، انسخ الرابط التالي وافتحه بالمتصفح:</p>'
