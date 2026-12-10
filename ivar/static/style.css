@@ -1316,17 +1316,21 @@ html,body{min-width:0}
 }
 
 
-/* v60: smaller square lounge display on the login screen only. */
+
+/* v61: shrink the complete laptop illustration, not its display or title. */
 .login-home-hero .lounge-laptop{width:min(100%,250px)}
 .login-home-hero .laptop-screen{
-  aspect-ratio:1 / 1;
-  min-height:0;
+  aspect-ratio:auto;
+  min-height:132px;
   height:auto;
-  padding:16px 12px 18px;
-  border-radius:16px;
+  padding:17px 14px 19px;
+  border-radius:13px 13px 7px 7px;
 }
-.login-home-hero .laptop-screen-tag{font-size:12px;margin-bottom:6px}
-.login-home-hero .laptop-hall-name{font-size:clamp(20px,6vw,25px);line-height:1.35;padding:3px 8px}
-.login-home-hero .laptop-screen-date{margin-top:6px}
-.login-home-hero .laptop-base{width:108%;height:8px;margin-inline:-4%}
-@media(max-width:620px){.login-home-hero .lounge-laptop{width:min(100%,230px)}}
+.login-home-hero .laptop-screen-tag{font-size:14px;margin-bottom:9px}
+.login-home-hero .laptop-hall-name{font-size:clamp(25px,5.2vw,34px);line-height:1.45;padding:5px 12px 8px}
+.login-home-hero .laptop-screen-date{margin-top:8px}
+.login-home-hero .laptop-base{width:112%;height:9px;margin-inline:-6%}
+@media(max-width:620px){
+  .login-home-hero .lounge-laptop{width:min(100%,230px)}
+  .login-home-hero .laptop-screen{min-height:112px}
+}
