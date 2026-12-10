@@ -8,7 +8,7 @@ from flask import Blueprint, current_app, g, jsonify, make_response, request
 from .core import (system_name, ACTIONS, ACTION_LABELS, JOBS, MODULES, ROLES, STATUSES, role_label, ApiError, T, audit, body, check_pw,
                    client_ip, commit, create_session, erase_user, hash_pw, has, iso, login_required, make_token, norm_name,
                    now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
-                   default_paper, password_min, seed_categories, send_email, send_link_email, set_cookie, setting, use_token, valid_email, validate_password)
+                   default_paper, password_min, seed_categories, send_email, send_link_email, set_cookie, session_cookie_name, setting, use_token, valid_email, validate_password)
 
 bp = Blueprint('auth', __name__, url_prefix='/api')
 LOCK_AFTER = 8
@@ -111,9 +111,13 @@ def login():
             uid = 0
         ident = '#%d' % uid
         cands = [u for u in qall("SELECT * FROM users WHERE id=? AND role IN ('owner','manager','employee')", (uid,))
-                 if u['tenant_id'] and setting('login_show_staff', u['tenant_id']) == '1']
+                 if u['tenant_id'] and (not getattr(g, 'route_tenant_id', None) or u['tenant_id'] == g.route_tenant_id)
+                 and setting('login_show_staff', u['tenant_id']) == '1']
     elif '@' in ident:
         cands = qall('SELECT * FROM users WHERE lower(email)=? ', (ident.lower(),))
+        if getattr(g, 'route_tenant_id', None):
+            cands = [u for u in cands if u['tenant_id'] == g.route_tenant_id
+                     and not qone('SELECT 1 FROM platform_operators WHERE user_id=?', (u['id'],))]
     else:
         tenants = qall("SELECT id FROM tenants WHERE status='active'")
         slug = (d.get('lounge') or '').strip()
@@ -169,7 +173,7 @@ def login_staff():
     """Names for the login-screen picker (never emails). Empty unless the owner switched the list on in Settings."""
     rate_limit('ls:' + client_ip(), 60, 300)
     tenants = qall("SELECT id,name,slug FROM tenants WHERE status='active' ORDER BY id")
-    slug = (request.args.get('lounge') or '').strip()
+    slug = (getattr(g, 'route_tenant_slug', None) or request.args.get('lounge') or '').strip()
     if slug:
         tenants = [t for t in tenants if t['slug'] == slug]
     elif tenants:
@@ -195,7 +199,8 @@ def logout():
     if g.get('sess'):
         run('UPDATE sessions SET revoked=1 WHERE id=?', (g.sess['id'],))
     resp = make_response(jsonify({'ok': True}))
-    resp.delete_cookie('ivar_session', path='/')
+    slug = request.environ.get('ivar.tenant_slug')
+    resp.delete_cookie(session_cookie_name(), path=('/c/' + slug) if slug else '/')
     return resp
 
 
