@@ -87,6 +87,7 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
     } catch (e) { fail(e); }
   }
   async function beginClose() {
+    try {
     const check = await GET('/api/register/open-orders');
     if (check.orders.length) {
       const rows = check.orders.map(o => h('div', {class: 'row sb card'}, h('div', {}, h('b', {}, 'طلب ' + o.number),
@@ -101,6 +102,7 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
         if (r.report && typeof p6ShowReport === 'function') p6ShowReport(r.report);
         else modal('تم إغلاق الصندوق', h('p', {}, 'تم إغلاق الصندوق وحفظ التقرير.'));
       }, 'إغلاق وطباعة التقرير');
+    } catch (e) { fail(e); }
   }
   function drawHead() {
     clear(head);
