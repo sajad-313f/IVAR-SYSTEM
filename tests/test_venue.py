@@ -534,7 +534,7 @@ def test_price_plans_fixed_block_overtime_open_time_and_permissions(env):
     items = ok(e.get(f"/api/orders/{r['order_id']}"))['order']['items']
     assert items[-1]['name'].startswith('نص ساعة — جلسة لعب') and items[-1]['price'] == 3000
     # overtime: 40 minutes on a 30-minute block -> 3000 + 10 min at the block's own rate (6000/h) = 1000
-    ok(o.post(f"/api/orders/{r['order_id']}/cancel", {'reason': 'اختبار', 'pin': '2468', 'pin': '2468'}))
+    ok(o.post(f"/api/orders/{r['order_id']}/cancel", {'reason': 'اختبار', 'pin': '2468'}))
     s2 = ok(e.post('/api/sessions', {'device_id': V['ps5_1'], 'plan_id': names['نص ساعة']['id']}))
     _age(env, s2['id'], 40)
     r2 = ok(e.post(f"/api/sessions/{s2['id']}/stop"))
@@ -1102,9 +1102,9 @@ def test_employee_only_orders_cashier_also_pays_and_only_the_manager_cancels_wit
     assert o.patch(f"/api/orders/{oid}/items/{it['id']}", {'qty': 1}).status_code == 400
     assert o.delete(f"/api/orders/{oid}/items/{it['id']}").status_code == 400
     assert o.delete(f"/api/orders/{oid}/items/{it['id']}?reason=%20%20").status_code == 400
-    ok(o.patch(f"/api/orders/{oid}/items/{it['id']}", {'qty': 1, 'reason': 'الزبون طلب وحدة بس'}))
+    ok(o.patch(f"/api/orders/{oid}/items/{it['id']}", {'qty': 1, 'reason': 'الزبون طلب وحدة بس', 'pin': '2468'}))
     assert ok(o.get(f'/api/orders/{oid}'))['order']['subtotal'] == 1000
-    ok(o.delete(f"/api/orders/{oid}/items/{it['id']}?reason=طلب مكرر"))
+    ok(o.delete(f"/api/orders/{oid}/items/{it['id']}?reason=طلب مكرر&pin=2468"))
     assert ok(o.get(f'/api/orders/{oid}'))['order']['items'] == []
     log = [a for a in ok(o.get('/api/audit?limit=60'))['log'] if a['entity_id'] == str(oid)]
     assert {(a['action'], a['reason']) for a in log} >= {('order_item_qty', 'الزبون طلب وحدة بس'), ('order_item_remove', 'طلب مكرر')}
@@ -1133,7 +1133,7 @@ def test_new_manager_can_take_payment_and_cancel_only_if_the_owner_granted_it(en
     assert m.delete(f'/api/orders/{oid}/items/{iid}?reason=غلطة').status_code == 403                            # no «approve» yet
     ok(o.put(f'/api/users/{uid}/permissions', {'perms': {'pos': ['view', 'create', 'approve'], 'checkout': ['view', 'create']}}))
     assert m.delete(f'/api/orders/{oid}/items/{iid}').status_code == 400
-    ok(m.delete(f'/api/orders/{oid}/items/{iid}?reason=غلطة'))
+    ok(m.delete(f'/api/orders/{oid}/items/{iid}?reason=غلطة&pin=2468'))
     ok(m.post(f'/api/orders/{oid}/cancel', {'reason': 'ألغاه المدير', 'pin': '2468'}))
     ok(o.put(f'/api/users/{uid}/permissions', {'perms': {'pos': ['view', 'create', 'approve']}}))                  # payment taken away again
     oid2 = ok(m.post('/api/orders', {}))['id']
