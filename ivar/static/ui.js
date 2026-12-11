@@ -378,10 +378,18 @@ function screenReset(root, token) {
   clear(root).append(authShell('تعيين كلمة المرور', f));
 }
 async function screenToken(root, path, token, msg) {
-  clear(root).append(authShell('...'));
+  clear(root).append(authShell('جارٍ التحقق من الرابط...'));
   const r = await act(() => POST(path, {token}));
-  if (r && state.user) { try { state.user = (await GET('/api/me')).user; } catch (e) { /* the next page load refreshes it */ } }      // a logged-in owner sees «مؤكد» right away
-  clear(root).append(authShell(r ? msg : 'الرابط غير صالح أو انتهت صلاحيته', btn('متابعة', () => { location.hash = '#/login'; route(); }, 'pri block')));
+  if (r && state.user) { try { state.user = (await GET('/api/me')).user; } catch (e) { /* the next page load refreshes it */ } }
+  const extra = r && r.password_setup_required
+    ? (r.password_setup_sent
+        ? h('div', {class: 'note'}, 'تم تأكيد بريدك. أرسلنا إليك رسالة ثانية تحتوي رابط إنشاء كلمة المرور.')
+        : r.password_setup_link
+          ? h('div', {class: 'note'}, 'تم تأكيد بريدك. افتح الرابط التالي لإنشاء كلمة مرورك الخاصة:', h('div', {class: 'num small', dir: 'ltr', style: 'word-break:break-all'}, r.password_setup_link), btn('نسخ رابط إنشاء كلمة المرور', () => copyText(r.password_setup_link, 'تم نسخ الرابط'), 'sm'))
+          : h('div', {class: 'note'}, 'تم تأكيد بريدك، لكن تعذر تجهيز رسالة إنشاء كلمة المرور. تواصل مع مدير النسخة لإعادة إرسال رابط الاستلام.'))
+    : null;
+  clear(root).append(authShell(r ? msg : 'الرابط غير صالح أو انتهت صلاحيته',
+    extra, btn('متابعة', () => { location.hash = '#/login'; route(); }, 'pri block')));
 }
 
 /* ---------- activation of a sold copy ---------- */
