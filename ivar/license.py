@@ -361,8 +361,11 @@ def summary(detail=False):
         out['message'] = 'أكواد التفعيل موقوفة مؤقتاً: النسخة تعمل بدون كود.'
     if st == 'active':
         out['venue'] = p['venue']
-        if not detail and not qone('SELECT 1 FROM users LIMIT 1'):
-            out['owner'] = p['owner']              # only until the account exists: the setup screen shows the registered names
+        tid = _tenant_scope()
+        has_users = (qone('SELECT 1 FROM users WHERE tenant_id=? LIMIT 1', (tid,)) if tid is not None
+                     else qone('SELECT 1 FROM users LIMIT 1'))
+        if not detail and not has_users:
+            out['owner'] = p['owner']              # only until this tenant's account exists: the setup screen shows the registered names
         if detail:
             out.update(owner=p['owner'], lid=p['lid'], gen=p['gen'], rev=rev_of(p), features=p.get('feat'), issued_at=p['iat'], activated_at=r.get('activated_at'),
                        online_check=bool(p.get('srv')), last_check_at=r.get('last_check_at'), last_check_status=r.get('last_check_status'))
