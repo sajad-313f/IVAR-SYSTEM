@@ -1628,6 +1628,7 @@ def order_cancel(oid):
 @bp.post('/orders/<int:oid>/cancel-decision')
 @need('pos', 'create')
 def order_cancel_decision(oid):
+    _need_cancel_right()
     o = _order(oid, ('cancel_requested',))
     if body().get('approve'):
         _need_cancel_right()
