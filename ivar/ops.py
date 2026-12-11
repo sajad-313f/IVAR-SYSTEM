@@ -30,14 +30,14 @@ def _assist_norm(value):
 
 _CATEGORY_INGREDIENTS = {
     'الاراكيل': [('معسل', 'غرام'), ('فحم', 'قطعة'), ('سيلفون', 'قطعة')],
-    'العصائرالطبيعيه': [('فواكه', 'غرام'), ('ماء', 'ملم'), ('سكر', 'غرام'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
-    'التحلايه': [('طحين', 'غرام'), ('حليب', 'ملم'), ('بيض', 'قطعة'), ('سكر', 'غرام'),
-                 ('زيت', 'ملم'), ('شوكولاتة', 'غرام'), ('زبدة', 'غرام')],
+    'العصائرالطبيعيه': [('فواكه', 'غرام'), ('ماء', 'مل'), ('سكر', 'غرام'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
+    'التحلايه': [('طحين', 'غرام'), ('حليب', 'مل'), ('بيض', 'قطعة'), ('سكر', 'غرام'),
+                 ('زيت', 'مل'), ('شوكولاتة', 'غرام'), ('زبدة', 'غرام')],
     'مشروباتالطاقه': [('علبة مشروب طاقة', 'قطعة'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
-    'الموهيتو': [('نعناع', 'غرام'), ('ليمون', 'غرام'), ('سكر', 'غرام'), ('ماء غازي', 'ملم'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
-    'ميلكشيك': [('حليب', 'ملم'), ('آيس كريم', 'غرام'), ('صوص ونكهات', 'غرام'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
-    'مشروباتساخنه': [('قهوة', 'غرام'), ('شاي', 'غرام'), ('ماء', 'ملم'), ('سكر', 'غرام'), ('كوب ورقي', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
-    'البراد': [('ماء', 'ملم'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
+    'الموهيتو': [('نعناع', 'غرام'), ('ليمون', 'غرام'), ('سكر', 'غرام'), ('ماء غازي', 'مل'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
+    'ميلكشيك': [('حليب', 'مل'), ('آيس كريم', 'غرام'), ('صوص ونكهات', 'غرام'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
+    'مشروباتساخنه': [('قهوة', 'غرام'), ('شاي', 'غرام'), ('ماء', 'مل'), ('سكر', 'غرام'), ('كوب ورقي', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
+    'البراد': [('ماء', 'مل'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
 }
 
 _CATEGORY_KEYWORDS = {
@@ -871,7 +871,7 @@ def category_ingredient_add(cid):
         unit = clean(d.get('unit'), 20)
         if not name:
             raise ApiError('اسم المادة مطلوب')
-        if unit not in ('ملم', 'غرام', 'قطعة'):
+        if unit not in ('مل', 'غرام', 'قطعة'):
             raise ApiError('وحدة المادة يجب أن تكون ملم أو غرام أو قطعة')
         item = qone('SELECT * FROM inventory_items WHERE tenant_id=? AND lower(name)=lower(?) AND active=1 ORDER BY id LIMIT 1',
                     (T(), name))
@@ -959,13 +959,11 @@ def products_list():
     show_cost = has('products', 'edit')
     out = []
     for r in rows:
+        r['recipe'] = qall('SELECT r.item_id,r.qty,i.name,i.unit FROM recipes r JOIN inventory_items i ON i.id=r.item_id '
+                           'WHERE r.product_id=?', (r['id'],))
         if show_cost:
             r['cost_calc'] = product_cost(r)
             r['margin_pct'] = round((r['price'] - r['cost_calc']) * 100 / r['price'], 1) if r['price'] else 0
-            r['recipe'] = qall('SELECT r.item_id,r.qty,i.name,i.unit FROM recipes r JOIN inventory_items i ON i.id=r.item_id '
-                               'WHERE r.product_id=?', (r['id'],))
-            r['prepared_in_batches'] = bool(qone('SELECT 1 FROM preparation_recipes WHERE tenant_id=? AND product_id=?',
-                                                  (T(), r['id'])))
         else:
             r.pop('cost', None)
         out.append(r)
@@ -1005,8 +1003,6 @@ def _product_fields(d, partial=False):
 def _set_recipe(pid, recipe):
     if recipe is None:
         return
-    if recipe and qone('SELECT 1 FROM preparation_recipes WHERE tenant_id=? AND product_id=?', (T(), pid)):
-        raise ApiError('هذا الصنف يعتمد على تحضير الدفعات. عدّل مكوناته من قسم الوصفات والتحضير.')
     run('DELETE FROM recipes WHERE product_id=?', (pid,))
     for r in recipe:
         item = own('inventory_items', r.get('item_id'), 'مكوّن الوصفة')
