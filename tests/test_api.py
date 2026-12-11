@@ -162,7 +162,7 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     # Cashiers can end a table session; employee accounts cannot.
     cash_session = ok(e2.post('/api/sessions', {'device_id': staff_test_device}))
     ok(e2.post(f'/api/sessions/{cash_session["id"]}/stop'))
-    ok(o.post(f'/api/orders/{cash_session["order_id"]}/cancel', {'reason': 'test cleanup'}))
+    ok(o.post(f'/api/orders/{cash_session["order_id"]}/cancel', {'reason': 'test cleanup', 'pin': '2468'}))
     S['emp'] = e2
     for url in ('/api/users', '/api/employees', '/api/payroll', '/api/reports/summary', '/api/audit', '/api/suppliers',
                 '/api/maintenance/diagnostics', '/api/settings'):
