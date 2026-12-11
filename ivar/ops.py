@@ -872,7 +872,7 @@ def category_ingredient_add(cid):
         if not name:
             raise ApiError('اسم المادة مطلوب')
         if unit not in ('مل', 'غرام', 'قطعة'):
-            raise ApiError('وحدة المادة يجب أن تكون ملم أو غرام أو قطعة')
+            raise ApiError('وحدة المادة يجب أن تكون مل أو غرام أو قطعة')
         item = qone('SELECT * FROM inventory_items WHERE tenant_id=? AND lower(name)=lower(?) AND active=1 ORDER BY id LIMIT 1',
                     (T(), name))
         if not item:
@@ -961,6 +961,8 @@ def products_list():
     for r in rows:
         r['recipe'] = qall('SELECT r.item_id,r.qty,i.name,i.unit FROM recipes r JOIN inventory_items i ON i.id=r.item_id '
                            'WHERE r.product_id=?', (r['id'],))
+        r['prepared_in_batches'] = bool(qone('SELECT 1 FROM preparation_recipes WHERE tenant_id=? AND product_id=?',
+                                              (T(), r['id'])))
         if show_cost:
             r['cost_calc'] = product_cost(r)
             r['margin_pct'] = round((r['price'] - r['cost_calc']) * 100 / r['price'], 1) if r['price'] else 0
