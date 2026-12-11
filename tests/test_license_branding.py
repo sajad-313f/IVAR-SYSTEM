@@ -87,7 +87,7 @@ def test_a_code_carries_name_features_and_update_number_and_cannot_be_edited(wor
     assert v.post('/api/issue', {'venue': VENUE, 'owner': OWNER, 'device': dev, 'brand': 'ا' * 41}).status_code == 400
     with pytest.raises(ValueError):
         L.make_code(os.urandom(32), lid='L-X', gen=1, dev=dev, venue=VENUE, owner=OWNER, features=['nope'])
-    # a code with neither stays exactly the old format: no brand, no feature list = every module, old copies keep working
+    # When no separate brand is supplied, the lounge name becomes the signed system name; no feature list still means every module.
     plain = ok(v.post('/api/issue', {'venue': 'صالة عادية', 'owner': 'سالم حسن جاسم', 'device': dev}))
     pp = L.read_code(plain['code'], S['pub'])
     plain_row = next(x for x in v.get('/api/licenses')['licenses'] if x['venue'] == 'صالة عادية')
