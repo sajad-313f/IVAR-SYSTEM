@@ -228,7 +228,7 @@ function p6ReportEl(rep, paper) {
   out.push(h('hr'));
   const offers = rep.offers || {count: 0, savings: 0, known_customers: 0, items: []};
   out.push(head('العروض الترويجية'), row('مرات استخدام العروض', num(offers.count, 0)), row('عدد الزبائن المعروفين', num(offers.known_customers, 0)), row('إجمالي التوفير من العروض', num(offers.savings, 0)));
-  (offers.items || []).forEach(x => out.push(row(x.name, x.invoices + ' فاتورة • ' + x.known_customers + ' زبون معروف • توفير ' + num(x.savings, 0))));
+  (offers.items || []).forEach(x => out.push(row(x.name, x.invoices + ' فاتورة • ' + x.known_customers + ' زبون معروف • توفير ' + num(x.savings, 0) + ((x.by_user || []).length ? ' • طبّقه: ' + x.by_user.map(u => u.user + ' (' + u.count + ')').join('، ') : ''))));
   if (!offers.count) out.push(h('div', {class: 'rp-sub'}, 'لا توجد استخدامات عروض مسجلة في هذا الدوام.'));
   out.push(h('hr'));
   const cancelled = rep.cancelled_orders || [];
