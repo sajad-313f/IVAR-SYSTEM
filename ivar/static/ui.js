@@ -378,6 +378,25 @@ function screenReset(root, token) {
   f.addEventListener('submit', async e => { e.preventDefault(); if (await act(() => POST('/api/password/reset', {token, new_password: pw.value}), 'تم تعيين كلمة المرور')) location.hash = '#/login'; });
   clear(root).append(authShell('تعيين كلمة المرور', f));
 }
+function screenOwnerSetup(root, token) {
+  const pw = h('input', {type: 'password', dir: 'ltr', autocomplete: 'new-password', placeholder: 'كلمة المرور الجديدة'});
+  const confirm = h('input', {type: 'password', dir: 'ltr', autocomplete: 'new-password', placeholder: 'أعد كتابة كلمة المرور'});
+  const form = h('form', {},
+    h('p', {class: 'muted'}, 'أنشئ كلمة مرورك الخاصة. عند الحفظ سيتم تأكيد بريدك الإلكتروني وتفعيل حساب المالك مباشرة.'),
+    h('label', {}, 'كلمة المرور (' + pwRule() + ')'), pwField(pw),
+    h('label', {}, 'تأكيد كلمة المرور'), pwField(confirm),
+    h('button', {class: 'btn pri block', style: 'margin-top:16px'}, 'إنشاء الحساب وتأكيد البريد'));
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!pw.value || pw.value !== confirm.value) return toast('كلمتا المرور غير متطابقتين', 'err');
+    const result = await act(() => POST('/api/account/owner-setup', {token, new_password: pw.value}), 'تم إنشاء حسابك وتأكيد بريدك بنجاح');
+    if (result) {
+      clear(root).append(authShell('تم إنشاء حسابك', h('p', {}, 'صار بريدك مؤكداً وكلمة مرورك جاهزة. تقدر تدخل الآن باستخدام بريدك وكلمة المرور التي اخترتها.'),
+        btn('الذهاب لتسجيل الدخول', () => { location.hash = '#/login'; route(); }, 'pri block')));
+    }
+  });
+  clear(root).append(authShell('إنشاء حساب الزبون', form));
+}
 async function screenToken(root, path, token, msg) {
   clear(root).append(authShell('جارٍ التحقق من الرابط...'));
   const r = await act(() => POST(path, {token}));
