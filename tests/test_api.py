@@ -839,7 +839,7 @@ def test_smart_product_assist_templates_and_learned_categories(env):
     ok(o.post(f"/api/categories/{hookah['id']}/ingredients", {'name': 'مادة اختبار مستقبلية', 'unit': 'قطعة'}))
     future = ok(o.get('/api/product-assist?name=نركيلة%20مستقبلية'))
     assert 'مادة اختبار مستقبلية' in {x['name'] for x in future['suggestions']}
-    assert o.post(f"/api/categories/{hookah['id']}/ingredients", {'name': 'وحدة غير مسموحة', 'unit': 'مل'}).status_code == 400
+    assert o.post(f"/api/categories/{hookah['id']}/ingredients", {'name': 'وحدة غير مسموحة', 'unit': 'لتر'}).status_code == 400
 
     learned_name = 'صنف مخصص تعلم القسم'
     ok(o.post('/api/products', {'name': learned_name, 'price': 1000, 'category_id': hookah['id'], 'cup_type': 'glass'}))
