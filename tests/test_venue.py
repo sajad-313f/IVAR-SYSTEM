@@ -1176,6 +1176,7 @@ def test_delete_user_permanently_keeps_history_and_frees_name_and_email(env):
     from ivar import core
     core._hits.clear()
     o = V['o']
+    clear_open_orders(o)
     slug = ok(o.get('/api/me'))['slug']
     uid, c = staff(env, 'Gone Soon Cashier')
     ok(c.post('/api/register/open', {'opening_amount': 0}))
