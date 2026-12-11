@@ -245,6 +245,25 @@ def test_activation_works_once_then_setup_takes_the_lounge_and_owner_names_from_
     assert d['owner'] == OWNER and d['gen'] == 1 and d['lid'] == S['lid'] and d['activated_at'] and not d['online_check']       # the owner sees the full details
 
 
+def test_customer_tenants_have_independent_activation_and_owner_root_stays_unlocked(world):
+    from ivar.core import commit, now, run
+    app, c = S['app'], S['c']
+    with app.app_context():
+        run('INSERT INTO tenants(name,slug,status,plan,created_at) VALUES(?,?,?,?,?)',
+            (VENUE, 'second-customer', 'active', 'owner', now()))
+        commit()
+
+    # The new customer's URL has its own inactive row and must show its device code.
+    st = ok(c.get('/c/second-customer/api/status'))['license']
+    assert st['enforced'] and st['state'] == 'inactive' and st['device_code'] == S['dev_a']
+    assert c.get('/c/second-customer/api/devices').status_code == 402
+
+    # Activating this tenant must not replace or unlock/lock the platform owner's root state.
+    ok(c.post('/c/second-customer/api/license/activate', {'code': S['code1']}))
+    assert ok(c.get('/c/second-customer/api/status'))['license']['state'] == 'active'
+    assert ok(c.get('/api/status'))['license']['state'] == 'active'
+
+
 def test_the_code_is_remembered_and_never_asked_again_after_a_restart(world):
     app2 = make_app(world['d'], 'a.db')                                                                # a new server process on the same database
     c2 = Client(app2)
