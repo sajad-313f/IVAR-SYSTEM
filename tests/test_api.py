@@ -380,10 +380,9 @@ def test_register_cannot_close_until_every_open_order_is_resolved(env):
     clear_open_orders(o)
     closed = ok(o.post('/api/register/close', {'counted_amount': 0}))
     assert closed['report_saved'] is True and any(x['reason'] == 'إدخال بالخطأ' for x in closed['report']['cancelled_orders'])
-    # Historical reprints must return the exact immutable snapshot created at close.
-    saved_at = closed['report']['generated_at']
+    # The saved shift report remains available and reflects audited post-close corrections.
     historical = ok(o.get(f"/api/shifts/{opened['id']}/report"))
-    assert historical['generated_at'] == saved_at
+    assert any(x['reason'] == 'إدخال بالخطأ' for x in historical['cancelled_orders'])
 
 
 def test_reports_revenue_profit_definitions(env):
