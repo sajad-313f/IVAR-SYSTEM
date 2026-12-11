@@ -360,7 +360,7 @@ def test_register_close_with_difference(env):
 def test_register_cannot_close_until_every_open_order_is_resolved(env):
     o = S['owner']
     clear_open_orders(o)
-    ok(o.post('/api/register/open', {'opening_amount': 0}))
+    opened = ok(o.post('/api/register/open', {'opening_amount': 0}))
     oid = ok(o.post('/api/orders', {}))['id']
     blocked = o.post('/api/register/close', {'counted_amount': 0})
     assert blocked.status_code == 409 and blocked.get_json()['open_count'] == 1
@@ -368,6 +368,10 @@ def test_register_cannot_close_until_every_open_order_is_resolved(env):
     ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'إدخال بالخطأ', 'pin': '2468'}))
     closed = ok(o.post('/api/register/close', {'counted_amount': 0}))
     assert closed['report_saved'] is True and any(x['reason'] == 'إدخال بالخطأ' for x in closed['report']['cancelled_orders'])
+    # Historical reprints must return the exact immutable snapshot created at close.
+    saved_at = closed['report']['generated_at']
+    historical = ok(o.get(f"/api/shifts/{opened['id']}/report"))
+    assert historical['generated_at'] == saved_at
 
 
 def test_reports_revenue_profit_definitions(env):
