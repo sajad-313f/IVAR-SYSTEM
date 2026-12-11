@@ -556,7 +556,7 @@ def test_tenant_isolation_idor(env):
     assert delivery['tenant_name'] == 'صالة ثانية'
     assert delivery['login_path'] == '/c/second/'
     assert delivery['customer_url'].endswith('/c/second/')
-    assert delivery['expires_hours'] == 72
+    assert delivery['expires_hours'] == 48
     assert delivery['setup_stage'] == 'email_verification'
     assert '/c/second/go/verify/' in delivery['setup_link']
     verify_token = delivery['setup_link'].rsplit('/', 1)[1]
