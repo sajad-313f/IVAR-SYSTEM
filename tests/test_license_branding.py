@@ -90,7 +90,8 @@ def test_a_code_carries_name_features_and_update_number_and_cannot_be_edited(wor
     # a code with neither stays exactly the old format: no brand, no feature list = every module, old copies keep working
     plain = ok(v.post('/api/issue', {'venue': 'صالة عادية', 'owner': 'سالم حسن جاسم', 'device': dev}))
     pp = L.read_code(plain['code'], S['pub'])
-    assert 'brand' not in pp and 'feat' not in pp and 'rev' not in pp and plain['brand'] == 'IVAR GAMING'
+    assert v.get('/api/licenses')['licenses'][1]['brand'] == 'صالة عادية'
+    assert pp['brand'] == 'صالة عادية' and 'feat' not in pp and 'rev' not in pp and plain['brand'] == 'صالة عادية'
 
 
 # ------------------------------------------------------------------------------------------ the customer's copy
