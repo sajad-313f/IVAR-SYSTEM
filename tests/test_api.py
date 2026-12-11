@@ -842,9 +842,12 @@ def test_smart_product_assist_templates_and_learned_categories(env):
     assert o.post(f"/api/categories/{hookah['id']}/ingredients", {'name': 'وحدة غير مسموحة', 'unit': 'مل'}).status_code == 400
 
     learned_name = 'صنف مخصص تعلم القسم'
-    ok(o.post('/api/products', {'name': learned_name, 'price': 1000, 'category_id': hookah['id']}))
+    ok(o.post('/api/products', {'name': learned_name, 'price': 1000, 'category_id': hookah['id'], 'cup_type': 'glass'}))
     learned = ok(o.get('/api/product-assist?name=' + learned_name.replace(' ', '%20')))
     assert learned['category_id'] == hookah['id']
+    learned_product = next(p for p in ok(o.get('/api/products'))['products'] if p['name'] == learned_name)
+    assert learned_product['cup_type'] == 'glass'
+    assert o.post('/api/products', {'name': 'كوب غير صالح للاختبار', 'price': 1000, 'cup_type': 'ceramic'}).status_code == 400
     auto = ok(o.post('/api/products', {'name': 'نركيلة تصنيف تلقائي للاختبار', 'price': 1000}))
     saved = next(p for p in ok(o.get('/api/products'))['products'] if p['id'] == auto['id'])
     assert saved['category_id'] == hookah['id']
