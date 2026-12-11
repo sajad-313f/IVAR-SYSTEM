@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import DEV_PW, HTML, OWNER_PW, SETUP_TOKEN, FakeSMTP, Client, last_token
+from conftest import DEV_PW, HTML, OWNER_PW, SETUP_TOKEN, FakeSMTP, Client, clear_open_orders, last_token
 
 S = {}  # shared state between ordered tests
 
@@ -273,7 +273,8 @@ def test_session_lifecycle_pricing_pause_extend_transfer(env):
     assert o.post(f'/api/sessions/{s2["id"]}/transfer', {'device_id': d1}).status_code == 400
     d3 = ok(o.post('/api/devices', {'name': 'PC-2', 'kind': 'pc', 'hourly_rate': 3000}))['id']
     t = ok(o.post(f'/api/sessions/{s2["id"]}/transfer', {'device_id': d3}))
-    ok(o.post(f'/api/sessions/{t["id"]}/stop'))
+    stopped = ok(o.post(f'/api/sessions/{t["id"]}/stop'))
+    ok(o.post(f'/api/orders/{stopped["order_id"]}/cancel', {'reason': 'جلسة اختبار غير مدفوعة', 'pin': '2468'}))
 
 
 # ---------------------------------------------------------------- POS
@@ -346,6 +347,7 @@ def test_discount_limits_cancellation_approval_and_returns(env):
 
 
 def test_register_close_with_difference(env):
+    clear_open_orders(S['owner'])
     e = S['emp']
     reg = ok(e.get('/api/register'))['register']
     # opening 10000 + cash sales 5000(order 1) + 4000 (session order cash) ; card/zain excluded
@@ -354,6 +356,20 @@ def test_register_close_with_difference(env):
 
 
 # ---------------------------------------------------------------- reports & finance
+
+def test_register_cannot_close_until_every_open_order_is_resolved(env):
+    o = S['owner']
+    clear_open_orders(o)
+    ok(o.post('/api/register/open', {'opening_amount': 0}))
+    oid = ok(o.post('/api/orders', {}))['id']
+    blocked = o.post('/api/register/close', {'counted_amount': 0})
+    assert blocked.status_code == 409 and blocked.get_json()['open_count'] == 1
+    assert o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار', 'pin': '9999'}).status_code == 403
+    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'إدخال بالخطأ', 'pin': '2468'}))
+    closed = ok(o.post('/api/register/close', {'counted_amount': 0}))
+    assert closed['report_saved'] is True and closed['report']['cancelled_orders'][0]['reason'] == 'إدخال بالخطأ'
+
+
 def test_reports_revenue_profit_definitions(env):
     o = S['owner']
     today = ok(o.get('/api/dashboard'))['today']
