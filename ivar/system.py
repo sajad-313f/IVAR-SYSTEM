@@ -366,9 +366,9 @@ def tenant_delivery_link(tid):
         raise ApiError('حساب مالك الزبون أو بريده غير موجود', 404)
     # For a new owner, one single-use link both verifies the mailbox and lets the owner create a password.
     if not owner['email_verified']:
-        run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind='owner_setup' AND used_at IS NULL",
+        run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind='email_verify' AND used_at IS NULL",
             (now(), owner['id']))
-        token = make_token(owner['id'], 'owner_setup', hours=72)
+        token = make_token(owner['id'], 'email_verify', hours=72)
         sent, link = send_link_email(
             owner['email'], f'{system_name()} — إنشاء حسابك وتأكيد بريدك',
             f'تم تجهيز نسخة {tenant["name"]} لك. افتح الرابط لإنشاء كلمة مرور حسابك وتأكيد بريدك الإلكتروني، ثم سجّل الدخول ببريدك وكلمة المرور التي اخترتها.',
