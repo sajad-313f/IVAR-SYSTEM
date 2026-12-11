@@ -345,11 +345,14 @@ def tenants_create():
     run('INSERT INTO settings(tenant_id,key,value) VALUES(?,?,?)', (tid, 'business_name', name))
     uid = run('INSERT INTO users(tenant_id,role,email,full_name,name_norm,password_hash,must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?)',
               (tid, 'owner', email, oname, norm_name(oname), hash_pw(secrets.token_urlsafe(24)), 1, now())).lastrowid
-    tok = make_token(uid, 'password_reset', hours=72)
-    sent, link = send_link_email(email, f'{system_name()} — تفعيل حساب المالك', 'تم إنشاء حساب المالك لصالتك. اضغط الزر لتعيين كلمة مرورك.',
-                                 'تعيين كلمة المرور', 'reset', tok, 'الرابط صالح 72 ساعة ويعمل مرة واحدة.')
-    audit('tenant_create', 'tenant', tid, new={'name': name, 'slug': slug}, tenant_id=None)
-    return jsonify({'id': tid, 'setup_link': None if sent else link})
+    tok = make_token(uid, 'email_verify', hours=48)
+    sent, link = send_link_email(email, f'{system_name()} — تأكيد بريد مالك الصالة',
+                                 f'مرحباً {oname}، تم إنشاء حسابك لإدارة {name}. أكد بريدك أولاً، وبعدها ستصلك رسالة إنشاء كلمة المرور.',
+                                 'تأكيد البريد الإلكتروني', 'verify', tok,
+                                 'رابط التأكيد صالح 48 ساعة ويعمل مرة واحدة.')
+    audit('tenant_create', 'tenant', tid, new={'name': name, 'slug': slug, 'owner_email': email}, tenant_id=None)
+    return jsonify({'id': tid, 'email_sent': bool(sent), 'setup_stage': 'email_verification',
+                    'setup_link': None if sent else link})
 
 
 
@@ -363,28 +366,43 @@ def tenant_delivery_link(tid):
         raise ApiError('الصالة غير موجودة', 404)
     if tenant['status'] != 'active':
         raise ApiError('فعّل نسخة الزبون قبل تسليمها', 409)
-    owner = qone("SELECT id,email,full_name FROM users WHERE tenant_id=? AND role='owner' AND status='active' ORDER BY id LIMIT 1", (tid,))
+    owner = qone("SELECT id,email,full_name,email_verified,must_change_password FROM users WHERE tenant_id=? AND role='owner' AND status='active' ORDER BY id LIMIT 1", (tid,))
     if not owner or not owner['email']:
         raise ApiError('حساب مالك الزبون أو بريده غير موجود', 404)
-    # Only the newest handover/reset link remains valid.
-    run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind='password_reset' AND used_at IS NULL",
-        (now(), owner['id']))
-    token = make_token(owner['id'], 'password_reset', hours=72)
-    sent, link = send_link_email(
-        owner['email'], f'{system_name()} — رابط استلام نسختك',
-        f'تم تجهيز نسخة {tenant["name"]} لك. افتح الرابط لتعيين كلمة مرور حساب المالك.',
-        'استلام النسخة وتعيين كلمة المرور', 'reset', token,
-        'الرابط صالح لمدة 72 ساعة ويعمل مرة واحدة فقط.')
+    # A new/unverified owner must prove mailbox ownership before receiving the password-creation link.
+    if not owner['email_verified']:
+        run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind='email_verify' AND used_at IS NULL",
+            (now(), owner['id']))
+        token = make_token(owner['id'], 'email_verify', hours=48)
+        sent, link = send_link_email(
+            owner['email'], f'{system_name()} — أكد بريدك لاستلام النسخة',
+            f'تم تجهيز نسخة {tenant["name"]} لك. أكد بريدك الإلكتروني أولاً، وبعدها ستصلك رسالة إنشاء كلمة المرور.',
+            'تأكيد البريد الإلكتروني', 'verify', token,
+            'رابط التأكيد صالح 48 ساعة ويعمل مرة واحدة فقط.')
+        stage = 'email_verification'
+        expires = 48
+    else:
+        run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind='password_reset' AND used_at IS NULL",
+            (now(), owner['id']))
+        token = make_token(owner['id'], 'password_reset', hours=72)
+        sent, link = send_link_email(
+            owner['email'], f'{system_name()} — رابط استلام نسختك',
+            f'تم تجهيز نسخة {tenant["name"]} لك. افتح الرابط لإنشاء أو تحديث كلمة مرور حساب المالك.',
+            'إنشاء كلمة المرور', 'reset', token,
+            'الرابط صالح لمدة 72 ساعة ويعمل مرة واحدة فقط.')
+        stage = 'password_setup'
+        expires = 72
     if not link:
         raise ApiError('تعذر إنشاء رابط التسليم. تحقق من إعداد عنوان الموقع العام على الخادم.', 503)
     audit('tenant_delivery_link', 'tenant', tid,
-          new={'owner_email': owner['email'], 'email_sent': bool(sent)}, tenant_id=None)
+          new={'owner_email': owner['email'], 'email_sent': bool(sent), 'stage': stage}, tenant_id=None)
     login_path = '/c/' + tenant['slug'] + '/'
     base = public_base_url()
     customer_url = f'{base}{login_path}' if base else None
-    return jsonify({'setup_link': link, 'email_sent': bool(sent), 'owner_email': owner['email'],
-                    'owner_name': owner['full_name'], 'tenant_name': tenant['name'],
-                    'login_path': login_path, 'customer_url': customer_url, 'expires_hours': 72})
+    return jsonify({'setup_link': link, 'email_sent': bool(sent), 'setup_stage': stage,
+                    'owner_email': owner['email'], 'owner_name': owner['full_name'],
+                    'tenant_name': tenant['name'], 'login_path': login_path,
+                    'customer_url': customer_url, 'expires_hours': expires})
 
 
 @bp.post('/platform/tenants/<int:tid>/preview')
