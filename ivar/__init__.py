@@ -57,11 +57,12 @@ def create_app(config=None):
     def go(kind, token):
         """Target of the links inside emails (verify / reset / confirm-email). A plain path, so it survives sign-in redirects and mail
         apps that drop the #fragment; it only forwards to the page that uses the token (nothing is consumed by this GET)."""
-        if kind not in ('verify', 'reset', 'confirm-email') or not re.fullmatch(r'[A-Za-z0-9_-]{16,128}', token):
+        if kind not in ('verify', 'reset', 'confirm-email', 'owner-setup') or not re.fullmatch(r'[A-Za-z0-9_-]{16,128}', token):
             abort(404)
         slug = request.environ.get('ivar.tenant_slug')
         prefix = f'/c/{slug}' if slug else ''
-        r = redirect(f'{prefix}/#/{kind}/{token}', code=302)
+        route_kind = 'owner-setup' if kind == 'owner-setup' else kind
+        r = redirect(f'{prefix}/#/{route_kind}/{token}', code=302)
         r.headers['Referrer-Policy'] = 'no-referrer'
         r.headers['Cache-Control'] = 'no-store'
         return r
