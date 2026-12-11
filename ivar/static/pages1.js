@@ -71,17 +71,48 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
     reg = can('checkout', 'view') ? (await GET('/api/register')).register : null;
     drawHead();
   }
+  async function cancelSettings() {
+    try {
+      const d = await GET('/api/register/cancel-security');
+      const body = h('div', {}, h('p', {class: 'small muted'}, d.pin_configured ? 'رمز الإلغاء مفعّل. يمكنك تغييره مباشرة دون إدخال الرمز القديم.' : 'عيّن رمزاً سرياً قبل السماح بإلغاء الطلبات.'));
+      body.append(btn('تعيين / تغيير رمز الإلغاء', () => openForm('رمز إلغاء الطلبات', [{name: 'pin', label: 'رمز من 4 إلى 12 رقماً', required: true, placeholder: '••••'}], async v => {
+        await PUT('/api/register/cancel-pin', v); toast('تم تحديث رمز الإلغاء', 'ok'); cancelSettings();
+      }, 'حفظ الرمز'), 'pri block'));
+      body.append(h('h3', {}, 'السماح للموظفين بإلغاء الطلبات'));
+      body.append(d.users.length ? d.users.map(u => h('div', {class: 'row sb card'}, h('div', {}, h('b', {}, u.name), h('div', {class: 'small muted'}, u.job === 'cashier' ? 'كاشير' : 'موظف')),
+        btn(u.can_cancel ? 'إلغاء الصلاحية' : 'منح صلاحية الإلغاء', async () => {
+          await PUT('/api/register/cancel-permissions/' + u.id, {enabled: !u.can_cancel}); toast('تم تحديث الصلاحية', 'ok'); cancelSettings();
+        }, u.can_cancel ? 'sm bad' : 'sm pri'))) : h('p', {class: 'muted'}, 'لا توجد حسابات موظفين نشطة.'));
+      modal('إعدادات إلغاء الطلبات', body);
+    } catch (e) { fail(e); }
+  }
+  async function beginClose() {
+    const check = await GET('/api/register/open-orders');
+    if (check.orders.length) {
+      const rows = check.orders.map(o => h('div', {class: 'row sb card'}, h('div', {}, h('b', {}, 'طلب ' + o.number),
+        h('div', {class: 'small muted'}, (o.device_name || o.cashier || 'بدون طاولة') + ' • ' + (o.status === 'pending_review' ? 'QR بانتظار القبول' : 'مفتوح'))),
+        h('a', {href: '#/order/' + o.id, class: 'btn sm pri'}, 'فتح الطلب')));
+      modal('لا يمكن إغلاق الصندوق', h('div', {}, h('p', {class: 'note warn-note'}, 'باقي ' + check.orders.length + ' طلب مفتوح. لازم تحسم كل طلب وحده: تكمله بالدفع أو تلغيه بسبب ورمز الإلغاء. ماكو إلغاء جماعي.'), rows));
+      return;
+    }
+    openForm('إغلاق الصندوق', [{name: 'counted_amount', label: 'النقد المعدود فعلياً بالدرج (المتوقع ' + money(reg.expected) + ')', type: 'number', required: true}, {name: 'note', label: 'ملاحظة (اختياري)'}],
+      async v => {
+        const r = await POST('/api/register/close', v); await loadReg();
+        if (r.report && typeof p6ShowReport === 'function') p6ShowReport(r.report);
+        else modal('تم إغلاق الصندوق', h('p', {}, 'تم إغلاق الصندوق وحفظ التقرير.'));
+      }, 'إغلاق وطباعة التقرير');
+  }
   function drawHead() {
     clear(head);
     if (!can('checkout', 'view')) return;
-    if (!reg) head.append(h('div', {class: 'note'}, 'الصندوق مغلق. افتح الصندوق لاستلام الدفعات. ', can('checkout', 'create') ? btn('فتح الصندوق', () => openForm('فتح الصندوق', [{name: 'opening_amount', label: 'الرصيد الافتتاحي (نقداً)', type: 'number', value: 0}], async v => { await POST('/api/register/open', v); loadReg(); }), 'sm pri') : null));
-    else head.append(h('div', {class: 'card row sb'}, h('div', {}, h('b', {}, 'الصندوق مفتوح'), h('div', {class: 'small muted'}, `نقد متوقع: ${money(reg.expected)} • مبيعات: ${money(reg.all_sales)}` + (reg.till_out ? ` • مأخوذ من الدخل: ${money(reg.till_out)}` : ''))),
-      can('checkout', 'create') ? btn('إغلاق الصندوق', () => openForm('إغلاق الصندوق', [{name: 'counted_amount', label: `النقد المعدود فعلياً بالدرج (المتوقع ${money(reg.expected)})`, type: 'number', required: true}, {name: 'note', label: 'ملاحظة (اختياري)'}],
-        async v => {
-          const r = await POST('/api/register/close', v); loadReg();
-          const line = (a, b) => h('div', {class: 'row sb', style: 'margin:6px 0'}, h('span', {}, a), h('b', {}, b));
-          modal('تم إغلاق الصندوق', h('div', {}, line('النقد المتوقع', money(r.expected)), r.till_out ? line('منه مأخوذ من الدخل (مشتريات)', money(r.till_out)) : null, line('النقد المعدود', money(r.counted)), line('الفرق', dtext(r.diff)),
-            r.diff < 0 ? h('div', {class: 'note small'}, 'إذا أخذت مبلغاً من الدرج لمشتريات (سكر، شاي، ماء…) خبّر المدير يسجّله من «الدوام والمشتريات» وينصحح الفرق.') : null)); }), 'sm') : null)); }
+    const manager = ['owner', 'manager', 'developer_super_admin'].includes(state.user.role);
+    const settingsBtn = manager && can('checkout', 'create') ? btn('🔐 إعدادات الإلغاء', cancelSettings, 'sm') : null;
+    if (!reg) head.append(h('div', {class: 'note'}, 'الصندوق مغلق. افتح الصندوق لاستلام الدفعات. ',
+      can('checkout', 'create') ? btn('فتح الصندوق', () => openForm('فتح الصندوق', [{name: 'opening_amount', label: 'الرصيد الافتتاحي (نقداً)', type: 'number', value: 0}], async v => { await POST('/api/register/open', v); loadReg(); }), 'sm pri') : null,
+      settingsBtn));
+    else head.append(h('div', {class: 'card row sb'}, h('div', {}, h('b', {}, 'الصندوق مفتوح'), h('div', {class: 'small muted'}, 'نقد متوقع: ' + money(reg.expected) + ' • مبيعات: ' + money(reg.all_sales) + (reg.till_out ? ' • مأخوذ من الدخل: ' + money(reg.till_out) : ''))),
+      h('div', {class: 'row'}, settingsBtn, can('checkout', 'create') ? btn('إغلاق الصندوق', beginClose, 'sm') : null)));
+  }
   let listLoading = false, lastListAt = 0;
   const listMeta = h('div', {class: 'pos-list-meta small muted'}, 'جاري تحميل الطلبات…');
   async function loadList() {
@@ -162,7 +193,7 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
       o.customer_name ? h('p', {class: 'muted'}, 'العميل: ' + o.customer_name) : null, o.note ? h('p', {class: 'muted small'}, o.note) : null,
       o.live_sessions.length ? h('div', {class: 'note'}, 'توجد جلسة لعب جارية مرتبطة بالطلب. أنهِها من صفحة الصالة قبل الدفع.') : null,
       h('div', {class: 'card'}, table([{t: 'البند', f: r => h('span', {}, r.name, r.sent_batch ? h('span', {class: 'small muted'}, ' ✓ أُرسل') : null)}, {t: 'الكمية', f: r => num(r.qty, 2)}, {t: 'السعر', f: r => money(r.price)}, {t: 'المجموع', f: r => money(r.qty * r.price)},
-        {t: '', f: r => editable && r.kind !== 'session' ? (can('pos', 'approve') ? btn('✕', () => openForm(`إلغاء «${r.name}» من الفاتورة`, [{name: 'reason', label: 'السبب (إلزامي)', required: true}], async v => { await DEL(`/api/orders/${id}/items/${r.id}?reason=` + encodeURIComponent(v.reason)); toast('أُلغي الصنف', 'ok'); load(); }, 'إلغاء الصنف'), 'sm bad') : h('span', {class: 'muted', title: 'الإلغاء من المدير فقط'}, '🔒')) : ''}], o.items, 'لا توجد بنود'),
+        {t: '', f: r => editable && r.kind !== 'session' ? (o.can_cancel ? btn('✕', () => openForm(`إلغاء «${r.name}» من الفاتورة`, [{name: 'reason', label: 'السبب (إلزامي)', required: true}, {name: 'pin', label: 'رمز الإلغاء', required: true, inputType: 'password'}], async v => { await DEL(`/api/orders/${id}/items/${r.id}?reason=` + encodeURIComponent(v.reason) + '&pin=' + encodeURIComponent(v.pin)); toast('أُلغي الصنف', 'ok'); load(); }, 'إلغاء الصنف'), 'sm bad') : h('span', {class: 'muted', title: 'الإلغاء من المدير فقط'}, '🔒')) : ''}], o.items, 'لا توجد بنود'),
         h('div', {class: 'row sb'}, h('span', {}, 'المجموع'), h('b', {}, money(o.subtotal))),
         o.discount ? h('div', {class: 'row sb'}, h('span', {}, 'الخصم' + (o.discount_reason ? ` (${o.discount_reason})` : '')), h('b', {}, '- ' + money(o.discount))) : null,
         o.points_discount ? h('div', {class: 'row sb'}, h('span', {}, `استبدال نقاط (${o.points_used} نقطة)`), h('b', {}, '- ' + money(o.points_discount))) : null,
@@ -174,6 +205,7 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
     if (editable) {
       acts.append(btn('إرسال للتحضير', () => act(async () => { const r = await POST(`/api/orders/${id}/send`); toast(r.jobs ? `أُرسلت ${r.jobs} تذكرة` : r.message, 'ok'); load(); }), 'sp'),
         can('checkout', 'create') ? btn('خصم', () => openForm('خصم', [{name: 'amount', label: 'مبلغ الخصم', type: 'number', required: true, value: o.discount}, {name: 'reason', label: 'السبب', required: true}], async v => { await POST(`/api/orders/${id}/discount`, v); load(); }), 'sp') : null,
+        can('checkout', 'create') && can('offers', 'view') ? btn('🎁 تطبيق عرض', async () => { const offers = (await GET('/api/offers')).offers.filter(x => x.status === 'published'); if (!offers.length) return toast('لا توجد عروض منشورة', 'err'); openForm('تطبيق عرض على الطلب', [{name: 'offer_id', label: 'العرض', type: 'select', required: true, options: offers.map(x => [x.id, x.name + ' — ' + money(x.price)])}], async v => { const r = await POST('/api/orders/' + id + '/offer', {offer_id: Number(v.offer_id)}); toast('تم تطبيق العرض والخصم ' + money(r.discount), 'ok'); load(); }, 'تطبيق العرض'); }, 'sp') : null,
         o.customer_id && can('checkout', 'create') ? btn('⭐ نقاط', async () => {
           const c = (await GET('/api/customers/' + o.customer_id)).customer, pv = c.point_value || 50, room = Math.max(0, Math.floor((o.subtotal - o.discount) / pv)), mx = Math.min(c.points, room);
           openForm('استبدال نقاط الولاء', [{name: 'points', label: `عدد النقاط (رصيده ${c.points} نقطة، كل نقطة = ${money(pv)}، الحد الأقصى لهذا الطلب ${mx})`, type: 'number', value: o.points_used || 0, required: true}],
@@ -181,11 +213,11 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
         }, 'sp') : null,
         btn('عميل', async () => { const c = (await GET('/api/customers')).customers; openForm('ربط عميل', [{name: 'customer_id', label: 'العميل', type: 'select', options: c.map(x => [x.id, x.name])}], async v => { await POST(`/api/orders/${id}/customer`, v); load(); }); }, 'sp'));
       if (o.remaining > 0) view.append(acts, can('checkout', 'create') ? btn('💵 دفع', () => p5Pay(o, () => load()), 'ok block') : h('div', {class: 'note'}, 'المحاسبة وقبض المبلغ من الكاشير أو المدير.'),
-        can('pos', 'approve') ? btn('إلغاء الطلب', () => openForm('إلغاء الطلب', [{name: 'reason', label: 'سبب الإلغاء (إلزامي)', required: true}], async v => { await POST(`/api/orders/${id}/cancel`, v); toast('أُلغي الطلب', 'ok'); load(); }, 'إلغاء الطلب'), 'bad block') : h('div', {class: 'small muted'}, '🔒 إلغاء الطلب أو أي صنف منه من المدير فقط.'));
+        o.can_cancel ? btn('إلغاء الطلب', () => openForm('إلغاء الطلب', [{name: 'reason', label: 'سبب الإلغاء (إلزامي)', required: true}, {name: 'pin', label: 'رمز الإلغاء', required: true, inputType: 'password'}], async v => { await POST(`/api/orders/${id}/cancel`, v); toast('أُلغي الطلب', 'ok'); load(); }, 'إلغاء الطلب'), 'bad block') : h('div', {class: 'small muted'}, '🔒 إلغاء الطلب أو أي صنف منه من المدير فقط.'));
       else view.append(acts);
     }
-    if (o.status === 'pending_review') view.append(h('div', {class: 'row'}, btn('قبول الطلب', () => act(async () => { await POST(`/api/orders/${id}/accept`, {accept: true}); load(); }), 'ok sp'), btn('رفض', () => act(async () => { await POST(`/api/orders/${id}/accept`, {accept: false}); load(); }), 'bad sp')));
-    if (o.status === 'cancel_requested') view.append(h('div', {class: 'note'}, 'طلب إلغاء: ' + (o.cancel_reason || '')), can('pos', 'approve') ? h('div', {class: 'row'}, btn('اعتماد الإلغاء', () => act(async () => { await POST(`/api/orders/${id}/cancel-decision`, {approve: true}); load(); }), 'bad sp'), btn('رفض الإلغاء', () => act(async () => { await POST(`/api/orders/${id}/cancel-decision`, {approve: false}); load(); }), 'sp')) : null);
+    if (o.status === 'pending_review') view.append(h('div', {class: 'row'}, btn('قبول الطلب', () => act(async () => { await POST(`/api/orders/${id}/accept`, {accept: true}); load(); }), 'ok sp'), o.can_cancel ? btn('رفض', () => openForm('رفض طلب QR', [{name: 'reason', label: 'سبب الرفض', required: true}, {name: 'pin', label: 'رمز الإلغاء', required: true, inputType: 'password'}], async v => { await POST(`/api/orders/${id}/accept`, {...v, accept: false}); load(); }, 'رفض الطلب'), 'bad sp') : null));
+    if (o.status === 'cancel_requested') view.append(h('div', {class: 'note'}, 'طلب إلغاء: ' + (o.cancel_reason || '')), can('pos', 'approve') ? h('div', {class: 'row'}, btn('اعتماد الإلغاء', () => openForm('اعتماد إلغاء الطلب', [{name: 'pin', label: 'رمز الإلغاء', required: true, inputType: 'password'}], async v => { await POST(`/api/orders/${id}/cancel-decision`, {...v, approve: true}); load(); }, 'اعتماد الإلغاء'), 'bad sp'), btn('رفض الإلغاء', () => act(async () => { await POST(`/api/orders/${id}/cancel-decision`, {approve: false}); load(); }), 'sp')) : null);
     if (o.status === 'completed') {
       view.append(btn('🖨 طباعة الفاتورة', () => printReceipt(o), 'block'));
       if (can('pos', 'approve')) view.append(btn('إرجاع / استرداد', () => openForm('إرجاع', [{name: 'amount', label: 'المبلغ المسترد', type: 'number', required: true}, {name: 'reason', label: 'السبب', required: true}, {name: 'method', label: 'طريقة الإرجاع', type: 'select', options: Object.entries(METHODS)}],
