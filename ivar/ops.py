@@ -1221,6 +1221,7 @@ def order_view(o):
     s = qall("SELECT s.id,s.status,d.name device_name FROM game_sessions s JOIN devices d ON d.id=s.device_id "
              "WHERE s.order_id=? AND s.status!='ended'", (o['id'],))
     o['live_sessions'] = s
+    o['can_cancel'] = bool(has('pos', 'approve') or qone('SELECT 1 FROM order_cancel_permissions WHERE tenant_id=? AND user_id=?', (T(), g.user['id'])))
     if o.get('device_id'):
         d = qone('SELECT name,kind FROM devices WHERE id=?', (o['device_id'],))
         o['device_name'], o['device_kind'] = (d['name'], d['kind']) if d else (None, None)
@@ -1283,7 +1284,7 @@ def _need_cancel_right():
 
 def _check_cancel_pin(value=None):
     d = request.get_json(silent=True) if request.is_json else {}
-    pin = str(value if value is not None else (d or {}).get('pin') or '')
+    pin = str(value if value is not None else (d or {}).get('pin') or request.args.get('pin') or '')
     row = qone('SELECT pin_hash FROM register_security WHERE tenant_id=?', (T(),))
     if not row or not row.get('pin_hash'):
         raise ApiError('المدير لازم يعيّن رمز إلغاء الطلبات من إعدادات الصندوق أولاً', 409)
