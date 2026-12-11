@@ -355,6 +355,33 @@ def revoke_one(sid):
     return jsonify({'ok': True})
 
 
+# ---------------------------------------------------------------- customer owner account setup
+@bp.post('/account/owner-setup')
+def owner_account_setup():
+    """One-time customer invitation: verify the email and let its owner choose a password in one step."""
+    d = body()
+    token = use_token(d.get('token'), 'owner_setup')
+    u = qone('SELECT * FROM users WHERE id=?', (token['user_id'],))
+    route_tenant_id = getattr(g, 'route_tenant_id', None)
+    if not u or u['role'] != 'owner' or not u['tenant_id']:
+        raise ApiError('رابط إنشاء الحساب غير صالح', 403)
+    if route_tenant_id is not None and u['tenant_id'] != route_tenant_id:
+        raise ApiError('رابط إنشاء الحساب لا يخص هذه النسخة', 403)
+    if u['status'] != 'active':
+        raise ApiError('حساب المالك غير نشط', 403)
+    tenant = qone('SELECT status FROM tenants WHERE id=?', (u['tenant_id'],))
+    if not tenant or tenant['status'] != 'active':
+        raise ApiError('نسخة الزبون غير مفعّلة', 403)
+    validate_password(d.get('new_password'), u['tenant_id'], 'owner')
+    run('UPDATE users SET email_verified=1,password_hash=?,must_change_password=0,failed_logins=0,locked_until=NULL WHERE id=?',
+        (hash_pw(d['new_password']), u['id']))
+    run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind IN ('owner_setup','email_verify','password_reset') AND used_at IS NULL",
+        (now(), u['id']))
+    revoke_user_sessions(u['id'])
+    audit('owner_account_setup', 'user', u['id'], new={'email_verified': True}, user_id=u['id'], tenant_id=u['tenant_id'])
+    return jsonify({'ok': True, 'email_verified': True, 'password_created': True})
+
+
 # ---------------------------------------------------------------- password recovery
 @bp.post('/password/forgot')
 def forgot():
