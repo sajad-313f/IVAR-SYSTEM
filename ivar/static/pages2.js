@@ -76,7 +76,7 @@ page('inventory', {title: 'المخزون', icon: '📦', perm: ['inventory', 'v
           {t: '', f: r => h('div', {class: 'row'},
             can('inventory', 'edit') ? btn('تحضير دفعة', () => prepareBatch(r), 'sm ok') : null,
             can('inventory', 'edit') && can('products', 'view') ? btn('تعديل', () => recipeForm(r), 'sm') : null)}],
-        recipes.recipes, 'لا توجد وصفات تحضير بعد.'))));
+        recipes.recipes, 'لا توجد وصفات تحضير بعد.')));
       body.append(h('div', {class: 'card'}, h('h3', {}, 'سجل التحضير'), table([
         {t: 'التاريخ', f: r => fdt(r.created_at)}, {t: 'الصنف', k: 'product_name'}, {t: 'الدفعات', k: 'batch_count'},
         {t: 'الناتج', f: r => num(r.produced_qty, 2) + ' قطعة'}, {t: 'المخزن', k: 'warehouse_name'}, {t: 'بواسطة', k: 'user_name'}

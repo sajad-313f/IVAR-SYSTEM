@@ -252,7 +252,8 @@ def preparation_recipe_save():
     run('DELETE FROM recipes WHERE product_id=?', (product['id'],))
     run('UPDATE products SET item_id=? WHERE id=? AND tenant_id=?', (output['id'], product['id'], T()))
     audit('preparation_recipe_save', 'product', product['id'],
-          new={'yield_qty': yield_qty, 'output_item_id': output['id'], 'items': combined})
+          new={'yield_qty': yield_qty, 'output_item_id': output['id'],
+               'items': [{'item_id': item_id, 'qty': qty} for item_id, qty in combined.items()]})
     return jsonify({'id': rid, 'output_item_id': output['id']})
 
 
