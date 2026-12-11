@@ -217,6 +217,16 @@ function p6ReportEl(rep, paper) {
   d.by_user.forEach(u => out.push(row('• ' + u.user, `${u.count} × = ${num(u.total, 0)}`)));
   d.list.slice(0, 8).forEach(x => out.push(h('div', {class: 'rp-sub'}, `${x.number}: ${num(x.amount, 0)} — ${x.by}${x.reason ? ' — ' + x.reason : ''}`)));
   out.push(h('hr'));
+  const offers = rep.offers || {count: 0, savings: 0, known_customers: 0, items: []};
+  out.push(head('العروض الترويجية'), row('مرات استخدام العروض', num(offers.count, 0)), row('عدد الزبائن المعروفين', num(offers.known_customers, 0)), row('إجمالي التوفير من العروض', num(offers.savings, 0)));
+  (offers.items || []).forEach(x => out.push(row(x.name, x.invoices + ' فاتورة • ' + x.known_customers + ' زبون معروف • توفير ' + num(x.savings, 0))));
+  if (!offers.count) out.push(h('div', {class: 'rp-sub'}, 'لا توجد استخدامات عروض مسجلة في هذا الدوام.'));
+  out.push(h('hr'));
+  const cancelled = rep.cancelled_orders || [];
+  out.push(head('الطلبات الملغاة وأسبابها'), row('عدد الطلبات الملغاة', num(cancelled.length, 0)));
+  cancelled.forEach(x => out.push(h('div', {class: 'rp-sub'}, `طلب ${x.number} • ${x.by} • ${ftime(x.at)} • ${x.reason} • ${num(x.amount, 0)} د.ع`)));
+  if (!cancelled.length) out.push(h('div', {class: 'rp-sub'}, 'لا توجد طلبات ملغاة.'));
+  out.push(h('hr'));
   // items
   out.push(head('جرد الأصناف المنزّلة'), row('🔥 عدد الأراكيل', num(rep.sold.hookah, 0), 'rp-big'), row('مجموع الأصناف (بدون وقت اللعب)', num(rep.sold.products_qty, 0)));
   rep.sold.sections.forEach(s => {
