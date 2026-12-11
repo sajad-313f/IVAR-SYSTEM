@@ -134,7 +134,7 @@ def check_pw(pw, stored):
         return False
 
 
-DEFAULT_CATEGORIES = [('البراد', 'mini_bar'), ('العصائر الطبيعية', 'mini_bar'), ('الأراكيل', 'hookah'), ('التحلاية', 'mini_bar'), ('مشروبات الطاقة', 'mini_bar')]
+DEFAULT_CATEGORIES = [('البراد', 'mini_bar'), ('العصائر الطبيعية', 'mini_bar'), ('الأراكيل', 'hookah'), ('التحلاية', 'mini_bar'), ('مشروبات الطاقة', 'mini_bar'), ('الموهيتو', 'mini_bar'), ('ميلك شيك', 'mini_bar'), ('مشروبات ساخنة', 'mini_bar')]
 
 
 def seed_categories(tid):
