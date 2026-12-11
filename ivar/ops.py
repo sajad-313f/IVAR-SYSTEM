@@ -1221,7 +1221,7 @@ def order_view(o):
     s = qall("SELECT s.id,s.status,d.name device_name FROM game_sessions s JOIN devices d ON d.id=s.device_id "
              "WHERE s.order_id=? AND s.status!='ended'", (o['id'],))
     o['live_sessions'] = s
-    o['can_cancel'] = bool(has('pos', 'approve') or qone('SELECT 1 FROM order_cancel_permissions WHERE tenant_id=? AND user_id=?', (T(), g.user['id'])))
+    o['can_cancel'] = bool(g.user['role'] in ('owner', 'manager', 'developer_super_admin') or has('pos', 'approve') or qone('SELECT 1 FROM order_cancel_permissions WHERE tenant_id=? AND user_id=?', (T(), g.user['id'])))
     if o.get('device_id'):
         d = qone('SELECT name,kind FROM devices WHERE id=?', (o['device_id'],))
         o['device_name'], o['device_kind'] = (d['name'], d['kind']) if d else (None, None)
@@ -1278,7 +1278,7 @@ def orders_create():
 def _need_cancel_right():
     """Cancellation is manager-approved or explicitly granted to this staff account by the lounge manager."""
     granted = qone('SELECT 1 FROM order_cancel_permissions WHERE tenant_id=? AND user_id=?', (T(), g.user['id']))
-    if not has('pos', 'approve') and not granted:
+    if g.user['role'] not in ('owner', 'manager', 'developer_super_admin') and not has('pos', 'approve') and not granted:
         raise ApiError('ما عندك صلاحية إلغاء الطلب. اطلب من المدير تفعيلها لحسابك.', 403)
 
 
