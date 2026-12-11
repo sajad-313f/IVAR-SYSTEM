@@ -238,7 +238,7 @@ def _report(regs, scope):
     discounts = {'count': len(disc), 'total': sum(o['discount'] for o in disc), 'points_total': sum(o['points_discount'] or 0 for o in orders),
                  'by_user': sorted(({'user': u, 'count': c, 'total': a} for u, (c, a) in by_user.items()), key=lambda x: -x['total']),
                  'list': [{'number': o['number'], 'amount': o['discount'], 'reason': o['discount_reason'], 'by': names.get(o['approved_by'] or o['user_id'], '—'),
-                           'at': o['completed_at']} for o in sorted(disc, key=lambda x: -x['discount'])[:15]]}
+                           'at': o['completed_at']} for o in sorted(disc, key=lambda x: -x['discount'])]}
     # ---- risky actions during the window (who cancelled / removed / returned)
     w_from = min(r['opened_at'] for r in regs)
     w_to = max((r['closed_at'] or now()) for r in regs)
