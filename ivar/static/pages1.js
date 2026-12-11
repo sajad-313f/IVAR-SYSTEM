@@ -82,17 +82,29 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
           const line = (a, b) => h('div', {class: 'row sb', style: 'margin:6px 0'}, h('span', {}, a), h('b', {}, b));
           modal('تم إغلاق الصندوق', h('div', {}, line('النقد المتوقع', money(r.expected)), r.till_out ? line('منه مأخوذ من الدخل (مشتريات)', money(r.till_out)) : null, line('النقد المعدود', money(r.counted)), line('الفرق', dtext(r.diff)),
             r.diff < 0 ? h('div', {class: 'note small'}, 'إذا أخذت مبلغاً من الدرج لمشتريات (سكر، شاي، ماء…) خبّر المدير يسجّله من «الدوام والمشتريات» وينصحح الفرق.') : null)); }), 'sm') : null)); }
+  let listLoading = false;
   async function loadList() {
-    clear(list);
+    if (listLoading) return;
+    listLoading = true;
     try {
       const o = (await GET('/api/orders?status=' + tab)).orders;
-      list.append(table([{t: 'الطلب', f: r => h('a', {href: '#/order/' + r.id, style: 'color:var(--acc2)'}, r.number)}, {t: 'الكاشير', k: 'cashier'}, {t: 'البنود', k: 'items_count'}, {t: 'المجموع', f: r => money(r.total)},
-        {t: 'الحالة', f: r => statusBadge(r.status)}, {t: 'ملاحظة', k: 'note'}], o, 'لا توجد طلبات'));
+      const next = table([{t: 'الطلب', f: r => h('a', {href: '#/order/' + r.id, style: 'color:var(--acc2)'}, r.number)}, {t: 'الكاشير', k: 'cashier'}, {t: 'البنود', k: 'items_count'}, {t: 'المجموع', f: r => money(r.total)},
+        {t: 'الحالة', f: r => statusBadge(r.status)}, {t: 'ملاحظة', k: 'note'}], o, 'لا توجد طلبات');
+      list.replaceChildren(next);
     } catch (e) { fail(e); }
+    finally { listLoading = false; }
   }
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الكاشير'), can('pos', 'create') ? btn('+ طلب جديد', async () => { const r = await act(() => POST('/api/orders')); if (r) location.hash = '#/order/' + r.id; }, 'pri') : null), head,
-    tabs([['open', 'المفتوحة'], ['pending', 'طلبات QR'], ['today', 'اليوم']], tab, k => { tab = k; render(); }), list);
-  function render() { PAGES.pos.render(root); }
+  const tabBar = h('div', {});
+  function drawTabs() {
+    clear(tabBar).append(tabs([['open', 'المفتوحة'], ['pending', 'طلبات QR'], ['today', 'اليوم']], tab, async k => {
+      if (tab === k) return;
+      tab = k;
+      drawTabs();
+      await loadList();
+    }));
+  }
+  drawTabs();
+  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الكاشير'), can('pos', 'create') ? btn('+ طلب جديد', async () => { const r = await act(() => POST('/api/orders')); if (r) location.hash = '#/order/' + r.id; }, 'pri') : null), head, tabBar, list);
   await loadReg(); await loadList(); live(loadList, 15000);
 }});
 const ST = {open: ['مفتوح', 'acc'], completed: ['مكتمل', 'ok'], cancelled: ['ملغي', 'bad'], cancel_requested: ['طلب إلغاء', 'warn'], pending_review: ['بانتظار القبول', 'warn'], refunded: ['مسترجع', 'bad']};
