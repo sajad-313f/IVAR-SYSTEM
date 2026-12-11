@@ -788,3 +788,22 @@ def test_smtp_security_none_skips_starttls_for_a_local_relay(env, smtp, monkeypa
     n = len(smtp)
     ok(Client(env).post('/api/password/forgot', {'email': 'new@example.com'}))
     assert len(smtp) == n + 1 and '/go/reset/' in smtp[-1][2]
+
+
+
+def test_platform_can_delete_customer_copy_without_deleting_owner(env):
+    operator = S['owner']
+    created = ok(operator.post('/api/platform/tenants', {
+        'name': 'نسخة تجربة للحذف', 'slug': 'delete-trial',
+        'owner_email': 'delete-trial@example.com', 'owner_name': 'Trial Owner'
+    }))
+    tid = created['id']
+    # A customer copy is removed from the list and all existing sessions are revoked.
+    ok(operator.delete(f'/api/platform/tenants/{tid}'))
+    listed = ok(operator.get('/api/platform/tenants'))['tenants']
+    assert all(row['id'] != tid for row in listed)
+    assert operator.get('/c/delete-trial/').status_code == 404
+    assert operator.post(f'/api/platform/tenants/{tid}/activate').status_code == 409
+    # The platform owner's own tenant is explicitly protected from deletion.
+    own_tid = ok(operator.get('/api/me'))['user']['tenant_id']
+    assert operator.delete(f'/api/platform/tenants/{own_tid}').status_code == 403
