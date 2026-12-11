@@ -102,3 +102,22 @@ def last_token(kind_hint, to=None):
         if m and (to is None or addr == to):
             return m.group(1)
     raise AssertionError('no token for ' + kind_hint)
+
+
+def clear_open_orders(client):
+    """Test cleanup: close active game sessions, then cancel unpaid open/QR orders with the configured manager PIN."""
+    rows = []
+    for status in ('open', 'pending'):
+        rows.extend(client.get('/api/orders?status=' + status).get_json()['orders'])
+    seen = set()
+    for row in rows:
+        if row['id'] in seen:
+            continue
+        seen.add(row['id'])
+        detail = client.get('/api/orders/' + str(row['id'])).get_json()['order']
+        if detail.get('payments'):
+            continue
+        for session in detail.get('live_sessions', []):
+            client.post('/api/sessions/' + str(session['id']) + '/stop')
+        client.post('/api/orders/' + str(row['id']) + '/cancel',
+                    {'reason': 'تنظيف طلب اختبار قبل إغلاق الصندوق', 'pin': '2468'})
