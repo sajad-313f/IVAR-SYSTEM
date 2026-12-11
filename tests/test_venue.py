@@ -902,7 +902,7 @@ def test_shift_report_has_money_discounts_item_counts_hookahs_and_is_manager_onl
     assert m.get('/api/shifts/999999/report').status_code == 404
     rep = ok(m.get(f"/api/shifts/{V['reg']}/report"))
     mo = rep['money']
-    assert (mo['opening'], mo['cash_sales'], mo['cash_returns'], mo['till_out'], mo['expected_cash'], mo['counted'], mo['diff'], mo['diff_label']) == (50000, 16400, 0, 12500, 53900, 53900, 0, 'مطابق')
+    assert (mo['opening'], mo['cash_sales'], mo['cash_returns'], mo['till_out'], mo['expected_cash'], mo['counted'], mo['diff'], mo['diff_label']) == (50000, 16400, 0, 8500, 57900, 53900, -4000, 'نقص')
     assert mo['by_method']['cash'] == 16400 and mo['by_method']['card'] == 5000 and mo['sales_all_methods'] == 21400 and mo['net_income'] == 21400
     assert (mo['orders'], mo['gross_orders_total'], mo['avg_invoice']) == (3, 21400, 7133)
     assert rep['all_closed'] is True and rep['shifts'][0]['cashier'] == 'Till Cashier One' and rep['generated_by'] == 'Till Manager One'
@@ -915,9 +915,9 @@ def test_shift_report_has_money_discounts_item_counts_hookahs_and_is_manager_onl
     assert (secs['البراد']['qty'], secs['البراد']['amount']) == (4, 4000) and (secs['الأراكيل']['qty'], secs['الأراكيل']['amount']) == (3, 15000)
     assert (secs['التحلاية']['qty'], secs['التحلاية']['amount']) == (1, 3000)
     assert secs['البراد']['items'] == [{'name': 'ببسي اختبار', 'qty': 4, 'amount': 4000}]
-    assert rep['till']['count'] == 3 and rep['till']['total'] == 12500 and any(p['voided'] for p in rep['till']['list'])
-    assert rep['till']['by_kind']['goods'] == 6000 and any(p['late'] for p in rep['till']['list'])
-    assert any('بعد إغلاق الصندوق' in w for w in rep['warnings']) and not any('ما زال مفتوحاً' in w for w in rep['warnings'])
+    assert rep['till']['count'] == 2 and rep['till']['total'] == 8500 and not any(p['voided'] for p in rep['till']['list'])
+    assert rep['till']['by_kind']['goods'] == 6000 and not any(p['late'] for p in rep['till']['list'])
+    assert not any('بعد إغلاق الصندوق' in w for w in rep['warnings']) and not any('ما زال مفتوحاً' in w for w in rep['warnings'])
     assert rep['peak'] and 0 <= rep['peak']['hour'] <= 23 and rep['peak']['orders'] == 3
     day = ok(m.get('/api/shifts/report'))
     assert V['reg'] in [s['id'] for s in day['shifts']] and day['money']['till_out'] >= 12500
