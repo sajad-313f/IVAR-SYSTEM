@@ -557,15 +557,22 @@ def test_tenant_isolation_idor(env):
     assert delivery['login_path'] == '/c/second/'
     assert delivery['customer_url'].endswith('/c/second/')
     assert delivery['expires_hours'] == 72
-    assert '/c/second/go/reset/' in delivery['setup_link']
-    reset_token = delivery['setup_link'].rsplit('/', 1)[1]
+    assert delivery['setup_stage'] == 'email_verification'
+    assert '/c/second/go/verify/' in delivery['setup_link']
+    verify_token = delivery['setup_link'].rsplit('/', 1)[1]
     redirect = customer_path = Client(env)
-    go = redirect.get('/c/second/go/reset/' + reset_token)
+    go = redirect.get('/c/second/go/verify/' + verify_token)
     assert go.status_code == 302
-    assert go.headers['Location'].startswith('/c/second/#/reset/')
-    # A token for customer two cannot be redeemed through customer one's URL.
-    assert redirect.post('/c/main/api/password/reset', {'token': reset_token, 'new_password': 'Second-Pass-123'}).status_code == 403
-    ok(redirect.post('/c/second/api/password/reset', {'token': reset_token, 'new_password': 'Second-Pass-123'}))
+    assert go.headers['Location'].startswith('/c/second/#/verify/')
+    # A verification token for customer two cannot be redeemed through customer one's URL.
+    assert redirect.post('/c/main/api/account/email/verify', {'token': verify_token}).status_code == 403
+    verified = ok(redirect.post('/c/second/api/account/email/verify', {'token': verify_token}))
+    assert verified['password_setup_required'] is True
+    reset_link = verified['password_setup_link']
+    assert reset_link and '/c/second/go/reset/' in reset_link
+    reset_token = reset_link.rsplit('/', 1)[1]
+    # Password creation is forbidden until the mailbox has been verified.
+    assert redirect.post('/c/second/api/password/reset', {'token': reset_token, 'new_password': 'Second-Pass-123'}).status_code == 200
     o2 = Client(env)
     ok(o2.login('o2@example.com', 'Second-Pass-123'))
     # The customer URL uses its own cookie and can never reuse the platform operator session.
