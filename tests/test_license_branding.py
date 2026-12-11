@@ -90,7 +90,7 @@ def test_a_code_carries_name_features_and_update_number_and_cannot_be_edited(wor
     # When no separate brand is supplied, the lounge name becomes the signed system name; no feature list still means every module.
     plain = ok(v.post('/api/issue', {'venue': 'صالة عادية', 'owner': 'سالم حسن جاسم', 'device': dev}))
     pp = L.read_code(plain['code'], S['pub'])
-    plain_row = next(x for x in v.get('/api/licenses')['licenses'] if x['venue'] == 'صالة عادية')
+    plain_row = next(x for x in ok(v.get('/api/licenses'))['licenses'] if x['venue'] == 'صالة عادية')
     assert plain_row['brand'] == 'صالة عادية'
     assert pp['brand'] == 'صالة عادية' and 'feat' not in pp and 'rev' not in pp and plain['brand'] == 'صالة عادية'
 
@@ -198,7 +198,7 @@ def test_an_old_vendor_database_gets_the_new_columns_without_losing_data(world, 
     c = vend.test_client()
     ok(c.post('/api/setup', json={'passphrase': 'vendor-passphrase-3'}, headers={'X-Vendor': '1'}))
     rows = ok(c.get('/api/licenses'))['licenses']                                           # opens the database: the migration runs here
-    assert rows[0]['lid'] == 'L-OLD001' and rows[0]['venue'] == 'صالة قديمة' and rows[0]['brand'] == '' and rows[0]['features'] is None and rows[0]['code'] == 'IVAR1.old.code'
+    assert rows[0]['lid'] == 'L-OLD001' and rows[0]['venue'] == 'صالة قديمة' and rows[0]['brand'] == 'صالة قديمة' and rows[0]['features'] is None and rows[0]['code'] == 'IVAR1.old.code'
     r = ok(c.post('/api/update', json={'lid': 'L-OLD001', 'brand': 'اسم', 'features': ['sessions']}, headers={'X-Vendor': '1'}))
     assert r['rev'] == 1
 
