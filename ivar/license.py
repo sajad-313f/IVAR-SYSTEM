@@ -251,8 +251,34 @@ _DEFAULT = {'token': None, 'lid': None, 'gen': None, 'device': None, 'venue': No
 _verified = {}
 
 
+def _tenant_scope():
+    """Customer routes have an isolated licence row. The platform/root copy remains unlocked."""
+    tid = getattr(g, 'route_tenant_id', None)
+    if tid is not None:
+        return tid
+    if current_app.testing:
+        return None                 # preserve the legacy single-copy test harness
+    return None
+
+
+def _state_table():
+    return 'tenant_license_state' if _tenant_scope() is not None else 'license_state'
+
+
 def _row():
-    return qone('SELECT * FROM license_state WHERE id=1') or dict(_DEFAULT)
+    tid = _tenant_scope()
+    if tid is None:
+        return qone('SELECT * FROM license_state WHERE id=1') or dict(_DEFAULT)
+    run('INSERT OR IGNORE INTO tenant_license_state(tenant_id) VALUES(?)', (tid,))
+    return qone('SELECT * FROM tenant_license_state WHERE tenant_id=?', (tid,)) or dict(_DEFAULT)
+
+
+def _save_state(assignments, args=()):
+    tid = _tenant_scope()
+    if tid is None:
+        run(f'UPDATE license_state SET {assignments} WHERE id=1', args)
+    else:
+        run(f'UPDATE tenant_license_state SET {assignments} WHERE tenant_id=?', (*args, tid))
 
 
 def _payload_of(token):
@@ -274,7 +300,7 @@ def current():
     """{'state': ..., 'payload': ..., 'row': ...}. States: unconfigured (no key: unlocked copy), inactive (never activated), active,
     wrong_device (the database was copied to another machine), released (moved away on purpose), revoked (the vendor cancelled or replaced
     this code), invalid (the stored code does not verify)."""
-    if not enforced():
+    if not enforced() or (_tenant_scope() is None and not current_app.testing):
         return {'state': 'unconfigured', 'payload': None, 'row': None}
     r = _row()
     if r['revoked_at']:
@@ -359,7 +385,8 @@ def require_active():
 
 # ---------------------------------------------------------------- the gate in front of the API
 def gate():
-    if not enforced():
+    # The platform owner's root URL is never subject to a customer's activation.
+    if not enforced() or (_tenant_scope() is None and not current_app.testing):
         return
     path = request.path
     if not (path.startswith('/api/') or path.startswith('/media/')) or path == '/api/status' or path.startswith('/api/license/'):
@@ -376,13 +403,18 @@ def gate():
     if p.get('srv') and not current_app.testing:
         last = c['row'].get('last_check_at')
         if not last or now_dt() - parse(last) > CHECK_EVERY:
-            _check_in_background(current_app._get_current_object())
+            _check_in_background(current_app._get_current_object(), _tenant_scope())
 
 
 # ---------------------------------------------------------------- activation
 def _registered_names():
-    t = qone("SELECT name FROM tenants WHERE slug='main'") or qone('SELECT name FROM tenants ORDER BY id LIMIT 1')
-    o = qone("SELECT full_name FROM users WHERE role='owner' AND deleted_at IS NULL ORDER BY id LIMIT 1")
+    tid = _tenant_scope()
+    if tid is not None:
+        t = qone('SELECT name FROM tenants WHERE id=?', (tid,))
+        o = qone("SELECT full_name FROM users WHERE tenant_id=? AND role='owner' AND deleted_at IS NULL ORDER BY id LIMIT 1", (tid,))
+    else:
+        t = qone("SELECT name FROM tenants WHERE slug='main'") or qone('SELECT name FROM tenants ORDER BY id LIMIT 1')
+        o = qone("SELECT full_name FROM users WHERE role='owner' AND deleted_at IS NULL ORDER BY id LIMIT 1")
     return (t['name'] if t else None), (o['full_name'] if o else None)
 
 
@@ -417,10 +449,9 @@ def activate(code):
     if venue_now is not None and not updating and (norm_name(venue_now) != norm_name(p['venue']) or (owner_now and norm_name(owner_now) != norm_name(p['owner']))):
         raise ApiError(f'الكود مسجّل باسم صالة «{p["venue"]}» والمالك «{p["owner"]}»، وهذي النسخة مسجّلة باسم «{venue_now}» والمالك «{owner_now}». '
                        'الكود لا يطابق الأسماء، راجع مزوّد النظام.', 403)
-    run('INSERT OR IGNORE INTO license_state(id) VALUES(1)')
-    run('UPDATE license_state SET token=?,lid=?,gen=?,device=?,venue=?,owner=?,srv=?,issued_at=?,activated_at=?,released_at=NULL,revoked_at=NULL,revoked_reason=NULL,'
-        'last_check_at=NULL,last_check_status=NULL WHERE id=1',
-        (clean_code(code), p['lid'], p['gen'], norm_device(p['dev']), p['venue'], p['owner'], p.get('srv'), p['iat'], now()))
+    _save_state('token=?,lid=?,gen=?,device=?,venue=?,owner=?,srv=?,issued_at=?,activated_at=?,released_at=NULL,revoked_at=NULL,revoked_reason=NULL,'
+                'last_check_at=NULL,last_check_status=NULL',
+                (clean_code(code), p['lid'], p['gen'], norm_device(p['dev']), p['venue'], p['owner'], p.get('srv'), p['iat'], now()))
     _verified.clear()
     if venue_now is not None:
         audit('license_activate', 'license', p['lid'], new={'gen': p['gen'], 'rev': rev_of(p), 'venue': p['venue'], 'owner': p['owner'], 'brand': p.get('brand'),
@@ -429,6 +460,9 @@ def activate(code):
 
 
 def _tenant_id():
+    tid = _tenant_scope()
+    if tid is not None:
+        return tid
     t = qone("SELECT id FROM tenants WHERE slug='main'") or qone('SELECT id FROM tenants ORDER BY id LIMIT 1')
     return t['id'] if t else None
 
@@ -447,7 +481,9 @@ def _http_post(url, data):
         return json.loads(resp.read(65536).decode('utf-8'))
 
 
-def online_check(fetch=None):
+def online_check(fetch=None, tenant_id=None):
+    if tenant_id is not None:
+        g.route_tenant_id = tenant_id
     """Ask the vendor's server whether this code is still the current one. Only a correctly signed «revoked» / «replaced» answer locks the copy;
     no internet, no server, a bad answer: the copy keeps working (a lounge must never be locked out by a network problem)."""
     c = current()
@@ -465,27 +501,27 @@ def online_check(fetch=None):
             raise ValueError('bad answer')
         st = str(resp['status'])
     except Exception:  # noqa: BLE001
-        run('UPDATE license_state SET last_check_at=?,last_check_status=? WHERE id=1', (t, 'offline'))
+        _save_state('last_check_at=?,last_check_status=?', (t, 'offline'))
         return {'status': 'offline'}
     if st in ('revoked', 'replaced'):
-        run('UPDATE license_state SET revoked_at=?,revoked_reason=?,last_check_at=?,last_check_status=? WHERE id=1', (t, st, t, st))
+        _save_state('revoked_at=?,revoked_reason=?,last_check_at=?,last_check_status=?', (t, st, t, st))
         _verified.clear()
     else:
-        run('UPDATE license_state SET last_check_at=?,last_check_status=? WHERE id=1', (t, 'ok' if st == 'ok' else st))
+        _save_state('last_check_at=?,last_check_status=?', (t, 'ok' if st == 'ok' else st))
     return {'status': st}
 
 
 _checking = threading.Lock()
 
 
-def _check_in_background(app):
+def _check_in_background(app, tenant_id=None):
     if not _checking.acquire(blocking=False):
         return
 
     def work():
         try:
             with app.app_context():
-                online_check()
+                online_check(tenant_id=tenant_id)
                 db = g.pop('db', None)
                 if db is not None:
                     db.commit()
@@ -537,7 +573,7 @@ def release():
     p, t = c['payload'], now()
     code = release_code(p, t)
     audit('license_release', 'license', p['lid'], old={'gen': p['gen']}, new={'release_code': code})
-    run('UPDATE license_state SET token=NULL,released_at=?,min_gen=? WHERE id=1', (t, p['gen'] + 1))
+    _save_state('token=NULL,released_at=?,min_gen=?', (t, p['gen'] + 1))
     _verified.clear()
     return jsonify({'ok': True, 'release_code': code,
                     'message': 'تم إلغاء التفعيل على هذا الجهاز نهائياً. أرسل «رمز النقل» لمزوّد النظام ليعطيك كوداً للجهاز الجديد.'})
