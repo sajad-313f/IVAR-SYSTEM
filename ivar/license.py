@@ -541,11 +541,23 @@ def _is_owner():
     return bool(g.get('user')) and g.user['role'] in ('owner', 'developer_super_admin')
 
 
+def _is_platform_owner():
+    """The platform owner is not a customer copy and must never be offered customer device-transfer controls."""
+    user = g.get('user')
+    if not user:
+        return False
+    if user['role'] == 'developer_super_admin' or user.get('tenant_id') is None:
+        return True
+    return bool(qone('SELECT 1 FROM platform_operators WHERE user_id=?', (user['id'],)))
+
+
 @bp.get('/status')
 def status():
     if g.get('user'):
         require_feature('license')
-    return jsonify(summary(detail=_is_owner()))
+    data = summary(detail=_is_owner())
+    data['platform_owner'] = _is_platform_owner()
+    return jsonify(data)
 
 
 @bp.post('/activate')
@@ -563,7 +575,9 @@ def do_activate():
 @bp.post('/release')
 @owner_or_dev
 def release():
-    """Move the system to another device: cancels this device's code for good (a newer code is needed to run here again)."""
+    """Move a customer copy to another device; the platform owner's own system is never transferable."""
+    if _is_platform_owner():
+        raise ApiError('نسخة المالك والمطوّر لا تخضع لترخيص الزبائن أو تبديل الأجهزة.', 403)
     rate_limit('licrel:%s' % g.user['id'], 5, 600)
     d = body()
     if not check_pw(str(d.get('password') or ''), g.user['password_hash']):
