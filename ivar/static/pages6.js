@@ -236,11 +236,15 @@ function p6ReportEl(rep, paper) {
   cancelled.forEach(x => out.push(h('div', {class: 'rp-sub'}, `طلب ${x.number} • ${x.by} • ${ftime(x.at)} • ${x.reason} • ${num(x.amount, 0)} د.ع`)));
   if (!cancelled.length) out.push(h('div', {class: 'rp-sub'}, 'لا توجد طلبات ملغاة.'));
   out.push(h('hr'));
+  out.push(head('سجل نشاط النظام بالتوقيت والموظف'));
+  (rep.activity || []).forEach(x => out.push(h('div', {class: 'rp-sub'}, `${x.label} • ${x.reference ? '#' + x.reference + ' • ' : ''}${x.by} • ${ftime(x.at)}${x.reason ? ' • ' + x.reason : ''}`)));
+  if (!(rep.activity || []).length) out.push(h('div', {class: 'rp-sub'}, 'لا توجد عمليات مسجلة.'));
+  out.push(h('hr'));
   // items
   out.push(head('جرد الأصناف المنزّلة'), row('🔥 عدد الأراكيل', num(rep.sold.hookah, 0), 'rp-big'), row('مجموع الأصناف (بدون وقت اللعب)', num(rep.sold.products_qty, 0)));
   rep.sold.sections.forEach(s => {
     out.push(h('div', {class: 'rp-sec'}, h('span', {}, s.name), h('span', {}, `${num(s.qty, 0)} • ${num(s.amount, 0)}`)));
-    s.items.forEach(i => out.push(h('div', {class: 'rc-row rp-it'}, h('span', {}, i.name), h('span', {}, '× ' + num(i.qty, 0)))));
+    s.items.forEach(i => out.push(h('div', {class: 'rc-row rp-it'}, h('span', {}, i.name), h('span', {}, '× ' + num(i.qty, 0) + ' • ' + num(i.amount, 0) + ' د.ع'))));
   });
   if (!rep.sold.sections.length) out.push(h('div', {class: 'rc-c'}, 'لا توجد مبيعات'));
   out.push(h('hr'));
