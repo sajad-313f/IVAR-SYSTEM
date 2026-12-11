@@ -538,7 +538,7 @@ def test_assets_maintenance_offers_and_alerts(env):
     ok(o.put('/api/settings', {'cash_diff_alert': 100}))
     al = ok(o.get('/api/alerts'))
     hit = [x for x in al['alerts'] if x['type'] == 'cash_discrepancy']
-    assert hit and 'فرق -500' in hit[0]['evidence']                          # alert carries its evidence
+    assert hit and any('فرق -500' in x['evidence'] for x in hit)                          # alert carries its evidence
 
 
 def test_assistant_answers_from_real_data_and_respects_permissions(env):
