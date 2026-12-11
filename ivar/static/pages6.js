@@ -46,7 +46,8 @@ function p6ProductForm({product, cats, categoryId, onSaved}) {
   const p = product || null, photo = p6PhotoBox(p), showCost = can('products', 'edit');
   const fields = [{name: 'name', label: 'اسم الصنف', required: true, value: p && p.name},
     {name: 'price', label: 'السعر (دينار)', type: 'number', required: true, value: p ? p.price : ''},
-    {name: 'category_id', label: 'القسم', type: 'select', options: [['', 'اختر القسم'], ...cats.map(c => [c.id, c.name])], value: p ? p.category_id : (categoryId || '')}];
+    {name: 'category_id', label: 'القسم', type: 'select', options: [['', 'اختر القسم'], ...cats.map(c => [c.id, c.name])], value: p ? p.category_id : (categoryId || '')},
+    {name: 'cup_type', label: 'نوع الكوب (للمشروبات فقط)', type: 'select', options: [['', 'بدون تحديد'], ['glass', 'زجاجي'], ['plastic', 'بلاستيك']], value: p ? (p.cup_type || '') : ''}];
   if (showCost && p) fields.push({name: 'cost', label: 'سعر الشراء/الكلفة (اختياري)', type: 'number', value: p.cost});
   let recipe = p && p.recipe ? p.recipe.map(r => ({item_id: Number(r.item_id), qty: Number(r.qty)})) : [];
   let items = [], recipeTouched = !!(p && p.recipe && p.recipe.length), manualCategory = false, assistTimer = null;
@@ -98,7 +99,19 @@ function p6ProductForm({product, cats, categoryId, onSaved}) {
     try { await photo.commit(pid); } catch (e) { toast('انحفظ الصنف لكن الصورة ما انرفعت: ' + e.message, 'err'); }
     toast('تم الحفظ', 'ok'); if (onSaved) await onSaved(pid);
   });
-  const form = m.el.querySelector('form'), nameInput = form.elements.name, categoryInput = form.elements.category_id;
+  const form = m.el.querySelector('form'), nameInput = form.elements.name, categoryInput = form.elements.category_id, cupInput = form.elements.cup_type;
+  const applyCupSelection = () => {
+    if (!cupInput || !cupInput.value) return;
+    const cupNames = ['كوب بلاستيك', 'كوب ورقي'];
+    if (cupInput.value === 'glass') {
+      recipe = recipe.filter(r => !cupNames.includes((items.find(x => x.id === Number(r.item_id)) || {}).name));
+    } else if (cupInput.value === 'plastic') {
+      recipe = recipe.filter(r => (items.find(x => x.id === Number(r.item_id)) || {}).name !== 'كوب ورقي');
+      const plastic = items.find(x => x.name === 'كوب بلاستيك');
+      if (plastic && !recipe.some(r => Number(r.item_id) === plastic.id)) recipe.push({item_id: plastic.id, qty: 0});
+    }
+  };
+
   form.insertBefore(photo.el, form.querySelector('button[type=submit]'));
   form.insertBefore(recBox, form.querySelector('button[type=submit]'));
   const assist = async (name, cid) => {
@@ -112,12 +125,14 @@ function p6ProductForm({product, cats, categoryId, onSaved}) {
       status.textContent = result.matched
         ? 'تعرّف النظام على القسم: ' + result.category_name + ' — حدد كميات الاستهلاك بنفسك.'
         : 'لم يتعرف النظام على القسم؛ اختره مرة واحدة وسيحفظ ارتباط اسم الصنف به.';
+      applyCupSelection();
       drawRecipe();
     } catch (e) { status.textContent = 'تعذر تحميل اقتراحات مواد التحضير: ' + e.message; }
   };
   if (can('inventory', 'view')) {
     GET('/api/inventory/items').then(r => {
       items = r.items || [];
+      applyCupSelection();
       drawRecipe();
       if (!p && categoryId) assist('', categoryId);
       else if (p && p.category_id && !recipeTouched && !p.prepared_in_batches) assist('', p.category_id);
@@ -132,6 +147,7 @@ function p6ProductForm({product, cats, categoryId, onSaved}) {
     manualCategory = true;
     if (!recipeTouched && categoryInput.value) assist('', categoryInput.value);
   });
+  cupInput.addEventListener('change', () => { applyCupSelection(); drawRecipe(); });
   return m;
 }
 

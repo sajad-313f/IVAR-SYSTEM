@@ -84,7 +84,7 @@ page('inventory', {title: 'المخزون', icon: '📦', perm: ['inventory', 'v
     }
   }
   const ops = [];
-  if (can('inventory', 'create')) ops.push(btn('+ مادة', () => openForm('مادة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'unit', label: 'وحدة الاستهلاك (مل، غم، قطعة)', value: 'قطعة'},
+  if (can('inventory', 'create')) ops.push(btn('+ مادة', () => openForm('مادة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'unit', label: 'وحدة الاستهلاك', type: 'select', options: [['ملم', 'ملم'], ['غرام', 'غرام'], ['قطعة', 'قطعة']], value: 'قطعة'},
     {name: 'purchase_unit', label: 'وحدة الشراء (لتر، كرتونة)'}, {name: 'unit_factor', label: 'كم وحدة استهلاك في وحدة الشراء', type: 'number', value: 1}, {name: 'min_stock', label: 'الحد الأدنى', type: 'number', value: 0},
     sel('kind', 'النوع', [['ingredient', 'مكوّن'], ['product', 'منتج جاهز'], ['supply', 'مستلزمات']])], async v => { await POST('/api/inventory/items', v); reload('items'); }), 'sm pri'));
   if (can('inventory', 'edit')) ops.push(
