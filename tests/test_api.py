@@ -533,7 +533,7 @@ def test_audit_log_is_append_only_and_secrets_never_logged(env):
     assert ok(S['owner'].get('/api/audit?limit=5'))['log']
 
 
-def test_tenant_isolation_idor(env):
+def test_tenant_isolation_idor(env, smtp, monkeypatch):
     """A second lounge (created by a platform admin) can never read or change the first lounge's records."""
     import ivar.cli  # noqa: F401
     conn = sqlite3.connect(env.config['DB_PATH'])
@@ -549,30 +549,35 @@ def test_tenant_isolation_idor(env):
     ok(pa.login('plat@example.com', 'Plat-Pass-12345'))
     assert pa.get('/api/products').status_code == 403           # platform admin cannot browse business data
     assert pa.get('/api/orders').status_code == 403
+    monkeypatch.setenv('SMTP_HOST', 'smtp.test')
+    monkeypatch.setenv('IVAR_BASE_URL', 'https://lounge.example.com')
+    sent_before = len(smtp)
     t = ok(pa.post('/api/platform/tenants', {'name': 'صالة ثانية', 'slug': 'second', 'owner_email': 'o2@example.com', 'owner_name': 'Owner Two'}))
+    assert t['setup_stage'] == 'pending_delivery' and t['email_sent'] is False
+    assert len(smtp) == sent_before  # creating a customer does not send; only «تسليم النسخة» sends the invitation
     delivery = ok(pa.post(f'/api/platform/tenants/{t["id"]}/delivery'))
     assert delivery['owner_email'] == 'o2@example.com'
     assert delivery['owner_name'] == 'Owner Two'
     assert delivery['tenant_name'] == 'صالة ثانية'
     assert delivery['login_path'] == '/c/second/'
     assert delivery['customer_url'].endswith('/c/second/')
-    assert delivery['expires_hours'] == 48
-    assert delivery['setup_stage'] == 'email_verification'
-    assert '/c/second/go/verify/' in delivery['setup_link']
-    verify_token = delivery['setup_link'].rsplit('/', 1)[1]
+    assert delivery['expires_hours'] == 72
+    assert delivery['setup_stage'] == 'account_setup'
+    assert delivery['email_sent'] is True
+    assert '/c/second/go/owner-setup/' in delivery['setup_link']
+    assert len(smtp) == sent_before + 1
+    mail_to, mail_subject, mail_body = smtp[-1]
+    assert mail_to == 'o2@example.com' and delivery['setup_link'] in mail_body
+    setup_token = delivery['setup_link'].rsplit('/', 1)[1]
     redirect = customer_path = Client(env)
-    go = redirect.get('/c/second/go/verify/' + verify_token)
+    go = redirect.get('/c/second/go/owner-setup/' + setup_token)
     assert go.status_code == 302
-    assert go.headers['Location'].startswith('/c/second/#/verify/')
-    # A verification token for customer two cannot be redeemed through customer one's URL.
-    assert redirect.post('/c/main/api/account/email/verify', {'token': verify_token}).status_code == 403
-    verified = ok(redirect.post('/c/second/api/account/email/verify', {'token': verify_token}))
-    assert verified['password_setup_required'] is True
-    reset_link = verified['password_setup_link']
-    assert reset_link and '/c/second/go/reset/' in reset_link
-    reset_token = reset_link.rsplit('/', 1)[1]
-    # Password creation is forbidden until the mailbox has been verified.
-    assert redirect.post('/c/second/api/password/reset', {'token': reset_token, 'new_password': 'Second-Pass-123'}).status_code == 200
+    assert go.headers['Location'].startswith('/c/second/#/owner-setup/')
+    # The invitation is tenant-scoped and cannot be redeemed through another customer's URL.
+    assert redirect.post('/c/main/api/account/owner-setup', {'token': setup_token, 'new_password': 'Second-Pass-123'}).status_code == 403
+    created_account = ok(redirect.post('/c/second/api/account/owner-setup', {'token': setup_token, 'new_password': 'Second-Pass-123'}))
+    assert created_account['email_verified'] is True and created_account['password_created'] is True
+    assert redirect.post('/c/second/api/account/owner-setup', {'token': setup_token, 'new_password': 'Second-Pass-123'}).status_code == 400
     o2 = Client(env)
     ok(o2.login('o2@example.com', 'Second-Pass-123'))
     # The customer URL uses its own cookie and can never reuse the platform operator session.
