@@ -64,6 +64,7 @@ async function route() {
   if (name === 'menu') return screenMenu(root, arg);
   if (name === 'book') return screenBook(root, arg);
   if (name === 't') return screenTournaments(root, arg, parts[2]);
+  if (name === 'owner-setup' && arg) return screenOwnerSetup(root, arg);
   if (name === 'reset' && arg) return screenReset(root, arg);
   if (name === 'verify' && arg) return screenToken(root, '/api/account/email/verify', arg, 'تم تأكيد بريدك الإلكتروني');
   if (name === 'confirm-email' && arg) return screenToken(root, '/api/account/email/confirm', arg, 'تم تغيير بريدك. سجّل الدخول بالبريد الجديد.');
