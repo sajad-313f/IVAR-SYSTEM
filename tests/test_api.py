@@ -360,7 +360,8 @@ def test_register_close_with_difference(env):
 def test_register_cannot_close_until_every_open_order_is_resolved(env):
     o = S['owner']
     clear_open_orders(o)
-    opened = ok(o.post('/api/register/open', {'opening_amount': 0}))
+    existing = ok(o.get('/api/register'))['register']
+    opened = {'id': existing['id']} if existing else ok(o.post('/api/register/open', {'opening_amount': 0}))
     oid = ok(o.post('/api/orders', {}))['id']
     blocked = o.post('/api/register/close', {'counted_amount': 0})
     assert blocked.status_code == 409 and blocked.get_json()['open_count'] >= 1
