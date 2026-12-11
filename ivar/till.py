@@ -248,6 +248,26 @@ def _report(regs, scope):
                   (t, w_from, w_to, *acts)):
         ev[r['action']][names.get(r['user_id'], '—')] += r['n']
     events = [{'action': a, 'label': EVENTS[a], 'total': sum(v.values()), 'by_user': [{'user': u, 'n': n} for u, n in sorted(v.items(), key=lambda x: -x[1])]} for a, v in ev.items()]
+    # ---- invoice and payment detail for the thermal/A4 shift receipt
+    invoice_details = []
+    payment_details = []
+    if oids:
+        for ch in _chunks(oids):
+            invoice_details += qall(f"SELECT o.id,o.number,o.total,o.discount,o.discount_reason,o.completed_at,o.customer_id,u.full_name cashier "
+                                    f"FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.id IN ({','.join('?' * len(ch))}) "
+                                    f"ORDER BY o.completed_at", ch)
+            payment_details += qall(f"SELECT p.order_id,o.number,p.method,p.amount,p.created_at,u.full_name cashier "
+                                    f"FROM payments p JOIN orders o ON o.id=p.order_id LEFT JOIN users u ON u.id=o.user_id "
+                                    f"WHERE p.register_id IN ({marks}) AND p.order_id IN ({','.join('?' * len(ch))}) ORDER BY p.created_at", (*rids, *ch))
+    invoice_out = [{'number': x['number'], 'amount': x['total'], 'discount': x['discount'], 'reason': x['discount_reason'],
+                    'cashier': x['cashier'] or '—', 'at': x['completed_at']} for x in invoice_details]
+    payment_out = [{'number': x['number'], 'method': x['method'], 'amount': x['amount'], 'by': x['cashier'] or '—', 'at': x['created_at']}
+                   for x in payment_details]
+    return_details = qall(f"SELECT r.amount,r.method,r.reason,r.created_at,o.number,u.full_name approved_by "
+                          f"FROM returns r JOIN orders o ON o.id=r.order_id LEFT JOIN users u ON u.id=r.approved_by "
+                          f"WHERE r.register_id IN ({marks}) ORDER BY r.created_at", rids)
+    returns_out = [{'number': x['number'], 'amount': x['amount'], 'method': x['method'], 'reason': x['reason'],
+                    'by': x['approved_by'] or '—', 'at': x['created_at']} for x in return_details]
     # ---- actual published offers used on paid invoices only
     offer_rows = []
     if oids:
@@ -322,6 +342,7 @@ def _report(regs, scope):
                   'by_method': by_method, 'sales_all_methods': sales_all, 'returns_total': int(ret['s']), 'returns_count': ret['n'], 'net_income': sales_all - int(ret['s']),
                   'orders': len(orders), 'gross_orders_total': sum(o['total'] for o in orders), 'avg_invoice': int(sum(o['total'] for o in orders) / len(orders)) if orders else 0},
         'till': till, 'discounts': discounts, 'offers': offers_report, 'cancelled_orders': cancelled,
+        'invoices': invoice_out, 'payments_detail': payment_out, 'returns_detail': returns_out,
         'sold': {'hookah': round(hookah, 2), 'products_qty': round(products_qty, 2), 'sections': sections},
         'events': events, 'peak': peak, 'warnings': warn, 'threshold': th}
 
