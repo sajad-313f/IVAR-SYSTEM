@@ -187,6 +187,118 @@ def alerts():
                     'negative': [i for i in items if i['qty'] < 0]})
 
 
+# ================================================================ in-house preparation
+@bp.get('/preparations/recipes')
+@need('inventory', 'view')
+def preparation_recipes_list():
+    rows = qall('SELECT r.*,p.name product_name,i.name output_item_name,i.unit output_unit '
+                'FROM preparation_recipes r JOIN products p ON p.id=r.product_id '
+                'JOIN inventory_items i ON i.id=r.output_item_id '
+                'WHERE r.tenant_id=? AND p.active=1 ORDER BY p.name', (T(),))
+    for row in rows:
+        row['items'] = qall('SELECT x.item_id,x.qty,i.name,i.unit FROM preparation_recipe_items x '
+                            'JOIN inventory_items i ON i.id=x.item_id WHERE x.recipe_id=? ORDER BY i.name',
+                            (row['id'],))
+    return jsonify({'recipes': rows})
+
+
+@bp.get('/preparations/batches')
+@need('inventory', 'view')
+def preparation_batches_list():
+    rows = qall('SELECT b.*,p.name product_name,w.name warehouse_name,u.full_name user_name '
+                'FROM preparation_batches b JOIN products p ON p.id=b.product_id '
+                'JOIN warehouses w ON w.id=b.warehouse_id LEFT JOIN users u ON u.id=b.user_id '
+                'WHERE b.tenant_id=? ORDER BY b.id DESC LIMIT 100', (T(),))
+    return jsonify({'batches': rows})
+
+
+@bp.post('/preparations/recipes')
+@need('inventory', 'edit')
+def preparation_recipe_save():
+    d = body()
+    product = own('products', d.get('product_id'), 'الصنف', 'AND active=1')
+    yield_qty = to_num(d.get('yield_qty'), 'عدد الوحدات الناتجة', 0.0001)
+    raw_items = d.get('items')
+    if not isinstance(raw_items, list) or not raw_items:
+        raise ApiError('أضف مادة خام واحدة على الأقل للوصفة')
+    combined = {}
+    for row in raw_items:
+        item = own('inventory_items', row.get('item_id'), 'مادة الوصفة', 'AND active=1')
+        qty = to_num(row.get('qty'), 'كمية المادة', 0.0001)
+        combined[item['id']] = combined.get(item['id'], 0) + qty
+    if product.get('item_id'):
+        output = own('inventory_items', product['item_id'], 'مخزون المنتج', 'AND active=1')
+        if output['unit'] != 'قطعة':
+            raise ApiError('وحدة مخزون المنتج الجاهز يجب أن تكون قطعة')
+    else:
+        output_name = 'مخزون جاهز - ' + product['name']
+        output = qone('SELECT * FROM inventory_items WHERE tenant_id=? AND name=? AND kind=? AND active=1 ORDER BY id LIMIT 1',
+                      (T(), output_name, 'product'))
+        if not output:
+            iid = run('INSERT INTO inventory_items(tenant_id,name,kind,unit) VALUES(?,?,?,?)',
+                      (T(), output_name, 'product', 'قطعة')).lastrowid
+            output = own('inventory_items', iid, 'مخزون المنتج')
+    existing = qone('SELECT id FROM preparation_recipes WHERE tenant_id=? AND product_id=?', (T(), product['id']))
+    if existing:
+        rid = existing['id']
+        run('UPDATE preparation_recipes SET output_item_id=?,yield_qty=?,updated_at=? WHERE id=?',
+            (output['id'], yield_qty, now(), rid))
+        run('DELETE FROM preparation_recipe_items WHERE recipe_id=?', (rid,))
+    else:
+        rid = run('INSERT INTO preparation_recipes(tenant_id,product_id,output_item_id,yield_qty,created_at,updated_at) '
+                  'VALUES(?,?,?,?,?,?)', (T(), product['id'], output['id'], yield_qty, now(), now())).lastrowid
+    for item_id, qty in combined.items():
+        run('INSERT INTO preparation_recipe_items(recipe_id,item_id,qty) VALUES(?,?,?)', (rid, item_id, qty))
+    run('DELETE FROM recipes WHERE product_id=?', (product['id'],))
+    run('UPDATE products SET item_id=? WHERE id=? AND tenant_id=?', (output['id'], product['id'], T()))
+    audit('preparation_recipe_save', 'product', product['id'],
+          new={'yield_qty': yield_qty, 'output_item_id': output['id'], 'items': combined})
+    return jsonify({'id': rid, 'output_item_id': output['id']})
+
+
+@bp.post('/preparations/recipes/<int:pid>/batches')
+@need('inventory', 'edit')
+def preparation_batch_create(pid):
+    product = own('products', pid, 'الصنف', 'AND active=1')
+    recipe = qone('SELECT * FROM preparation_recipes WHERE tenant_id=? AND product_id=?', (T(), pid))
+    if not recipe:
+        raise ApiError('لا توجد وصفة تحضير لهذا الصنف')
+    d = body()
+    wh = _wh(d.get('warehouse_id') or default_warehouse())
+    batches = to_int(d.get('batches'), 'عدد الدفعات', 1)
+    ingredients = qall('SELECT x.item_id,x.qty,i.name,i.avg_cost FROM preparation_recipe_items x '
+                       'JOIN inventory_items i ON i.id=x.item_id WHERE x.recipe_id=?', (recipe['id'],))
+    if not ingredients:
+        raise ApiError('الوصفة لا تحتوي مواد خام')
+    for row in ingredients:
+        required = row['qty'] * batches
+        current = qone('SELECT qty FROM stock WHERE warehouse_id=? AND item_id=?', (wh['id'], row['item_id']))
+        available = current['qty'] if current else 0
+        if available + 1e-9 < required:
+            raise ApiError(f"المادة «{row['name']}» غير كافية. المتوفر {available:g} والمطلوب {required:g}")
+    produced = recipe['yield_qty'] * batches
+    total_cost = sum(row['qty'] * batches * row['avg_cost'] for row in ingredients)
+    unit_cost = total_cost / produced if produced else 0
+    bid = run('INSERT INTO preparation_batches(tenant_id,product_id,recipe_id,output_item_id,warehouse_id,batch_count,produced_qty,total_cost,unit_cost,user_id,created_at) '
+              'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+              (T(), pid, recipe['id'], recipe['output_item_id'], wh['id'], batches, produced, total_cost, unit_cost, g.user['id'], now())).lastrowid
+    for row in ingredients:
+        _move(wh['id'], row['item_id'], -(row['qty'] * batches), 'production_out',
+              'preparation_batch', bid, note='مواد تحضير ' + product['name'])
+    old_stock = qone('SELECT COALESCE(SUM(qty),0) qty FROM stock WHERE tenant_id=? AND item_id=?',
+                     (T(), recipe['output_item_id']))['qty']
+    old_cost = qone('SELECT avg_cost FROM inventory_items WHERE id=? AND tenant_id=?',
+                    (recipe['output_item_id'], T()))['avg_cost']
+    new_cost = ((old_stock * old_cost) + total_cost) / (old_stock + produced) if old_stock + produced > 0 else unit_cost
+    run('UPDATE inventory_items SET avg_cost=? WHERE id=? AND tenant_id=?',
+        (new_cost, recipe['output_item_id'], T()))
+    _move(wh['id'], recipe['output_item_id'], produced, 'production_in',
+          'preparation_batch', bid, cost=unit_cost, note='منتج جاهز من تحضير ' + product['name'])
+    audit('preparation_batch_create', 'preparation_batch', bid,
+          new={'product_id': pid, 'batches': batches, 'produced_qty': produced, 'total_cost': total_cost})
+    return jsonify({'id': bid, 'produced_qty': produced, 'unit_cost': unit_cost})
+
+
 # ================================================================ suppliers
 def supplier_balance(sid):
     owed = qone("SELECT COALESCE(SUM(total),0) s FROM purchases WHERE supplier_id=? AND status!='cancelled'", (sid,))['s']

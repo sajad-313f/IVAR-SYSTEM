@@ -964,6 +964,8 @@ def products_list():
             r['margin_pct'] = round((r['price'] - r['cost_calc']) * 100 / r['price'], 1) if r['price'] else 0
             r['recipe'] = qall('SELECT r.item_id,r.qty,i.name,i.unit FROM recipes r JOIN inventory_items i ON i.id=r.item_id '
                                'WHERE r.product_id=?', (r['id'],))
+            r['prepared_in_batches'] = bool(qone('SELECT 1 FROM preparation_recipes WHERE tenant_id=? AND product_id=?',
+                                                  (T(), r['id'])))
         else:
             r.pop('cost', None)
         out.append(r)
@@ -999,6 +1001,8 @@ def _product_fields(d, partial=False):
 def _set_recipe(pid, recipe):
     if recipe is None:
         return
+    if recipe and qone('SELECT 1 FROM preparation_recipes WHERE tenant_id=? AND product_id=?', (T(), pid)):
+        raise ApiError('هذا الصنف يعتمد على تحضير الدفعات. عدّل مكوناته من قسم الوصفات والتحضير.')
     run('DELETE FROM recipes WHERE product_id=?', (pid,))
     for r in recipe:
         item = own('inventory_items', r.get('item_id'), 'مكوّن الوصفة')
