@@ -375,10 +375,22 @@ def _report(regs, scope):
 @need('shifts', 'view')
 def shift_report(rid):
     reg = own('cash_registers', rid, 'الدوام')
+    # A closed shift is an accounting snapshot: reprinting it must never silently
+    # recalculate or overwrite the figures that were signed off at close.
+    if reg['status'] == 'closed':
+        saved = qone('SELECT report_json FROM shift_reports WHERE tenant_id=? AND register_id=?', (T(), rid))
+        if saved:
+            try:
+                return jsonify(json.loads(saved['report_json']))
+            except (TypeError, ValueError):
+                # Recover a damaged legacy snapshot once, then preserve the replacement.
+                pass
     rep = _report([reg], {'type': 'shift', 'id': rid})
     audit('shift_report', 'register', rid)
-    run('INSERT INTO shift_reports(tenant_id,register_id,report_json,created_at) VALUES(?,?,?,?) ON CONFLICT(register_id) DO UPDATE SET report_json=excluded.report_json,created_at=excluded.created_at',
-        (T(), rid, json.dumps(rep, ensure_ascii=False), now()))
+    if reg['status'] == 'closed':
+        run('INSERT INTO shift_reports(tenant_id,register_id,report_json,created_at) VALUES(?,?,?,?) '
+            'ON CONFLICT(register_id) DO UPDATE SET report_json=excluded.report_json,created_at=excluded.created_at',
+            (T(), rid, json.dumps(rep, ensure_ascii=False), now()))
     return jsonify(rep)
 
 
