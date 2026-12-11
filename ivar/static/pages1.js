@@ -82,17 +82,23 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
           const line = (a, b) => h('div', {class: 'row sb', style: 'margin:6px 0'}, h('span', {}, a), h('b', {}, b));
           modal('تم إغلاق الصندوق', h('div', {}, line('النقد المتوقع', money(r.expected)), r.till_out ? line('منه مأخوذ من الدخل (مشتريات)', money(r.till_out)) : null, line('النقد المعدود', money(r.counted)), line('الفرق', dtext(r.diff)),
             r.diff < 0 ? h('div', {class: 'note small'}, 'إذا أخذت مبلغاً من الدرج لمشتريات (سكر، شاي، ماء…) خبّر المدير يسجّله من «الدوام والمشتريات» وينصحح الفرق.') : null)); }), 'sm') : null)); }
-  let listLoading = false;
+  let listLoading = false, listTimer = null, lastListAt = 0;
+  const listMeta = h('div', {class: 'pos-list-meta small muted'}, 'جاري تحميل الطلبات…');
   async function loadList() {
-    if (listLoading) return;
+    if (listLoading || document.hidden) return;
     listLoading = true;
     try {
-      const o = (await GET('/api/orders?status=' + tab)).orders;
+      const o = (await GET('/api/orders?status=' + tab)).orders || [];
       const next = table([{t: 'الطلب', f: r => h('a', {href: '#/order/' + r.id, style: 'color:var(--acc2)'}, r.number)}, {t: 'الكاشير', k: 'cashier'}, {t: 'البنود', k: 'items_count'}, {t: 'المجموع', f: r => money(r.total)},
-        {t: 'الحالة', f: r => statusBadge(r.status)}, {t: 'ملاحظة', k: 'note'}], o, 'لا توجد طلبات');
+        {t: 'الحالة', f: r => statusBadge(r.status)}, {t: 'ملاحظة', k: 'note'}], o, 'لا توجد طلبات في هذا القسم');
       list.replaceChildren(next);
-    } catch (e) { fail(e); }
-    finally { listLoading = false; }
+      lastListAt = Date.now();
+      listMeta.textContent = `تم التحديث ${new Date(lastListAt).toLocaleTimeString('ar-IQ', {hour:'2-digit',minute:'2-digit'})} · ${o.length} طلب`;
+      listMeta.classList.remove('is-stale');
+    } catch (e) {
+      listMeta.textContent = 'تعذر تحديث الطلبات — نحتفظ بالقائمة الحالية ونحاول مجدداً';
+      listMeta.classList.add('is-stale');
+    } finally { listLoading = false; }
   }
   const tabBar = h('div', {});
   function drawTabs() {
@@ -104,8 +110,20 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
     }));
   }
   drawTabs();
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الكاشير'), can('pos', 'create') ? btn('+ طلب جديد', async () => { const r = await act(() => POST('/api/orders')); if (r) location.hash = '#/order/' + r.id; }, 'pri') : null), head, tabBar, list);
-  await loadReg(); await loadList(); live(loadList, 15000);
+  const posHero = h('section', {class: 'pos-hero'},
+    h('div', {class: 'pos-hero-top'}, h('div', {class: 'pos-eyebrow'}, h('span', {class: 'pos-live-dot'}), ' IVAR GAMING · POINT OF SALE'),
+      h('div', {class: 'pos-hero-title'}, h('div', {}, h('h1', {}, 'الكاشير'), h('p', {}, 'كل طلبات القاعة ومدفوعاتها بمكان واحد')),
+        h('div', {class: 'pos-hero-mark'}, '🧾'))),
+    h('div', {class: 'pos-hero-foot'}, h('span', {}, 'إدارة الطلبات'), h('span', {}, 'متابعة مباشرة كل 15 ثانية')));
+  const listCard = h('section', {class: 'pos-orders-card'},
+    h('div', {class: 'pos-orders-head'}, h('div', {}, h('h2', {}, 'طلبات القاعة'), h('p', {}, 'تابع الطلبات المفتوحة وطلبات QR وطلبات اليوم')),
+      can('pos', 'create') ? btn('+ طلب جديد', async () => { const r = await act(() => POST('/api/orders')); if (r) location.hash = '#/order/' + r.id; }, 'pri') : null),
+    tabBar, listMeta, list);
+  clear(root).append(posHero, h('section', {class: 'pos-register-wrap'}, head), listCard);
+  await loadReg(); await loadList();
+  if (listTimer) clearInterval(listTimer);
+  listTimer = setInterval(loadList, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadList(); }, {once: true});
 }});
 const ST = {open: ['مفتوح', 'acc'], completed: ['مكتمل', 'ok'], cancelled: ['ملغي', 'bad'], cancel_requested: ['طلب إلغاء', 'warn'], pending_review: ['بانتظار القبول', 'warn'], refunded: ['مسترجع', 'bad']};
 const statusBadge = s => badge((ST[s] || [s])[0], (ST[s] || [])[1]);
