@@ -121,12 +121,12 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
         try {
           const ds = (await GET('/api/devices')).devices || [];
           if (!ds.length) return toast('أضف الطاولات أولاً من قسم الطاولات.', 'err');
-          const base = location.pathname.match(/^\\/c\\/[^/]+/)?.[0] || '';
+          const base = (location.pathname.match(/^\\/c\\/[^/]+/) || [''])[0];
           const lounge = state.slug || 'main';
           const links = ds.map(d => {
             const url = location.origin + base + '/public-order.html?lounge=' + encodeURIComponent(lounge) + '&table=' + encodeURIComponent(d.name);
             const img = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(url);
-            return h('div', {class: 'card', style: 'text-align:center'}, h('b', {}, d.name), h('img', {src: img, alt: 'QR ' + d.name, width: 180, height: 180, style: 'display:block;margin:10px auto;max-width:100%'}), h('a', {href: url, target: '_blank', class: 'small'}, 'فتح صفحة الطلب'), btn('🖨 طباعة QR', () => { const w = window.open('', '_blank'); if (!w) return toast('اسمح بفتح النوافذ للطباعة', 'err'); w.document.write('<title>QR</title><img style="width:70mm;height:70mm" src="' + img + '"><h2>' + d.name + '</h2>'); w.document.close(); w.print(); }, 'sm'));
+            return h('div', {class: 'card', style: 'text-align:center'}, h('b', {}, d.name), h('img', {src: img, alt: 'QR ' + d.name, width: 180, height: 180, style: 'display:block;margin:10px auto;max-width:100%'}), h('a', {href: url, target: '_blank', class: 'small'}, 'فتح صفحة الطلب'), btn('🖨 طباعة QR', () => { const w = window.open('', '_blank'); if (!w) return toast('اسمح بفتح النوافذ للطباعة', 'err'); const safeName = String(d.name).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); w.document.write('<title>QR</title><img style="width:70mm;height:70mm" src="' + img + '"><h2>' + safeName + '</h2>'); w.document.close(); w.print(); }, 'sm'));
           });
           modal('رموز QR للطاولات', h('div', {}, h('p', {class: 'muted small'}, 'امسح الرمز لفتح قائمة الطلبات الخاصة بالطاولة. اطبع كل رمز وضعه على طاولته.'), h('div', {class: 'grid'}, links)));
         } catch (e) { toast(e.message, 'err'); }
