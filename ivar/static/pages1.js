@@ -89,7 +89,7 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
     listLoading = true;
     try {
       const o = (await GET('/api/orders?status=' + tab)).orders || [];
-      const next = table([{t: 'الطلب', f: r => h('a', {href: '#/order/' + r.id, style: 'color:var(--acc2)'}, r.number)}, {t: 'الكاشير', k: 'cashier'}, {t: 'البنود', k: 'items_count'}, {t: 'المجموع', f: r => money(r.total)},
+      const next = table([{t: 'الطلب / الطاولة', f: r => h('div', {}, h('a', {href: '#/order/' + r.id, style: 'color:var(--acc2);font-weight:800'}, r.number), h('div', {class: 'small muted'}, r.device_name || (r.source === 'qr' ? ((r.note || '').split('|')[1] || '').trim() : 'بدون طاولة')))}, {t: 'الكاشير', k: 'cashier'}, {t: 'البنود', k: 'items_count'}, {t: 'المجموع', f: r => money(r.total)},
         {t: 'الحالة', f: r => statusBadge(r.status)}, {t: 'ملاحظة', k: 'note'}], o, 'لا توجد طلبات في هذا القسم');
       list.replaceChildren(next);
       lastListAt = Date.now();
@@ -117,7 +117,31 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
     h('div', {class: 'pos-hero-foot'}, h('span', {}, 'إدارة الطلبات'), h('span', {}, 'متابعة مباشرة كل 15 ثانية')));
   const listCard = h('section', {class: 'pos-orders-card'},
     h('div', {class: 'pos-orders-head'}, h('div', {}, h('h2', {}, 'طلبات القاعة'), h('p', {}, 'تابع الطلبات المفتوحة وطلبات QR وطلبات اليوم')),
-      can('pos', 'create') ? btn('+ طلب جديد', async () => { const r = await act(() => POST('/api/orders')); if (r) location.hash = '#/order/' + r.id; }, 'pri') : null),
+      can('pos', 'create') ? btn('📱 رموز QR', async () => {
+        try {
+          const ds = (await GET('/api/devices')).devices || [];
+          if (!ds.length) return toast('أضف الطاولات أولاً من قسم الطاولات.', 'err');
+          const base = location.pathname.match(/^\\/c\\/[^/]+/)?.[0] || '';
+          const lounge = state.slug || 'main';
+          const links = ds.map(d => {
+            const url = location.origin + base + '/public-order.html?lounge=' + encodeURIComponent(lounge) + '&table=' + encodeURIComponent(d.name);
+            const img = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(url);
+            return h('div', {class: 'card', style: 'text-align:center'}, h('b', {}, d.name), h('img', {src: img, alt: 'QR ' + d.name, width: 180, height: 180, style: 'display:block;margin:10px auto;max-width:100%'}), h('a', {href: url, target: '_blank', class: 'small'}, 'فتح صفحة الطلب'), btn('🖨 طباعة QR', () => { const w = window.open('', '_blank'); if (!w) return toast('اسمح بفتح النوافذ للطباعة', 'err'); w.document.write('<title>QR</title><img style="width:70mm;height:70mm" src="' + img + '"><h2>' + d.name + '</h2>'); w.document.close(); w.print(); }, 'sm'));
+          });
+          modal('رموز QR للطاولات', h('div', {}, h('p', {class: 'muted small'}, 'امسح الرمز لفتح قائمة الطلبات الخاصة بالطاولة. اطبع كل رمز وضعه على طاولته.'), h('div', {class: 'grid'}, links)));
+        } catch (e) { toast(e.message, 'err'); }
+      }, 'sm') : null,can('pos', 'create') ? btn('+ طلب جديد', async () => {
+        try {
+          const ds = (await GET('/api/devices')).devices || [];
+          const opened = ds.filter(d => d.order || d.session);
+          if (!opened.length) return toast('ماكو طاولات مفتوحة حالياً. افتح طاولة من قسم الطاولات أولاً.', 'err');
+          const choices = h('div', {class: 'grid'}, opened.map(d => h('button', {class: 'btn', type: 'button', onclick: async () => {
+            const r = await act(() => POST('/api/devices/' + d.id + '/order', {}));
+            if (r) { location.hash = '#/order/' + r.id; }
+          }}, '🎮 ' + d.name, h('small', {class: 'muted'}, d.order ? 'طلب ' + d.order.number : 'جلسة مفتوحة — إنشاء طلب'))));
+          modal('اختيار الطاولة المفتوحة', h('div', {}, h('p', {class: 'muted'}, 'اختَر الطاولة حتى تضيف الأصناف على فاتورتها الحالية.'), choices));
+        } catch (e) { toast(e.message, 'err'); }
+      }, 'pri') : null),
     tabBar, listMeta, list);
   clear(root).append(posHero, h('section', {class: 'pos-register-wrap'}, head), listCard);
   await loadReg(); await loadList();
