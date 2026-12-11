@@ -178,8 +178,8 @@ const CUSTOMER_FEATURES = {
 };
 page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: true, async render(root) {
   const t = (await GET('/api/platform/tenants')).tenants.filter(x => x.id !== state.user.tenant_id);
-  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الزبائن'), btn('+ صالة', () => openForm('صالة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'slug', label: 'الرمز (لاتيني)', required: true}, {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك', type: 'email', required: true}, sel('plan', 'الباقة', Object.entries(PLAN_L)), {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة فقط، 0 = بلا حد)', type: 'number'}],
-    async v => { const r = await POST('/api/platform/tenants', v); if (r.setup_link) modal('رابط تفعيل المالك', h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link)); PAGES.platform.render(root); }), 'sm pri')),
+  clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الزبائن'), btn('+ صالة', () => openForm('صالة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'slug', label: 'الرمز (لاتيني)', required: true}, {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك لتأكيد الحساب', type: 'email', required: true}, sel('plan', 'الباقة', Object.entries(PLAN_L)), {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة فقط، 0 = بلا حد)', type: 'number'}],
+    async v => { const r = await POST('/api/platform/tenants', v); if (r.setup_link) modal('رابط تأكيد بريد المالك', h('div', {}, h('p', {}, 'البريد لم يُرسل تلقائياً. سلّم هذا الرابط للمالك لتأكيد بريده، وبعدها تصله رسالة إنشاء كلمة المرور.'), h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link))); else toast('تم إنشاء حساب المالك وإرسال رابط تأكيد البريد', 'ok'); PAGES.platform.render(root); }), 'sm pri')),
     h('div', {class: 'note small'}, 'هذا القسم خاص بحساب مطوّر النظام. كل زبون يحصل على صالة وحساب وبيانات مستقلة، وتُحدد مميزات نسخته من هنا.'),
     h('div', {class: 'card'}, h('h3', {}, 'عزل روابط الزبائن والاختبارات'),
       h('p', {class: 'small muted'}, 'لكل زبون رابط دخول مستقل بمسار خاص، وملف جلسة منفصل. رابط الزبون لا يمنحه صلاحيات مطوّر النظام ولا يفتح لوحة الزبائن.'),
@@ -198,13 +198,19 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
                 h('br'), 'رابط الدخول الخاص بالزبون: ', h('span', {class: 'num small', dir: 'ltr', style: 'word-break:break-all'}, loginUrl),
                 h('br'), 'مسار العزل: ', h('span', {class: 'num small', dir: 'ltr'}, delivery.login_path)),
               h('div', {class: 'note'}, delivery.email_sent
-                ? 'تم إرسال رابط تعيين كلمة المرور إلى بريد الزبون، وتكدر أيضاً تنسخه وتسلمه إله مباشرة.'
-                : 'تعذر إرسال البريد تلقائياً؛ انسخ رابط تعيين كلمة المرور وسلمه للزبون مباشرة.'),
-              h('p', {class: 'small muted'}, 'رابط تعيين كلمة المرور صالح 72 ساعة ويُستخدم مرة واحدة. لا تشارك هذا الرابط إلا مع مالك الصالة.'),
+                ? (delivery.setup_stage === 'email_verification'
+                    ? 'أرسلنا رابط تأكيد البريد إلى الزبون. بعد تأكيده تصله تلقائياً رسالة ثانية لإنشاء كلمة مروره.'
+                    : 'تم إرسال رابط إنشاء كلمة المرور إلى بريد الزبون.')
+                : (delivery.setup_stage === 'email_verification'
+                    ? 'تعذر إرسال البريد تلقائياً؛ انسخ رابط تأكيد البريد وسلمه للزبون. بعد تأكيده ستظهر له خطوة إنشاء كلمة المرور.'
+                    : 'تعذر إرسال البريد تلقائياً؛ انسخ رابط إنشاء كلمة المرور وسلمه للزبون.')),
+              h('p', {class: 'small muted'}, delivery.setup_stage === 'email_verification'
+                ? 'رابط تأكيد البريد صالح 48 ساعة ويُستخدم مرة واحدة. بعد التأكيد سيصل رابط إنشاء كلمة المرور.'
+                : 'رابط إنشاء كلمة المرور صالح 72 ساعة ويُستخدم مرة واحدة.'),
               h('div', {class: 'row', style: 'flex-wrap:wrap'},
                 btn('فتح رابط الزبون', () => window.open(loginUrl, '_blank', 'noopener'), 'sm'),
                 btn('نسخ رابط الدخول', () => copyText(loginUrl, 'تم نسخ رابط الدخول'), 'sm'),
-                btn('نسخ رابط تعيين كلمة المرور', () => copyText(delivery.setup_link, 'تم نسخ رابط التعيين'), 'sm pri'))));
+                btn(delivery.setup_stage === 'email_verification' ? 'نسخ رابط تأكيد البريد' : 'نسخ رابط إنشاء كلمة المرور', () => copyText(delivery.setup_link, 'تم نسخ الرابط'), 'sm pri'))));
         }, 'sm pri'),
         btn('معاينة النسخة', async () => {
           const tab = window.open('about:blank', '_blank');
