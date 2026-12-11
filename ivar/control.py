@@ -25,7 +25,7 @@ def control_only(fn):
     @wraps(fn)
     def wrapper(*a, **k):
         from . import license
-        if license.enforced():
+        if license.sold_copy():
             raise ApiError('هذه الصفحة غير متاحة في هذه النسخة', 403)
         return fn(*a, **k)
     return wrapper
@@ -78,7 +78,7 @@ def send_welcome(to, name, lounge, kind='welcome', slug=None):
 def after_owner_activated(u):
     """A customer's owner has just created a password from the handover link: send the welcome email (once) and tell the developer."""
     from . import license
-    if license.enforced():
+    if license.sold_copy():
         return          # a sold copy never sends mail in the developer's name
     if qone('SELECT 1 FROM platform_operators WHERE user_id=?', (u['id'],)):
         return          # the developer's own accounts are not customers

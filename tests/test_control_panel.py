@@ -204,8 +204,35 @@ def test_k_environment_mail_still_wins(world, monkeypatch):
 
 
 def test_l_a_sold_copy_has_no_control_panel(world, monkeypatch):
+    from ivar import create_app
     monkeypatch.setenv('IVAR_LICENSE', 'on')
     monkeypatch.setenv('IVAR_LICENSE_PUBKEY', '11' * 32)
-    r = S['dev'].get('/api/platform/control/mail')
-    assert r.status_code in (402, 403), r.status_code               # a copy that holds the vendor key refuses every control-panel call
-    assert S['dev'].post('/api/platform/control/announce', {'audience': 'all', 'subject': 'اعلان', 'message': 'نص'}).status_code in (402, 403)
+    # the developer's own system also holds the public key, but it hosts customer halls: the panel keeps working there
+    from ivar import license as lic
+    with world['app'].app_context():
+        assert lic.enforced() is True and lic.sold_copy() is False
+    # a copy sold to a customer: public key, no signing key, no customer halls -> every control-panel call is refused
+    d = tempfile.mkdtemp()
+    monkeypatch.setenv('VENDOR_DATA', os.path.join(d, 'no-vendor'))
+    app = create_app({'TESTING': True, 'DB_PATH': os.path.join(d, 's.db'), 'UPLOAD_DIR': os.path.join(d, 'up'), 'BACKUP_DIR': os.path.join(d, 'bk')})
+    from ivar import license
+    with app.app_context():
+        assert license.sold_copy() is True
+    monkeypatch.setenv('IVAR_LICENSE', 'off')       # (the activation screen is not what is tested here)
+    ok(Client(app).post('/api/setup', {'setup_token': SETUP_TOKEN, 'owner_email': 'cust@example.com', 'owner_name': 'علي كاظم', 'owner_password': 'Owner-Pass-123'}))
+    c = Client(app)
+    ok(c.login('cust@example.com', 'Owner-Pass-123'))
+    monkeypatch.setenv('IVAR_LICENSE', 'on')
+    for method, url in (('get', '/api/platform/control/mail'), ('post', '/api/platform/control/announce'), ('post', '/api/platform/control/message')):
+        assert getattr(c, method)(url, *( [{'audience': 'all', 'subject': 'x', 'message': 'y'}] if method == 'post' else [])).status_code in (402, 403), url
+
+
+def test_m_the_vendor_key_marks_the_developers_own_copy(world, monkeypatch):
+    from ivar import license
+    d = tempfile.mkdtemp()
+    open(os.path.join(d, 'signing-key.json'), 'w').write('{}')
+    monkeypatch.setenv('IVAR_LICENSE', 'on')
+    monkeypatch.setenv('IVAR_LICENSE_PUBKEY', '11' * 32)
+    monkeypatch.setenv('VENDOR_DATA', d)
+    with world['app'].app_context():
+        assert license.sold_copy() is False

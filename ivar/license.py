@@ -179,6 +179,22 @@ def enforced():
     return not suspended() and _pubkey_raw() is not None
 
 
+def sold_copy():
+    """True on a copy that was SOLD to a customer: it holds the vendor's public key but neither the vendor's signing key nor any customer hall.
+    The developer's own system (the one that issues codes and hosts the customers) is never a sold copy, even though it also holds the public key."""
+    if not enforced():
+        return False
+    data = os.environ.get('VENDOR_DATA') or os.path.join(os.path.dirname(HERE), 'vendor_data')
+    if os.path.exists(os.path.join(data, 'signing-key.json')):
+        return False
+    try:
+        if qone("SELECT 1 FROM tenants WHERE slug<>'main' LIMIT 1"):
+            return False
+    except Exception:  # noqa: BLE001  (no database yet)
+        pass
+    return True
+
+
 def pubkey():
     raw = _pubkey_raw()
     if raw is None:
@@ -354,7 +370,7 @@ STATE_TEXT = {
 def summary(detail=False):
     c = current()
     st, p, r = c['state'], c['payload'], c['row'] or {}
-    out = {'sold': enforced(), 'enforced': st != 'unconfigured', 'state': st, 'active': st in ('active', 'unconfigured'), 'device_code': device_code() if st != 'unconfigured' else None,
+    out = {'sold': sold_copy(), 'enforced': st != 'unconfigured', 'state': st, 'active': st in ('active', 'unconfigured'), 'device_code': device_code() if st != 'unconfigured' else None,
            'message': STATE_TEXT[st], 'suspended': suspended(),
            'brand': (clean_brand(p.get('brand')) if st == 'active' else '') or DEFAULT_BRAND,
            'restricted': bool(st == 'active' and p.get('feat') is not None)}
