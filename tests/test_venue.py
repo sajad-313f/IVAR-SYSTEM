@@ -9,7 +9,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import DEV_PW, OWNER_PW, SETUP_TOKEN, Client
+from conftest import DEV_PW, OWNER_PW, SETUP_TOKEN, Client, clear_open_orders
 
 V = {}
 
@@ -830,6 +830,7 @@ def sell(cl, lines, pay, discount=None):
 
 
 def test_till_purchases_lower_the_expected_cash_and_late_entries_fix_a_closed_shift(env):
+    clear_open_orders(V['o'])
     from ivar.core import today_local
     o = V['o']
     cats = {c['name']: c['id'] for c in ok(o.get('/api/categories'))['categories']}
@@ -926,6 +927,7 @@ def test_shift_report_has_money_discounts_item_counts_hookahs_and_is_manager_onl
 
 
 def test_shortage_surplus_reconciliation_flags_repeated_shortages_and_unclosed_registers(env):
+    clear_open_orders(V['o'])
     m, o = V['mgr'], V['o']
     uid, d = staff(env, 'Till Cashier Two')
     for i, counted in enumerate((44000, 45000, 43000)):                                                          # three shifts, each short (expected 50 000)
@@ -955,6 +957,7 @@ def test_shortage_surplus_reconciliation_flags_repeated_shortages_and_unclosed_r
 
 
 def test_old_closed_shifts_are_locked_and_peak_hours_are_computed_in_baghdad_time(env):
+    clear_open_orders(V['o'])
     m, o = V['mgr'], V['o']
     con = sqlite3.connect(env.config['DB_PATH'])
     # the invoices of the first shift are moved to a fixed past day so the peak hours can be checked exactly (Baghdad = UTC+3)
@@ -1065,6 +1068,7 @@ def test_tables_are_numbered_in_one_sequence_and_listed_in_numeric_order(env):
 
 # ---------------------------------------------------------------- roles: employee orders, cashier pays, only the manager cancels (with a reason)
 def test_employee_only_orders_cashier_also_pays_and_only_the_manager_cancels_with_a_reason(env):
+    clear_open_orders(V['o'])
     from ivar import core
     core._hits.clear()
     o = V['o']
