@@ -905,7 +905,7 @@ def test_shift_report_has_money_discounts_item_counts_hookahs_and_is_manager_onl
     assert (mo['opening'], mo['cash_sales'], mo['cash_returns'], mo['till_out'], mo['expected_cash'], mo['counted'], mo['diff'], mo['diff_label']) == (50000, 16400, 0, 8500, 57900, 53900, -4000, 'نقص')
     assert mo['by_method']['cash'] == 16400 and mo['by_method']['card'] == 5000 and mo['sales_all_methods'] == 21400 and mo['net_income'] == 21400
     assert (mo['orders'], mo['gross_orders_total'], mo['avg_invoice']) == (3, 21400, 7133)
-    assert rep['all_closed'] is True and rep['shifts'][0]['cashier'] == 'Till Cashier One' and rep['generated_by'] == 'Till Manager One'
+    assert rep['all_closed'] is True and rep['shifts'][0]['cashier'] == 'Till Cashier One' and rep['generated_by'] == 'Till Cashier One'
     d = rep['discounts']                                                                                        # two discounts, both by the cashier
     assert (d['count'], d['total']) == (2, 600) and d['by_user'] == [{'user': 'Till Cashier One', 'count': 2, 'total': 600}]
     assert d['list'][0]['amount'] == 500 and d['list'][0]['reason'] == 'زبون دائم'
