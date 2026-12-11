@@ -8,7 +8,7 @@ const allowed = id => {
   if (!p || p.hidden) return false;
   const operator = state.user.is_platform_operator === true;
   const L = state.license, licensed = !!(L && L.enforced && L.active), limited = licensed && !!L.restricted;      // a sold copy / a sold copy with a feature list
-  if (p.platform) return operator && !licensed;
+  if (p.platform) return operator;
   if (state.user.role === 'platform_super_admin') return id === 'account';
   // Staff receive a dedicated, minimal workspace. Department and job title never expand access.
   if (state.user.role === 'employee') {
