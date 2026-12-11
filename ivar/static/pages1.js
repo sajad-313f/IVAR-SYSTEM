@@ -162,7 +162,7 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
 page('products', {title: 'المنتجات', icon: '🍹', perm: ['products', 'view'], async render(root) {
   const [pr, ca] = await Promise.all([GET('/api/products'), GET('/api/categories')]);
   const items = can('inventory', 'view') ? (await GET('/api/inventory/items')).items : [];
-  const again = () => PAGES.products.render(root);
+  const showCost = can('products', 'edit'), again = () => PAGES.products.render(root);
   function edit(p) { p6ProductForm({product: p, cats: ca.categories, onSaved: again}); }
   async function manageCategoryIngredients(c) {
     const [current, inventory] = await Promise.all([
