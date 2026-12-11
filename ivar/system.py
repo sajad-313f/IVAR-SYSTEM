@@ -296,7 +296,7 @@ def _plan_limit(d, plan):
 @platform_only
 def tenants_list():
     # Deliberately no business data: only tenant metadata and counts.
-    rows = qall('SELECT id,name,slug,status,plan,max_devices,trial_ends,created_at FROM tenants ORDER BY id')
+    rows = qall("SELECT id,name,slug,status,plan,max_devices,trial_ends,created_at FROM tenants WHERE status!='deleted' ORDER BY id")
     for r in rows:
         r['users'] = qone('SELECT COUNT(*) c FROM users WHERE tenant_id=?', (r['id'],))['c']
         r['devices'] = qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (r['id'],))['c']
@@ -438,14 +438,38 @@ def tenants_features_update(tid):
     audit('tenant_features', 'tenant', tid, new=features, tenant_id=None)
     return jsonify({'ok': True})
 
+@bp.delete('/platform/tenants/<int:tid>')
+@platform_only
+def tenants_delete(tid):
+    """Soft-delete a customer copy: block all access while retaining business history for recovery/audit."""
+    _protect_operator_tenant(tid)
+    tenant = qone('SELECT id,name,slug,status FROM tenants WHERE id=?', (tid,))
+    if not tenant:
+        raise ApiError('النسخة غير موجودة', 404)
+    if tenant['status'] == 'deleted':
+        raise ApiError('النسخة محذوفة مسبقاً', 409)
+    run("UPDATE tenants SET status='deleted' WHERE id=?", (tid,))
+    run('UPDATE sessions SET revoked=1 WHERE user_id IN (SELECT id FROM users WHERE tenant_id=?)', (tid,))
+    run("UPDATE email_tokens SET used_at=? WHERE user_id IN (SELECT id FROM users WHERE tenant_id=?) AND used_at IS NULL",
+        (now(), tid))
+    run('DELETE FROM platform_preview_tokens WHERE tenant_id=?', (tid,))
+    audit('tenant_delete', 'tenant', tid,
+          old={'name': tenant['name'], 'slug': tenant['slug'], 'status': tenant['status']},
+          new={'status': 'deleted', 'data_retained': True}, tenant_id=None)
+    return jsonify({'ok': True, 'deleted': True, 'data_retained': True})
+
+
 @bp.post('/platform/tenants/<int:tid>/<action>')
 @platform_only
 def tenants_action(tid, action):
     _protect_operator_tenant(tid)
     if action not in ('suspend', 'activate'):
         raise ApiError('إجراء غير معروف', 404)
-    if not qone('SELECT 1 FROM tenants WHERE id=?', (tid,)):
+    tenant = qone('SELECT status FROM tenants WHERE id=?', (tid,))
+    if not tenant:
         raise ApiError('غير موجود', 404)
+    if tenant['status'] == 'deleted':
+        raise ApiError('لا يمكن تفعيل نسخة محذوفة', 409)
     run('UPDATE tenants SET status=? WHERE id=?', ('suspended' if action == 'suspend' else 'active', tid))
     if action == 'suspend':
         run('UPDATE sessions SET revoked=1 WHERE user_id IN (SELECT id FROM users WHERE tenant_id=?)', (tid,))
