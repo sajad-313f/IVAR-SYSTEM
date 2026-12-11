@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080d20"><title>طلبات القاعة</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 90% 0,#242052 0,transparent 38%),#080d20;color:#f5f7ff;font-family:system-ui,-apple-system,sans-serif;padding:18px}
+main{max-width:680px;margin:auto}.hero,.item,.cart{background:linear-gradient(145deg,#151d3d,#10152b);border:1px solid #34345e;border-radius:20px;padding:17px;margin-bottom:13px;box-shadow:0 12px 32px #0004}
+h1{font-size:25px;margin:0 0 5px}.muted{color:#aab4d0;font-size:13px}.tag{color:#7deaff;font-weight:800;font-size:11px;letter-spacing:1px}
+.items{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.item{margin:0;padding:13px}.item b{display:block;margin-bottom:7px}.price{color:#76e7fa;font-weight:800}.controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+button{border:0;border-radius:12px;padding:10px 14px;background:linear-gradient(110deg,#0e9db8,#7155d8);color:white;font-weight:800;font-size:14px}button:disabled{opacity:.4}input{width:55px;padding:8px;border-radius:9px;border:1px solid #42496b;background:#090f24;color:white;text-align:center}
+#send{width:100%;padding:14px;font-size:16px}.msg{padding:12px;border-radius:12px;background:#28213e;color:#ddd;margin:10px 0}.hidden{display:none}
+</style></head>
+<body><main>
+<section class="hero"><div class="tag">IVAR GAMING · ONLINE ORDER</div><h1 id="title">قائمة طلبات القاعة</h1><div class="muted" id="table"></div><p class="muted">اختَر المنتجات والكميات، ثم أرسل طلبك للموظف.</p></section>
+<div id="message" class="msg hidden"></div><section id="products" class="items"></section>
+<section class="cart"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><b>ملخص الطلب</b><b id="total">0 د.ع</b></div><label class="muted">اسمك (اختياري) <input id="name" style="width:100%;text-align:right;margin-top:5px" maxlength="60" placeholder="اسم الزبون"></label><p class="muted" id="count">0 صنف</p><button id="send" disabled>إرسال الطلب للقاعة</button></section>
+</main>
+<script>
+(()=>{
+const q=new URLSearchParams(location.search), lounge=q.get('lounge')||'main', table=q.get('table')||'';
+const prefix=(location.pathname.match(/^\/c\/[^/]+/)||[''])[0], api=prefix+'/api';
+const chosen=new Map();let products=[];
+const $=id=>document.getElementById(id),money=n=>Number(n||0).toLocaleString('en-US')+' د.ع';
+$('table').textContent=table?'الطاولة: '+table:'طلب خارجي';
+function message(t){$('message').textContent=t;$('message').classList.remove('hidden')}
+function draw(){
+const box=$('products');box.replaceChildren();
+products.forEach(p=>{const qty=chosen.get(p.id)||0,card=document.createElement('article');card.className='item';
+const title=document.createElement('b');title.textContent=p.name;const cat=document.createElement('div');cat.className='muted';cat.textContent=p.category||'';
+const price=document.createElement('div');price.className='price';price.textContent=money(p.price);
+const ctr=document.createElement('div');ctr.className='controls';
+const minus=document.createElement('button');minus.textContent='−';minus.onclick=()=>{if(qty<=1)chosen.delete(p.id);else chosen.set(p.id,qty-1);draw()};
+const count=document.createElement('strong');count.textContent=qty;
+const plus=document.createElement('button');plus.textContent='+';plus.onclick=()=>{chosen.set(p.id,Math.min(20,qty+1));draw()};
+ctr.append(minus,count,plus);card.append(title,cat,price,ctr);box.append(card)});
+const total=products.reduce((s,p)=>s+(chosen.get(p.id)||0)*Number(p.price),0),n=[...chosen.values()].reduce((a,b)=>a+b,0);
+$('total').textContent=money(total);$('count').textContent=n+' صنف';$('send').disabled=!n;
+}
+$('send').onclick=async()=>{const items=[...chosen].map(([product_id,qty])=>({product_id,qty}));$('send').disabled=true;
+try{const r=await fetch(api+'/public/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lounge,table,name:$('name').value,items})});const j=await r.json();if(!r.ok)throw Error(j.error||'تعذر إرسال الطلب');chosen.clear();draw();message('تم استلام طلبك رقم '+j.number+'، والموظف سيراجعه قريباً.');}
+catch(e){message(e.message);$('send').disabled=false}};
+fetch(api+'/public/menu?lounge='+encodeURIComponent(lounge)).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error||'تعذر تحميل القائمة');$('title').textContent=j.lounge||'قائمة طلبات القاعة';products=j.products||[];if(!products.length)message('لا توجد منتجات متاحة حالياً.');draw()}).catch(e=>message(e.message));
+})();
+</script></body></html>
