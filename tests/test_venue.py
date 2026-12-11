@@ -623,7 +623,7 @@ def test_same_product_merges_into_one_line_and_quantity_can_be_changed(env):
     assert len(items) == 3 and items[0]['qty'] == 5
     assert e.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}).status_code == 403
     assert o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}).status_code == 400            # the manager must give a reason too
-    ok(o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1, 'reason': 'الزبون غيّر رأيه'}))
+    ok(o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1, 'reason': 'الزبون غيّر رأيه', 'pin': '2468'}))
     ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار', 'pin': '2468'}))
 
 
