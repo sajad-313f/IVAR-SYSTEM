@@ -54,6 +54,7 @@ def test_boot_clients(env):
         ok(e2.login('Venue Test Staff', 'Venue-Final-5678x'))
         V['o'], V['e'], V['ename'], V['opw'] = o, e2, 'Venue Test Staff', OWNER_PW
     o = V['o']
+    ok(o.put('/api/register/cancel-pin', {'pin': '2468'}))
     uid = ok(V['e'].get('/api/me'))['user']['id']
     c = db(env)                                   # extra pages the owner granted this one staff member (an employee has none by default)
     for mod, acts in (('dashboard', 'view'), ('kitchen', 'view,edit'), ('bookings', 'view,create,edit'), ('tournaments', 'view'), ('customers', 'view,create')):
@@ -533,7 +534,7 @@ def test_price_plans_fixed_block_overtime_open_time_and_permissions(env):
     items = ok(e.get(f"/api/orders/{r['order_id']}"))['order']['items']
     assert items[-1]['name'].startswith('نص ساعة — جلسة لعب') and items[-1]['price'] == 3000
     # overtime: 40 minutes on a 30-minute block -> 3000 + 10 min at the block's own rate (6000/h) = 1000
-    ok(o.post(f"/api/orders/{r['order_id']}/cancel", {'reason': 'اختبار'}))
+    ok(o.post(f"/api/orders/{r['order_id']}/cancel", {'reason': 'اختبار', 'pin': '2468'}))
     s2 = ok(e.post('/api/sessions', {'device_id': V['ps5_1'], 'plan_id': names['نص ساعة']['id']}))
     _age(env, s2['id'], 40)
     r2 = ok(e.post(f"/api/sessions/{s2['id']}/stop"))
@@ -1109,7 +1110,7 @@ def test_employee_only_orders_cashier_also_pays_and_only_the_manager_cancels_wit
     assert {(a['action'], a['reason']) for a in log} >= {('order_item_qty', 'الزبون طلب وحدة بس'), ('order_item_remove', 'طلب مكرر')}
     # cancelling the whole invoice: only the manager, reason required
     assert o.post(f'/api/orders/{oid}/cancel', {}).status_code == 400
-    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'الزبون راح'}))
+    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'الزبون راح', 'pin': '2468'}))
     assert ok(o.get(f'/api/orders/{oid}'))['order']['status'] == 'cancelled'
     # the cashier takes payment normally
     ok(cash.post('/api/register/open', {'opening_amount': 0}))
@@ -1133,7 +1134,7 @@ def test_new_manager_can_take_payment_and_cancel_only_if_the_owner_granted_it(en
     ok(o.put(f'/api/users/{uid}/permissions', {'perms': {'pos': ['view', 'create', 'approve'], 'checkout': ['view', 'create']}}))
     assert m.delete(f'/api/orders/{oid}/items/{iid}').status_code == 400
     ok(m.delete(f'/api/orders/{oid}/items/{iid}?reason=غلطة'))
-    ok(m.post(f'/api/orders/{oid}/cancel', {'reason': 'ألغاه المدير'}))
+    ok(m.post(f'/api/orders/{oid}/cancel', {'reason': 'ألغاه المدير', 'pin': '2468'}))
     ok(o.put(f'/api/users/{uid}/permissions', {'perms': {'pos': ['view', 'create', 'approve']}}))                  # payment taken away again
     oid2 = ok(m.post('/api/orders', {}))['id']
     ok(m.post(f'/api/orders/{oid2}/items', {'product_id': V['pep'], 'qty': 1}))
