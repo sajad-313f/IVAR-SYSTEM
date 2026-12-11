@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, current_app, g, jsonify, request, send_file
 
 from .core import (system_name, ApiError, T, TZ, audit, body, day_range, has, hash_pw, iso, local_now, make_token, need, send_link_email, now, now_dt,
-                   own, public_base_url, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS, MODULES)
+                   own, public_base_url, qall, qone, run, seed_categories, send_email, to_int, today_local, SETTING_DEFAULTS, MODULES, mail_configured, MAIL_HELP)
 from .hr import performance_data, period_range
 from .inventory import items_list
 from .reports import game_usage, peak_hours, summary, top_products
@@ -214,7 +214,7 @@ def diagnostics():
     backups = sorted(os.listdir(bdir)) if os.path.isdir(bdir) else []
     return jsonify({'db_size_mb': round(os.path.getsize(db) / 1048576, 2), 'integrity': integ,
                     'users': qone('SELECT COUNT(*) c FROM users')['c'], 'orders': qone('SELECT COUNT(*) c FROM orders')['c'],
-                    'smtp_configured': bool(os.environ.get('SMTP_HOST')), 'backups': backups[-14:],
+                    'smtp_configured': mail_configured(), 'backups': backups[-14:],
                     'pending_emails': qone("SELECT COUNT(*) c FROM email_outbox WHERE status IN ('unsent','failed')")['c'],
                     'version': '1.0.0'})
 
@@ -373,7 +373,7 @@ def tenant_delivery_link(tid):
             owner['email'], f'{system_name()} — إنشاء حسابك وتأكيد بريدك',
             f'تم تجهيز نسخة {tenant["name"]} لك. افتح الرابط لإنشاء كلمة مرور حسابك وتأكيد بريدك الإلكتروني، ثم سجّل الدخول ببريدك وكلمة المرور التي اخترتها.',
             'إنشاء حسابي وتأكيد البريد', 'owner-setup', token,
-            'الرابط صالح 72 ساعة ويُستخدم مرة واحدة فقط.')
+            'الرابط صالح 72 ساعة ويُستخدم مرة واحدة فقط.', mail_kind='invite')
         stage = 'account_setup'
         expires = 72
     else:
@@ -384,7 +384,7 @@ def tenant_delivery_link(tid):
             owner['email'], f'{system_name()} — رابط استلام نسختك',
             f'تم تجهيز نسخة {tenant["name"]} لك. افتح الرابط لإنشاء أو تحديث كلمة مرور حساب المالك.',
             'إنشاء كلمة المرور', 'reset', token,
-            'الرابط صالح لمدة 72 ساعة ويعمل مرة واحدة فقط.')
+            'الرابط صالح لمدة 72 ساعة ويعمل مرة واحدة فقط.', mail_kind='invite')
         stage = 'password_setup'
         expires = 72
     if not link:
@@ -395,6 +395,7 @@ def tenant_delivery_link(tid):
     base = public_base_url()
     customer_url = f'{base}{login_path}' if base else None
     return jsonify({'setup_link': link, 'email_sent': bool(sent), 'setup_stage': stage,
+                    'email_note': None if sent else MAIL_HELP.get(g.get('mail_code') or 'error', MAIL_HELP['error']),
                     'owner_email': owner['email'], 'owner_name': owner['full_name'],
                     'tenant_name': tenant['name'], 'login_path': login_path,
                     'customer_url': customer_url, 'expires_hours': expires})

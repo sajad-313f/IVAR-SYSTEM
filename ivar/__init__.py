@@ -41,8 +41,8 @@ def create_app(config=None):
     core.init_app(app)
     app.wsgi_app = TenantPathMiddleware(app.wsgi_app)
 
-    from . import auth, hr, inventory, license, ops, reports, system, till, venue
-    for m in (auth, ops, inventory, hr, reports, system, till, venue, license):
+    from . import auth, control, hr, inventory, license, ops, reports, system, till, venue
+    for m in (auth, ops, inventory, hr, reports, system, till, venue, license, control):
         app.register_blueprint(m.bp)
     app.before_request(license.gate)      # a sold copy that is not activated answers 402 to everything except the activation endpoints
 

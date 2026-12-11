@@ -8,7 +8,7 @@ from flask import Blueprint, current_app, g, jsonify, make_response, request
 from .core import (system_name, ACTIONS, ACTION_LABELS, JOBS, MODULES, ROLES, STATUSES, role_label, ApiError, T, audit, body, check_pw,
                    client_ip, commit, create_session, erase_user, hash_pw, has, iso, login_required, make_token, norm_name,
                    now, now_dt, owner_or_dev, perms_of, qall, qone, rate_limit, revoke_user_sessions, run,
-                   default_paper, password_min, seed_categories, send_email, send_link_email, set_cookie, session_cookie_name, setting, use_token, valid_email, validate_password)
+                   default_paper, mail_configured, password_min, seed_categories, send_email, send_link_email, set_cookie, session_cookie_name, setting, use_token, valid_email, validate_password)
 
 bp = Blueprint('auth', __name__, url_prefix='/api')
 LOCK_AFTER = 8
@@ -34,7 +34,7 @@ def public_user(u):
 def status():
     n = qone('SELECT COUNT(*) c FROM users')['c']
     from . import license
-    return jsonify({'needs_setup': n == 0, 'smtp_configured': bool(os.environ.get('SMTP_HOST')),
+    return jsonify({'needs_setup': n == 0, 'smtp_configured': mail_configured(),
                     'setup_token_required': True, 'build': current_app.config.get('BUILD', ''), 'license': license.summary()})
 
 
@@ -379,6 +379,12 @@ def owner_account_setup():
         (now(), u['id']))
     revoke_user_sessions(u['id'])
     audit('owner_account_setup', 'user', u['id'], new={'email_verified': True}, user_id=u['id'], tenant_id=u['tenant_id'])
+    if not u.get('welcome_sent_at'):
+        try:       # the welcome email must never block or undo the account setup
+            from . import control
+            control.after_owner_activated(u)
+        except Exception:  # noqa: BLE001
+            current_app.logger.exception('welcome email step failed')
     return jsonify({'ok': True, 'email_verified': True, 'password_created': True})
 
 
@@ -408,10 +414,17 @@ def reset():
     if u['role'] == 'owner' and not u['email_verified']:
         raise ApiError('أكد بريدك الإلكتروني أولاً قبل إنشاء كلمة المرور', 403)
     validate_password(d.get('new_password'), u['tenant_id'], u['role'])
+    first_time = u['role'] == 'owner' and bool(u['must_change_password']) and not u.get('welcome_sent_at')   # the owner finishing the handover link
     run('UPDATE users SET password_hash=?,must_change_password=0,failed_logins=0,locked_until=NULL '
         'WHERE id=?', (hash_pw(d['new_password']), u['id']))
     revoke_user_sessions(u['id'])
     audit('password_reset', 'user', u['id'], user_id=u['id'], tenant_id=u['tenant_id'])
+    if first_time:
+        try:       # the welcome email must never block or undo a password change
+            from . import control
+            control.after_owner_activated(u)
+        except Exception:  # noqa: BLE001
+            current_app.logger.exception('welcome email step failed')
     return jsonify({'ok': True})
 
 

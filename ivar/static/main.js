@@ -1,6 +1,6 @@
 'use strict';
 /* Router, application shell and boot */
-const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'license', 'maintenance', 'platform', 'account'];
+const ORDER = ['home', 'lounge', 'plans', 'pos', 'shifts', 'kitchen', 'bookings', 'tournaments', 'customers', 'marketing', 'products', 'inventory', 'purchasing', 'employees', 'attendance', 'payroll', 'performance', 'expenses', 'cashboxes', 'assets', 'reports', 'imports', 'offers', 'printers', 'assistant', 'users', 'audit', 'settings', 'license', 'maintenance', 'platform', 'control', 'account'];
 const PAGE_FEATURES = {lounge: ['sessions', 'devices'], attendance: ['attendance'], performance: ['performance'], license: ['license']};
 const allowed = id => {
   if (!state.user) return false;
@@ -8,6 +8,7 @@ const allowed = id => {
   if (!p || p.hidden) return false;
   const operator = state.user.is_platform_operator === true;
   const L = state.license, licensed = !!(L && L.enforced && L.active), limited = licensed && !!L.restricted;      // a sold copy / a sold copy with a feature list
+  if (id === 'control') return operator && !(L && L.sold);      // the developer's control panel never shows on a sold copy
   if (p.platform) return operator;
   if (state.user.role === 'platform_super_admin') return id === 'account';
   // Staff receive a dedicated, minimal workspace. Department and job title never expand access.

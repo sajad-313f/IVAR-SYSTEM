@@ -154,7 +154,7 @@ page('account', {title: 'حسابي', icon: '👤', perm: null, async render(roo
 page('maintenance', {title: 'صيانة النظام', icon: '🧰', perm: ['maintenance', 'view'], async render(root) {
   const d = await GET('/api/maintenance/diagnostics'), em = (await GET('/api/maintenance/emails')).emails;
   clear(root).append(h('h1', {}, 'صيانة النظام'), h('div', {class: 'grid'}, stat('حجم القاعدة', d.db_size_mb + ' MB'), stat('سلامة القاعدة', d.integrity === 'ok' ? 'سليمة' : d.integrity), stat('البريد (SMTP)', d.smtp_configured ? 'مضبوط' : 'غير مضبوط'), stat('الإصدار', d.version)),
-    !d.smtp_configured ? h('div', {class: 'note'}, 'البريد غير مضبوط: لن تصل رسائل التحقق واستعادة كلمة المرور. اضبط SMTP_HOST و SMTP_USER و SMTP_PASS على الخادم.') : '',
+    !d.smtp_configured ? h('div', {class: 'note'}, 'البريد غير مضبوط: لن تصل رسائل التحقق واستعادة كلمة المرور. اربط بريد Gmail من قسم «لوحة التحكم» (أو اضبط SMTP_HOST و SMTP_USER و SMTP_PASS على الخادم).') : '',
     h('div', {class: 'card'}, h('h3', {}, 'النسخ الاحتياطي'), h('p', {class: 'small muted'}, 'تُؤخذ نسخة تلقائية يومياً (آخر 14 نسخة). كل نسخة تُفحص عند إنشائها.'), can('maintenance', 'manage') ? btn('إنشاء نسخة الآن', async () => { const r = await act(() => POST('/api/maintenance/backup'), 'تمت النسخة'); if (r) PAGES.maintenance.render(root); }, 'pri block') : '',
       table([{t: 'الملف', f: r => h('span', {class: 'num'}, r)}, {t: '', f: r => can('maintenance', 'manage') ? btn('تنزيل', () => download('/api/maintenance/backup/' + r), 'sm') : ''}], d.backups.slice().reverse().map(x => x), 'لا توجد نسخ')),
     h('div', {class: 'card'}, h('h3', {}, 'آخر رسائل البريد'), table([{t: 'الوقت', f: r => fdt(r.created_at)}, {t: 'إلى', k: 'to_addr'}, {t: 'الموضوع', k: 'subject'}, {t: 'الحالة', f: r => badge(r.status, r.status === 'sent' ? 'ok' : 'bad')}, {t: 'خطأ', k: 'error'}], em)),
@@ -207,6 +207,7 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
               h('p', {class: 'small muted'}, delivery.setup_stage === 'account_setup'
                 ? 'رابط إنشاء الحساب صالح 72 ساعة ويُستخدم مرة واحدة فقط.'
                 : 'رابط إعداد كلمة المرور صالح 72 ساعة ويُستخدم مرة واحدة.'),
+              !delivery.email_sent && delivery.email_note ? h('div', {class: 'note small'}, delivery.email_note) : null,
               h('div', {class: 'row', style: 'flex-wrap:wrap'},
                 btn('فتح رابط الزبون', () => window.open(loginUrl, '_blank', 'noopener'), 'sm'),
                 btn('نسخ رابط الدخول', () => copyText(loginUrl, 'تم نسخ رابط الدخول'), 'sm'),

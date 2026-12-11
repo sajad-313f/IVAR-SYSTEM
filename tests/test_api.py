@@ -628,7 +628,8 @@ def test_tenant_isolation_idor(env, smtp, monkeypatch):
     assert redirect.post('/c/main/api/account/owner-setup', {'token': setup_token, 'new_password': 'Second-Pass-123'}).status_code == 403
     created_account = ok(redirect.post('/c/second/api/account/owner-setup', {'token': setup_token, 'new_password': 'Second-Pass-123'}))
     assert created_account['email_verified'] is True and created_account['password_created'] is True
-    assert len(smtp) == sent_before + 1  # verification and password creation happen without a second email
+    # Verification and password creation need no extra link; the owner gets ONE welcome email (no password inside) with the customer's own login address.
+    assert len(smtp) == sent_before + 2 and smtp[-1][0] == 'o2@example.com' and 'https://lounge.example.com/c/second/' in smtp[-1][2] and 'Second-Pass-123' not in smtp[-1][2]
     assert redirect.post('/c/second/api/account/owner-setup', {'token': setup_token, 'new_password': 'Second-Pass-123'}).status_code == 400
     o2 = Client(env)
     ok(o2.login('o2@example.com', 'Second-Pass-123'))

@@ -276,6 +276,7 @@ def _row():
 def _save_state(assignments, args=()):
     tid = _tenant_scope()
     if tid is None:
+        run('INSERT OR IGNORE INTO license_state(id) VALUES(1)')      # the single installation row may not exist yet (first activation)
         run(f'UPDATE license_state SET {assignments} WHERE id=1', args)
     else:
         run(f'UPDATE tenant_license_state SET {assignments} WHERE tenant_id=?', (*args, tid))
@@ -353,7 +354,7 @@ STATE_TEXT = {
 def summary(detail=False):
     c = current()
     st, p, r = c['state'], c['payload'], c['row'] or {}
-    out = {'enforced': st != 'unconfigured', 'state': st, 'active': st in ('active', 'unconfigured'), 'device_code': device_code() if st != 'unconfigured' else None,
+    out = {'sold': enforced(), 'enforced': st != 'unconfigured', 'state': st, 'active': st in ('active', 'unconfigured'), 'device_code': device_code() if st != 'unconfigured' else None,
            'message': STATE_TEXT[st], 'suspended': suspended(),
            'brand': (clean_brand(p.get('brand')) if st == 'active' else '') or DEFAULT_BRAND,
            'restricted': bool(st == 'active' and p.get('feat') is not None)}

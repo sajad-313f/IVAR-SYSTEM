@@ -479,45 +479,172 @@ def setting(key, tenant_id=None):
 
 
 # ---------------------------------------------------------------- email
-def send_email(to, subject, body, html=None):
-    """Queue the email and try real SMTP delivery. Returns True only if actually sent."""
+GMAIL_HOST = 'smtp.gmail.com'
+DEFAULT_COMPANY = 'IVAR TECHNOLOGIES'
+MAIL_HELP = {
+    'not_configured': 'البريد غير مضبوط بعد. افتح «لوحة التحكم» واكتب بريد Gmail وكلمة مرور التطبيق.',
+    'auth': 'Gmail رفض الدخول. تأكد من «كلمة مرور التطبيق» (App Password) وأن التحقق بخطوتين مفعّل وأن البريد مكتوب صح.',
+    'recipient': 'عنوان المستلم غير صحيح أو مرفوض.',
+    'network': 'تعذر الاتصال بخادم البريد. جرّب المنفذ 465 من لوحة التحكم، وتأكد من الإنترنت.',
+    'error': 'فشل إرسال الرسالة. شوف «سجل التطبيق» في صفحة صيانة النظام.',
+}
+
+
+def _mail_file():
+    return os.path.join(os.path.dirname(current_app.config['DB_PATH']), 'mail_config.json')
+
+
+def mail_prefs():
+    """The control panel's mail settings (Gmail address + app password, welcome and notification choices).
+    Kept in instance/mail_config.json (mode 600): outside Git and outside the database backups. Never returned by the API."""
+    try:
+        with open(_mail_file(), encoding='utf-8') as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_mail_prefs(d):
+    path = _mail_file()
+    tmp = path + '.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+        json.dump(d, fh, ensure_ascii=False)
+    os.replace(tmp, path)
+    os.chmod(path, 0o600)
+
+
+def _port(v, default=587):
+    try:
+        p = int(v)
+        return p if 1 <= p <= 65535 else default
+    except (TypeError, ValueError):
+        return default
+
+
+def mail_cfg():
+    """Where mail goes out. The server's environment (SMTP_HOST ...) wins; otherwise the Gmail saved in the control panel. None = not set."""
+    env = os.environ
+    if env.get('SMTP_HOST'):
+        port = _port(env.get('SMTP_PORT'))
+        user = env.get('SMTP_USER') or ''
+        return {'source': 'env', 'host': env['SMTP_HOST'], 'port': port, 'user': user, 'password': env.get('SMTP_PASS', ''),
+                'mode': (env.get('SMTP_SECURITY') or ('ssl' if port == 465 else 'starttls')).lower(),   # starttls (default) | ssl | none (local relay only)
+                'from': env.get('SMTP_FROM') or user or 'no-reply@localhost'}
+    p = mail_prefs()
+    if p.get('user') and p.get('password'):
+        port = _port(p.get('port'))
+        return {'source': 'panel', 'host': p.get('host') or GMAIL_HOST, 'port': port, 'user': p['user'], 'password': p['password'],
+                'mode': p.get('security') or ('ssl' if port == 465 else 'starttls'), 'from': p['user']}
+    return None
+
+
+def mail_configured():
+    return mail_cfg() is not None
+
+
+def company_name():
+    """The sender's name on emails: «IVAR TECHNOLOGIES» (editable in the control panel) on the owner's own system, the customer's system name on a sold copy."""
+    from . import license
+    if license.enforced():
+        return system_name()
+    return (mail_prefs().get('company') or DEFAULT_COMPANY).strip()[:60] or DEFAULT_COMPANY
+
+
+def _from_header(addr):
+    if '<' in addr:
+        return addr
+    from email.utils import formataddr
+    return formataddr((company_name(), addr), charset='utf-8')
+
+
+def send_email_ex(to, subject, body, html=None, kind=None):
+    """Queue the email and try real SMTP delivery. Returns (sent, code); code is 'ok' or one of MAIL_HELP's keys."""
     # The body (which may contain one-time links) is never stored; only delivery metadata is kept.
-    cur = run('INSERT INTO email_outbox(to_addr,subject,body,status,created_at) VALUES(?,?,?,?,?)',
-              (to, subject, '', 'queued', now()))
+    cur = run('INSERT INTO email_outbox(to_addr,subject,body,status,kind,created_at) VALUES(?,?,?,?,?,?)',
+              (to, subject, '', 'queued', kind, now()))
     oid = cur.lastrowid
-    host = os.environ.get('SMTP_HOST')
-    if not host:
-        current_app.logger.error('SMTP delivery unavailable: SMTP_HOST is not set in the running server process')
+    cfg = mail_cfg()
+    if not cfg:
+        current_app.logger.error('SMTP delivery unavailable: no SMTP_HOST in the server environment and no Gmail saved in the control panel')
         run('UPDATE email_outbox SET status=?,error=? WHERE id=?', ('unsent', 'SMTP not configured', oid))
-        return False
+        g.mail_code = 'not_configured'
+        return False, 'not_configured'
+    code = 'error'
     try:
         msg = EmailMessage()
-        msg['From'] = os.environ.get('SMTP_FROM') or os.environ.get('SMTP_USER') or 'no-reply@localhost'
+        msg['From'] = _from_header(cfg['from'])
         msg['To'] = to
         msg['Subject'] = subject
         msg.set_content(body)
         if html:
             msg.add_alternative(html, subtype='html')
-        port = int(os.environ.get('SMTP_PORT', '587'))
-        mode = (os.environ.get('SMTP_SECURITY') or ('ssl' if port == 465 else 'starttls')).lower()   # starttls (default) | ssl | none (local relay only)
-        if mode == 'ssl':
-            s = smtplib.SMTP_SSL(host, port, timeout=10)
+        if cfg['mode'] == 'ssl':
+            s = smtplib.SMTP_SSL(cfg['host'], cfg['port'], timeout=10)
         else:
-            s = smtplib.SMTP(host, port, timeout=10)
-            if mode != 'none':
+            s = smtplib.SMTP(cfg['host'], cfg['port'], timeout=10)
+            if cfg['mode'] != 'none':
                 s.starttls()
-        if os.environ.get('SMTP_USER'):
-            s.login(os.environ['SMTP_USER'], os.environ.get('SMTP_PASS', ''))
+        if cfg['user']:
+            s.login(cfg['user'], cfg['password'])
         s.send_message(msg)
         s.quit()
         run('UPDATE email_outbox SET status=? WHERE id=?', ('sent', oid))
-        return True
+        g.mail_code = 'ok'
+        return True, 'ok'
+    except smtplib.SMTPAuthenticationError as e:
+        code = 'auth'
+        err = e
+    except smtplib.SMTPRecipientsRefused as e:
+        code = 'recipient'
+        err = e
+    except (smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected, OSError) as e:
+        code = 'network'
+        err = e
     except Exception as e:  # noqa: BLE001
-        # Keep the real failure in the server log; the API intentionally returns a generic message.
-        # Failed HTTP requests roll back the request DB transaction, so the outbox row may not persist.
-        current_app.logger.exception('SMTP delivery failed (%s)', type(e).__name__)
-        run('UPDATE email_outbox SET status=?,error=? WHERE id=?', ('failed', str(e)[:300], oid))
-        return False
+        err = e
+    # Keep the real failure in the server log (never the password); the API answers with a fixed, friendly sentence.
+    current_app.logger.error('SMTP delivery failed (%s): %s', type(err).__name__, code)
+    run('UPDATE email_outbox SET status=?,error=? WHERE id=?', ('failed', f'{code}: {type(err).__name__}'[:300], oid))
+    g.mail_code = code
+    return False, code
+
+
+def send_email(to, subject, body, html=None, kind=None):
+    """Same as send_email_ex but returns only True when it was really sent."""
+    return send_email_ex(to, subject, body, html, kind)[0]
+
+
+def email_page(paragraphs, button=None, url=None, note='', heading=None):
+    """One tidy right-to-left email layout for every message (invitation, welcome, announcement ...). Returns (plain_text, html).
+    Every piece of text is escaped here, so callers pass plain strings only."""
+    e = htmllib.escape
+    company = heading or company_name()
+    sysname = system_name()
+    paras = [p for p in paragraphs if p and str(p).strip()]
+    text = '\n\n'.join(str(p) for p in paras)
+    if button and url:
+        text += f'\n\n{button}:\n{url}'
+    if note:
+        text += f'\n\n{note}'
+    text += f'\n\n{company} | SUPPORT'
+    body = ''.join(f'<p style="font-size:16px;line-height:1.9;margin:0 0 14px;color:#1b1f3b">{e(str(p)).replace(chr(10), "<br>")}</p>' for p in paras)
+    btn = ''
+    if button and url:
+        btn = (f'<p style="text-align:center;margin:22px 0"><a href="{e(url)}" style="display:inline-block;background:#7c3aed;color:#ffffff;'
+               f'padding:14px 34px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:16px">{e(button)}</a></p>'
+               f'<p style="font-size:13px;color:#555;margin:0 0 6px">إذا الزر ما اشتغل، انسخ الرابط التالي وافتحه بالمتصفح:</p>'
+               f'<p dir="ltr" style="font-size:12px;word-break:break-all;text-align:left;margin:0 0 16px"><a href="{e(url)}">{e(url)}</a></p>')
+    note_html = f'<p style="font-size:12px;color:#777;margin:0 0 12px">{e(note)}</p>' if note else ''
+    page = (f'<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;padding:18px;background:#eef0f7;font-family:Tahoma,Arial,sans-serif">'
+            f'<div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;text-align:right;direction:rtl">'
+            f'<div style="background:#4c1d95;padding:22px 26px;text-align:center"><div style="font-size:22px;font-weight:bold;color:#ffffff;letter-spacing:1px">{e(company)}</div>'
+            f'<div style="font-size:13px;color:#ddd6fe;margin-top:4px">{e(sysname)}</div></div>'
+            f'<div style="padding:26px">{body}{btn}{note_html}'
+            f'<p style="font-size:14px;color:#4c1d95;font-weight:bold;margin:18px 0 0;border-top:1px solid #e5e7eb;padding-top:14px">{e(company)} | SUPPORT</p></div></div>'
+            f'</body></html>')
+    return text, page
 
 
 def public_base_url():
@@ -570,22 +697,14 @@ def go_link(kind, token):
     return f'{base}{prefix}/go/{kind}/{token}'
 
 
-def send_link_email(to, subject, intro, button, kind, token, note='الرابط يعمل مرة واحدة فقط.'):
+def send_link_email(to, subject, intro, button, kind, token, note='الرابط يعمل مرة واحدة فقط.', mail_kind=None):
     """Email with a big button + the plain link underneath. Returns (sent, link); link is None when no safe address is known."""
     link = go_link(kind, token)
     if not link:
         return False, None
-    e = htmllib.escape
-    text = f'{intro}\n\n{button}:\n{link}\n\n{note}\nإذا لم تطلب هذا الإجراء تجاهل الرسالة.'
-    page = (f'<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;padding:20px;background:#eef0f7;font-family:Tahoma,Arial,sans-serif">'
-            f'<div style="max-width:480px;margin:0 auto;background:#fff;border-radius:14px;padding:26px;text-align:right;direction:rtl;color:#1b1f3b">'
-            f'<h2 style="margin:0 0 14px;color:#6d28d9">{e(system_name())}</h2><p style="font-size:16px;line-height:1.8;margin:0 0 20px">{e(intro)}</p>'
-            f'<p style="text-align:center;margin:0 0 22px"><a href="{e(link)}" style="display:inline-block;background:#7c3aed;color:#fff;'
-            f'padding:14px 30px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:16px">{e(button)}</a></p>'
-            f'<p style="font-size:13px;color:#555;margin:0 0 6px">إذا الزر ما اشتغل، انسخ الرابط التالي وافتحه بالمتصفح:</p>'
-            f'<p dir="ltr" style="font-size:12px;word-break:break-all;text-align:left;margin:0 0 16px"><a href="{e(link)}">{e(link)}</a></p>'
-            f'<p style="font-size:12px;color:#777;margin:0">{e(note)} إذا لم تطلب هذا الإجراء تجاهل الرسالة.</p></div></body></html>')
-    return send_email(to, subject, text, page), link
+    note = f'{note} إذا لم تطلب هذا الإجراء تجاهل الرسالة.'
+    text, page = email_page([intro], button, link, note)
+    return send_email(to, subject, text, page, kind=mail_kind or kind), link
 
 
 def make_token(user_id, kind, new_email=None, hours=2):
