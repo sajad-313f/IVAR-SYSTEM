@@ -275,7 +275,7 @@ def _report(regs, scope):
             offer_rows += qall(f"SELECT u.offer_id,f.name offer_name,u.order_id,o.number,o.customer_id,u.discount_amount,u.user_id,u.created_at "
                                f"FROM offer_usages u JOIN offers f ON f.id=u.offer_id JOIN orders o ON o.id=u.order_id "
                                f"WHERE u.tenant_id=? AND u.order_id IN ({','.join('?' * len(ch))}) ORDER BY u.created_at", (t, *ch))
-    offer_totals = defaultdict(lambda: {'offer_id': 0, 'name': '', 'invoices': 0, 'savings': 0, 'customer_ids': set()})
+    offer_totals = defaultdict(lambda: {'offer_id': 0, 'name': '', 'invoices': 0, 'savings': 0, 'customer_ids': set(), 'users': defaultdict(int)})
     for u in offer_rows:
         x = offer_totals[u['offer_id']]
         x['offer_id'], x['name'] = u['offer_id'], u['offer_name']
@@ -283,10 +283,12 @@ def _report(regs, scope):
         x['savings'] += int(u['discount_amount'] or 0)
         if u['customer_id']:
             x['customer_ids'].add(u['customer_id'])
+        x['users'][names.get(u['user_id'], '—')] += 1
     offers_report = {'count': len(offer_rows), 'savings': sum(int(x['discount_amount'] or 0) for x in offer_rows),
                      'known_customers': len({x['customer_id'] for x in offer_rows if x['customer_id']}),
                      'items': [{'offer_id': x['offer_id'], 'name': x['name'], 'invoices': x['invoices'],
-                                'known_customers': len(x['customer_ids']), 'savings': x['savings']}
+                                'known_customers': len(x['customer_ids']), 'savings': x['savings'],
+                                'by_user': [{'user': n, 'count': k} for n, k in x['users'].items()]}
                                for x in offer_totals.values()]}
     # ---- cancelled invoices in this register window
     cancel_rows = qall("SELECT l.entity_id,l.user_id,l.reason,l.created_at,o.number,o.total,o.source "
