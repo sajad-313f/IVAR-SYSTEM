@@ -121,7 +121,7 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
         try {
           const ds = (await GET('/api/devices')).devices || [];
           if (!ds.length) return toast('أضف الطاولات أولاً من قسم الطاولات.', 'err');
-          const base = (location.pathname.match(/^\\/c\\/[^/]+/) || [''])[0];
+          const base = (location.pathname.match(/^\/c\/[^/]+/) || [''])[0];
           const lounge = state.slug || 'main';
           const links = ds.map(d => {
             const url = location.origin + base + '/public-order.html?lounge=' + encodeURIComponent(lounge) + '&table=' + encodeURIComponent(d.name);
