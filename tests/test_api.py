@@ -57,6 +57,7 @@ def test_owner_login_csrf_and_lockout(env):
     j = ok(c.login('owner@example.com', OWNER_PW))
     assert j['user']['role'] == 'owner' and j['user']['email_verified'] is False
     S['owner'] = c
+    ok(c.put('/api/register/cancel-pin', {'pin': '2468'}))
     no_csrf = env.test_client()
     no_csrf.set_cookie('ivar_session', c.c.get_cookie('ivar_session').value)
     assert no_csrf.post('/api/expenses', json={'category': 'x', 'amount': 1}).status_code == 403
@@ -141,7 +142,7 @@ def test_employee_and_cashier_accounts_have_separate_fixed_permissions(env):
     assert staff.patch(f'/api/sessions/{session["id"]}', {'game_id': test_game, 'add_minutes': 10, 'add_price': 1}).status_code == 403
     assert staff.post(f'/api/sessions/{session["id"]}/stop').status_code == 403
     ok(o.post(f'/api/sessions/{session["id"]}/stop'))
-    ok(o.post(f'/api/orders/{table_order["id"]}/cancel', {'reason': 'test cleanup'}))
+    ok(o.post(f'/api/orders/{table_order["id"]}/cancel', {'reason': 'test cleanup', 'pin': '2468'}))
     assert staff.get('/api/account/sessions').status_code == 403
     assert staff.get('/api/register').status_code == 403
     assert staff.post('/api/orders').status_code == 403  # employee accounts open orders only from a table
@@ -329,7 +330,7 @@ def test_discount_limits_cancellation_approval_and_returns(env):
     ok(o.post(f'/api/orders/{oid}/discount', {'amount': 6000, 'reason': 'تعويض'}))
     assert ok(e.get(f'/api/orders/{oid}'))['order']['total'] == 6000
     # a cashier cannot cancel an invoice at all (not even as a request): only the manager, and only with a reason
-    assert e.post(f'/api/orders/{oid}/cancel', {'reason': 'خطأ بالطلب'}).status_code == 403
+    assert e.post(f'/api/orders/{oid}/cancel', {'reason': 'خطأ بالطلب', 'pin': '2468'}).status_code == 403
     assert e.post(f'/api/orders/{oid}/cancel-decision', {'approve': True}).status_code == 403
     assert ok(o.get(f'/api/orders/{oid}'))['order']['status'] == 'open'
     assert o.post(f'/api/orders/{oid}/cancel', {}).status_code == 400 and o.post(f'/api/orders/{oid}/cancel', {'reason': ' '}).status_code == 400
