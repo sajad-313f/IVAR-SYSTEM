@@ -334,7 +334,7 @@ def test_discount_limits_cancellation_approval_and_returns(env):
     assert e.post(f'/api/orders/{oid}/cancel-decision', {'approve': True}).status_code == 403
     assert ok(o.get(f'/api/orders/{oid}'))['order']['status'] == 'open'
     assert o.post(f'/api/orders/{oid}/cancel', {}).status_code == 400 and o.post(f'/api/orders/{oid}/cancel', {'reason': ' '}).status_code == 400
-    assert ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'خطأ بالطلب'}))['status'] == 'cancelled'
+    assert ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'خطأ بالطلب', 'pin': '2468'}))['status'] == 'cancelled'
     assert ok(o.get(f'/api/orders/{oid}'))['order']['status'] == 'cancelled'
     # returns need approval permission and an open register; cannot exceed the invoice
     p = S['paid_order']
