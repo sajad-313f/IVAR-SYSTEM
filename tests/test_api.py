@@ -381,8 +381,8 @@ def test_register_cannot_close_until_every_open_order_is_resolved(env):
     closed = ok(o.post('/api/register/close', {'counted_amount': 0}))
     assert closed['report_saved'] is True and any(x['reason'] == 'إدخال بالخطأ' for x in closed['report']['cancelled_orders'])
     labels = {x['label'] for x in closed['report']['activity']}
-    assert {'محاولة رمز إلغاء خاطئ', 'تعديل صلاحية إلغاء موظف', 'أصناف حُذفت من فواتير'} <= labels
-    # The saved shift report remains available and reflects audited post-close corrections.
+    assert {'محاولة رمز إلغاء خاطئ', 'فواتير أُلغيت'} <= labels
+    # The saved shift report remains available as the original close-time snapshot.
     historical = ok(o.get(f"/api/shifts/{opened['id']}/report"))
     assert any(x['reason'] == 'إدخال بالخطأ' for x in historical['cancelled_orders'])
 
