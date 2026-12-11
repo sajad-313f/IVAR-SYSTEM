@@ -305,7 +305,7 @@ def create_vendor_app(data_dir=None):
     def license_view(row):
         last = one('SELECT gen,device,issued_at,code FROM issues WHERE lid=? ORDER BY gen DESC LIMIT 1', (row['lid'],))
         cur = current_code(row['lid'], last['gen'])
-        return {**row, 'features': feats_of(row), 'gen': last['gen'], 'device': lic.fmt_device(last['device']), 'issued_at': cur['issued_at'], 'code': cur['code']}
+        return {**row, 'brand': row.get('brand') or row['venue'], 'features': feats_of(row), 'gen': last['gen'], 'device': lic.fmt_device(last['device']), 'issued_at': cur['issued_at'], 'code': cur['code']}
 
     @app.post('/api/issue')
     def issue():
@@ -316,6 +316,8 @@ def create_vendor_app(data_dir=None):
         phone = str(d.get('phone') or '').strip()[:40]
         note = str(d.get('note') or '').strip()[:300]
         brand, feats = parse_brand(d), parse_features(d)
+        # If no separate white-label name is entered, use the lounge name. Never silently brand a customer's code as IVAR GAMING.
+        brand = brand or venue
         lid = 'L-' + ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(6))
         code = issue_code(lid, 1, dev, venue, owner, brand, feats)
         db().execute('INSERT INTO licenses(lid,venue,owner,phone,note,created_at,brand,features,rev) VALUES(?,?,?,?,?,?,?,?,0)',
@@ -336,11 +338,11 @@ def create_vendor_app(data_dir=None):
             raise VErr('هذا الترخيص ملغي. ما يصدر له كود جديد.', 409)
         dev = device(d)
         gen = one('SELECT MAX(gen) g FROM issues WHERE lid=?', (row['lid'],))['g'] + 1
-        code = issue_code(row['lid'], gen, dev, row['venue'], row['owner'], row['brand'] or '', feats_of(row), row['rev'] or 0)       # the name and features move with the licence
+        code = issue_code(row['lid'], gen, dev, row['venue'], row['owner'], row['brand'] or row['venue'], feats_of(row), row['rev'] or 0)       # the name and features move with the licence
         db().execute('INSERT INTO issues(lid,gen,device,code,issued_at) VALUES(?,?,?,?,?)', (row['lid'], gen, dev, code, utc()))
         rel = str(d.get('release_code') or '').strip()[:60]
         event('reissue', row['lid'], f'gen {gen} -> {lic.fmt_device(dev)}' + (f' | رمز النقل: {rel}' if rel else ''))
-        return jsonify({'ok': True, 'lid': row['lid'], 'gen': gen, 'rev': row['rev'] or 0, 'brand': row['brand'] or lic.DEFAULT_BRAND, 'code': code})
+        return jsonify({'ok': True, 'lid': row['lid'], 'gen': gen, 'rev': row['rev'] or 0, 'brand': row['brand'] or row['venue'], 'code': code})
 
     @app.post('/api/update')
     def update():
@@ -353,7 +355,7 @@ def create_vendor_app(data_dir=None):
             raise VErr('الترخيص غير موجود', 404)
         if row['status'] != 'active':
             raise VErr('هذا الترخيص ملغي. ما يصدر له كود تحديث.', 409)
-        brand = parse_brand(d) if 'brand' in d else (row['brand'] or '')
+        brand = (parse_brand(d) or row['venue']) if 'brand' in d else (row['brand'] or row['venue'])
         feats = parse_features(d) if 'features' in d else feats_of(row)
         last = one('SELECT gen,device FROM issues WHERE lid=? ORDER BY gen DESC LIMIT 1', (row['lid'],))
         rev = (row['rev'] or 0) + 1
