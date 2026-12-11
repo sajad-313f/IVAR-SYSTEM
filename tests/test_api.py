@@ -848,3 +848,25 @@ def test_smart_product_assist_templates_and_learned_categories(env):
     auto = ok(o.post('/api/products', {'name': 'نركيلة تصنيف تلقائي للاختبار', 'price': 1000}))
     saved = next(p for p in ok(o.get('/api/products'))['products'] if p['id'] == auto['id'])
     assert saved['category_id'] == hookah['id']
+
+
+def test_batch_preparation_deducts_raw_and_adds_finished_stock(env):
+    o = S['owner']
+    cats = ok(o.get('/api/categories'))['categories']
+    dessert = next(c for c in cats if c['name'] == 'التحلاية')
+    flour = ok(o.post('/api/inventory/items', {'name': 'طحين تحضير اختبار', 'unit': 'غرام'}))['id']
+    milk = ok(o.post('/api/inventory/items', {'name': 'حليب تحضير اختبار', 'unit': 'ملم'}))['id']
+    wh = S['wh']
+    ok(o.post('/api/inventory/adjust', {'warehouse_id': wh, 'item_id': flour, 'counted': 500, 'reason': 'تهيئة اختبار التحضير'}))
+    ok(o.post('/api/inventory/adjust', {'warehouse_id': wh, 'item_id': milk, 'counted': 1000, 'reason': 'تهيئة اختبار التحضير'}))
+    product = ok(o.post('/api/products', {'name': 'بان كيك تحضير اختبار', 'price': 2000, 'category_id': dessert['id']}))['id']
+    saved = ok(o.post('/api/preparations/recipes', {'product_id': product, 'yield_qty': 10,
+        'items': [{'item_id': flour, 'qty': 100}, {'item_id': milk, 'qty': 200}]}))
+    assert o.post(f'/api/preparations/recipes/{product}/batches', {'warehouse_id': wh, 'batches': 6}).status_code == 400
+    batch = ok(o.post(f'/api/preparations/recipes/{product}/batches', {'warehouse_id': wh, 'batches': 2}))
+    assert batch['produced_qty'] == 20
+    stock = {x['item_id']: x['qty'] for x in ok(o.get('/api/inventory/stock'))['stock'] if x['warehouse_id'] == wh}
+    assert stock[flour] == 300 and stock[milk] == 600
+    assert stock[saved['output_item_id']] == 20
+    listed = next(p for p in ok(o.get('/api/products'))['products'] if p['id'] == product)
+    assert listed['prepared_in_batches'] is True and listed['recipe'] == []
