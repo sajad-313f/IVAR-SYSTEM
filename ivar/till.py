@@ -381,7 +381,9 @@ def shift_report(rid):
         saved = qone('SELECT report_json FROM shift_reports WHERE tenant_id=? AND register_id=?', (T(), rid))
         if saved:
             try:
-                return jsonify(json.loads(saved['report_json']))
+                snapshot = json.loads(saved['report_json'])
+                audit('shift_report', 'register', rid, new={'snapshot': True})
+                return jsonify(snapshot)
             except (TypeError, ValueError):
                 # Recover a damaged legacy snapshot once, then preserve the replacement.
                 pass
