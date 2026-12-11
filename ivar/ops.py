@@ -1198,7 +1198,7 @@ def vip_tier(points):
 # ================================================================ POS / orders
 def recalc(oid):
     r = qone('SELECT COALESCE(SUM(qty*price),0) s FROM order_items WHERE order_id=?', (oid,))
-    o = qone('SELECT discount,points_discount,points_used FROM orders WHERE id=?', (oid,))
+    o = qone('SELECT discount,points_discount,points_used,offer_id FROM orders WHERE id=?', (oid,))
     sub = int(round(r['s']))
     disc = min(o['discount'], sub)
     pd = min(o['points_discount'], sub - disc)
@@ -1207,6 +1207,8 @@ def recalc(oid):
         pv = max(1, to_int(setting('loyalty_point_value') or 50, 'قيمة النقطة', 1))
         used = -(-pd // pv)
     run('UPDATE orders SET subtotal=?,discount=?,points_discount=?,points_used=?,total=? WHERE id=?', (sub, disc, pd, used, sub - disc - pd, oid))
+    if o.get('offer_id'):
+        run('UPDATE offer_usages SET discount_amount=? WHERE order_id=?', (disc, oid))
 
 
 def order_view(o):
