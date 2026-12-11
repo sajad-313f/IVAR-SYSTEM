@@ -162,32 +162,31 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
 page('products', {title: 'المنتجات', icon: '🍹', perm: ['products', 'view'], async render(root) {
   const [pr, ca] = await Promise.all([GET('/api/products'), GET('/api/categories')]);
   const items = can('inventory', 'view') ? (await GET('/api/inventory/items')).items : [];
-  const showCost = can('products', 'edit'), again = () => PAGES.products.render(root);
-  function edit(p) {
-    const photo = p6PhotoBox(p);
-    const fields = [{name: 'name', label: 'الاسم', required: true, value: p && p.name}, {name: 'price', label: 'السعر', type: 'number', required: true, value: p && p.price},
-      {name: 'category_id', label: 'القسم', type: 'select', options: [['', 'بدون قسم'], ...ca.categories.map(c => [c.id, c.name])], value: p && p.category_id}];
-    if (showCost) fields.push({name: 'cost', label: 'الكلفة (تُحسب من الوصفة إن وُجدت)', type: 'number', value: p && p.cost});
-    const recipe = p && p.recipe ? p.recipe.map(r => ({...r})) : [];
-    const recBox = h('div', {});
-    function drawRec() {
-      clear(recBox);
-      if (!items.length) return;
-      recBox.append(h('h3', {}, 'الوصفة (تُخصم من المخزون عند اكتمال البيع)'), ...recipe.map((r, i) => h('div', {class: 'row', style: 'margin-bottom:6px'}, h('div', {style: 'flex:2'}, h('select', {onchange: e => r.item_id = Number(e.target.value)}, items.map(it => h('option', {value: it.id, selected: it.id === r.item_id}, `${it.name} (${it.unit})`)))),
-        h('div', {style: 'flex:1'}, h('input', {type: 'number', value: r.qty, dir: 'ltr', oninput: e => r.qty = Number(e.target.value)})), btn('✕', () => { recipe.splice(i, 1); drawRec(); }, 'sm'))),
-        btn('+ مكوّن', () => { recipe.push({item_id: items[0].id, qty: 1}); drawRec(); }, 'sm'));
+  const again = () => PAGES.products.render(root);
+  function edit(p) { p6ProductForm({product: p, cats: ca.categories, onSaved: again}); }
+  async function manageCategoryIngredients(c) {
+    const [current, inventory] = await Promise.all([
+      GET('/api/categories/' + c.id + '/ingredients'),
+      can('inventory', 'view') ? GET('/api/inventory/items') : Promise.resolve({items: []})
+    ]);
+    const body = h('div', {});
+    const m = modal('مواد التحضير — ' + c.name, body);
+    async function draw() {
+      const data = await GET('/api/categories/' + c.id + '/ingredients');
+      clear(body);
+      body.append(h('p', {class: 'small muted'}, 'هذه المواد تظهر تلقائياً عند إضافة أصناف جديدة لهذا القسم. لا نضع كميات؛ أنت تحدد استهلاك كل صنف.'));
+      body.append(data.ingredients.length ? table([{t: 'المادة', k: 'name'}, {t: 'الوحدة', k: 'unit'}, {t: '', f: r => btn('إزالة من اقتراحات القسم', async () => {
+        await DEL('/api/categories/' + c.id + '/ingredients/' + r.item_id); await draw();
+      }, 'sm')}], data.ingredients) : h('div', {class: 'muted'}, 'لا توجد مواد افتراضية لهذا القسم.'));
+      if (inventory.items.length) body.append(btn('+ مادة موجودة بالمخزون', () => openForm('إضافة مادة للقسم', [
+        {name: 'item_id', label: 'المادة', type: 'select', required: true, options: inventory.items.map(x => [x.id, x.name + ' (' + x.unit + ')'])}
+      ], async v => { await POST('/api/categories/' + c.id + '/ingredients', {item_id: Number(v.item_id)}); await draw(); }), 'sm'));
+      if (can('inventory', 'create')) body.append(btn('+ مادة جديدة للقسم', () => openForm('مادة تحضير جديدة للقسم', [
+        {name: 'name', label: 'اسم المادة', required: true},
+        {name: 'unit', label: 'وحدة الاستهلاك', type: 'select', options: [['ملم', 'ملم'], ['غرام', 'غرام'], ['قطعة', 'قطعة']], value: 'قطعة'}
+      ], async v => { await POST('/api/categories/' + c.id + '/ingredients', v); await draw(); }), 'sm pri'));
     }
-    drawRec();
-    const m = openForm(p ? 'تعديل منتج' : 'منتج جديد', fields, async v => {
-      if (v.category_id === '' || v.category_id == null) v.category_id = null; else v.category_id = Number(v.category_id);
-      if (items.length) v.recipe = recipe.filter(r => r.qty > 0);
-      const pid = p ? p.id : (await POST('/api/products', v)).id;
-      if (p) await PATCH('/api/products/' + p.id, v);
-      try { await photo.commit(pid); } catch (e) { toast('انحفظ المنتج لكن الصورة ما انرفعت: ' + e.message, 'err'); }
-      toast('تم الحفظ', 'ok'); again();
-    });
-    const f = m.el.querySelector('form'), sb = f.querySelector('button[type=submit]');
-    f.insertBefore(photo.el, sb); f.insertBefore(recBox, sb);
+    await draw();
   }
   const deptOf = d => d === 'hookah' ? 'الأركيلة' : 'المشروبات والحلويات';
   function sectionForm(c) {
@@ -201,6 +200,7 @@ page('products', {title: 'المنتجات', icon: '🍹', perm: ['products', 'v
     h('div', {class: 'sec-list'}, ca.categories.length ? ca.categories.map(c => h('div', {class: 'sec-row'},
       h('div', {class: 'sec-nm'}, h('b', {}, `${c.emoji || '📦'} ${c.name}`), h('small', {class: 'muted'}, `${deptOf(c.department)} · ${num(c.n, 0)} صنف`)),
       can('products', 'edit') ? btn('تعديل', () => sectionForm(c), 'sm') : null,
+      can('products', 'edit') && (can('inventory', 'view') || can('inventory', 'create')) ? btn('مواد التحضير', () => manageCategoryIngredients(c), 'sm') : null,
       can('products', 'delete') ? btn('حذف', () => c.n ? toast(`بهذا القسم ${c.n} صنف. انقلها لقسم ثاني أو احذفها أولاً.`, 'err') : confirmBox(`حذف القسم «${c.name}»؟`, async () => { await act(() => DEL('/api/categories/' + c.id)); again(); }), 'sm') : null)) : h('div', {class: 'muted'}, 'لا توجد أقسام.')));
   const cols = [{t: '', f: r => prodSrc(r) ? h('span', {class: 'pthumb'}, h('img', {src: prodSrc(r), alt: '', loading: 'lazy'})) : ''}, {t: 'المنتج', k: 'name'}, {t: 'القسم', f: r => r.category_name || '—'}, {t: 'السعر', f: r => money(r.price)}];
   if (showCost) cols.push({t: 'الكلفة', f: r => money(r.cost_calc)}, {t: 'الهامش', f: r => r.margin_pct + '%'});

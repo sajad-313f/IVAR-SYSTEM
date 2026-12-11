@@ -41,22 +41,93 @@ function p6PhotoBox(p) {
     }};
 }
 
-/* quick add / edit of one item (name, price, section, photo) — used from inside a table and from the products page */
+/* Shared product editor: name-first classification + editable category preparation components. */
 function p6ProductForm({product, cats, categoryId, onSaved}) {
   const p = product || null, photo = p6PhotoBox(p), showCost = can('products', 'edit');
   const fields = [{name: 'name', label: 'اسم الصنف', required: true, value: p && p.name},
     {name: 'price', label: 'السعر (دينار)', type: 'number', required: true, value: p ? p.price : ''},
-    {name: 'category_id', label: 'القسم', type: 'select', options: [['', 'بدون قسم'], ...cats.map(c => [c.id, c.name])], value: p ? p.category_id : (categoryId || '')}];
-  if (showCost && p) fields.push({name: 'cost', label: 'سعر الشراء/الكلفة (اختياري)', type: 'number', value: p ? p.cost : ''});
-  const m = openForm(p ? 'تعديل الصنف' : 'صنف جديد', fields, async v => {
+    {name: 'category_id', label: 'القسم', type: 'select', options: [['', 'اختر القسم'], ...cats.map(c => [c.id, c.name])], value: p ? p.category_id : (categoryId || '')}];
+  if (showCost && p) fields.push({name: 'cost', label: 'سعر الشراء/الكلفة (اختياري)', type: 'number', value: p.cost});
+  let recipe = p && p.recipe ? p.recipe.map(r => ({item_id: Number(r.item_id), qty: Number(r.qty)})) : [];
+  let items = [], recipeTouched = !!(p && p.recipe && p.recipe.length), manualCategory = false, assistTimer = null;
+  const status = h('div', {class: 'small muted'}, 'اكتب اسم الصنف ليتعرف النظام على القسم ومواد التحضير.');
+  const recBox = h('div', {class: 'card'}, h('h3', {}, 'مواد التحضير والاستهلاك'), status);
+  const drawRecipe = () => {
+    clear(recBox).append(h('h3', {}, 'مواد التحضير والاستهلاك'), status);
+    if (!can('inventory', 'view')) {
+      recBox.append(h('div', {class: 'small muted'}, 'عرض وتعديل المكونات يحتاج صلاحية عرض المخزون.'));
+      return;
+    }
+    if (!items.length) {
+      recBox.append(h('div', {class: 'small muted'}, 'أضف مواد التحضير أولاً من قسم المخزون.'));
+      return;
+    }
+    recBox.append(h('div', {class: 'small muted'}, 'المكونات المقترحة حسب القسم. اكتب أنت كمية الاستهلاك؛ لا توجد كميات مفروضة.'));
+    if (!recipe.length) recBox.append(h('div', {class: 'small muted'}, 'لا توجد مكونات محددة بعد.'));
+    recipe.forEach((r, i) => {
+      const pick = h('select', {onchange: e => { r.item_id = Number(e.target.value); recipeTouched = true; }},
+        items.map(it => h('option', {value: it.id, selected: it.id === Number(r.item_id)}, it.name + ' (' + it.unit + ')')));
+      const qty = h('input', {type: 'number', min: '0', step: 'any', placeholder: 'كمية الاستهلاك', value: r.qty > 0 ? r.qty : '', dir: 'ltr',
+        oninput: e => { r.qty = e.target.value === '' ? 0 : Number(e.target.value); recipeTouched = true; }});
+      recBox.append(h('div', {class: 'row', style: 'margin:7px 0;align-items:center'},
+        h('div', {style: 'flex:2;min-width:0'}, pick),
+        h('div', {style: 'flex:1;min-width:90px'}, qty),
+        btn('حذف', () => { recipe.splice(i, 1); recipeTouched = true; drawRecipe(); }, 'sm')));
+    });
+    recBox.append(h('div', {class: 'row'},
+      btn('+ مكوّن', () => { recipe.push({item_id: items[0].id, qty: 0}); recipeTouched = true; drawRecipe(); }, 'sm'),
+      can('inventory', 'create') ? btn('+ مادة جديدة', () => openForm('مادة تحضير جديدة', [
+        {name: 'name', label: 'اسم المادة', required: true},
+        {name: 'unit', label: 'وحدة الاستهلاك', type: 'select', options: [['ملم', 'ملم'], ['غرام', 'غرام'], ['قطعة', 'قطعة']], value: 'قطعة'}
+      ], async v => {
+        const saved = await POST('/api/inventory/items', {name: v.name, unit: v.unit, kind: 'ingredient'});
+        const fresh = {id: saved.id, name: v.name, unit: v.unit};
+        items.push(fresh); recipe.push({item_id: fresh.id, qty: 0}); recipeTouched = true; drawRecipe();
+      }), 'sm') : null));
+  };
+  const m = openForm(p ? 'تعديل الصنف' : 'إضافة صنف', fields, async v => {
     v.category_id = v.category_id === '' || v.category_id == null ? null : Number(v.category_id);
     if (v.cost === '' || v.cost == null) delete v.cost;
+    if (can('inventory', 'view')) v.recipe = recipe.filter(r => Number(r.qty) > 0).map(r => ({item_id: Number(r.item_id), qty: Number(r.qty)}));
     const pid = p ? p.id : (await POST('/api/products', v)).id;
     if (p) await PATCH('/api/products/' + p.id, v);
     try { await photo.commit(pid); } catch (e) { toast('انحفظ الصنف لكن الصورة ما انرفعت: ' + e.message, 'err'); }
     toast('تم الحفظ', 'ok'); if (onSaved) await onSaved(pid);
   });
-  m.el.querySelector('form').insertBefore(photo.el, m.el.querySelector('form button[type=submit]'));
+  const form = m.el.querySelector('form'), nameInput = form.elements.name, categoryInput = form.elements.category_id;
+  form.insertBefore(photo.el, form.querySelector('button[type=submit]'));
+  form.insertBefore(recBox, form.querySelector('button[type=submit]'));
+  const assist = async (name, cid) => {
+    if (!can('products', 'create') && !can('products', 'edit')) return;
+    const url = name ? '/api/product-assist?name=' + encodeURIComponent(name) : (cid ? '/api/product-assist?category_id=' + encodeURIComponent(cid) : '');
+    if (!url) return;
+    try {
+      const result = await GET(url);
+      if (!p && !manualCategory) categoryInput.value = result.category_id ? String(result.category_id) : '';
+      if (!recipeTouched) recipe = (result.suggestions || []).map(x => ({item_id: Number(x.item_id), qty: 0}));
+      status.textContent = result.matched
+        ? 'تعرّف النظام على القسم: ' + result.category_name + ' — حدد كميات الاستهلاك بنفسك.'
+        : 'لم يتعرف النظام على القسم؛ اختره مرة واحدة وسيحفظ ارتباط اسم الصنف به.';
+      drawRecipe();
+    } catch (e) { status.textContent = 'تعذر تحميل اقتراحات مواد التحضير: ' + e.message; }
+  };
+  if (can('inventory', 'view')) {
+    GET('/api/inventory/items').then(r => {
+      items = r.items || [];
+      drawRecipe();
+      if (!p && categoryId) assist('', categoryId);
+      else if (p && p.category_id && !recipeTouched) assist('', p.category_id);
+      else if (!p && nameInput.value.trim()) assist(nameInput.value.trim(), '');
+    }).catch(e => { status.textContent = 'تعذر تحميل مواد المخزون: ' + e.message; });
+  } else drawRecipe();
+  if (!p) nameInput.addEventListener('input', () => {
+    clearTimeout(assistTimer);
+    assistTimer = setTimeout(() => assist(nameInput.value.trim(), ''), 320);
+  });
+  categoryInput.addEventListener('change', () => {
+    manualCategory = true;
+    if (!recipeTouched && categoryInput.value) assist('', categoryInput.value);
+  });
   return m;
 }
 

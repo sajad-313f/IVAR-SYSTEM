@@ -820,3 +820,31 @@ def test_platform_can_delete_customer_copy_without_deleting_owner(env):
     # The platform owner's own tenant is explicitly protected from deletion.
     own_tid = ok(operator.get('/api/me'))['user']['tenant_id']
     assert operator.delete(f'/api/platform/tenants/{own_tid}').status_code == 403
+
+
+def test_smart_product_assist_templates_and_learned_categories(env):
+    o = S['owner']
+    categories = ok(o.get('/api/categories'))['categories']
+    hookah = next(c for c in categories if c['name'] == 'الأراكيل')
+    assist = ok(o.get('/api/product-assist?name=نركيلة%20اختبار%20جديد'))
+    assert assist['category_id'] == hookah['id'] and assist['category_name'] == 'الأراكيل'
+    suggested = {x['name'] for x in assist['suggestions']}
+    assert {'معسل', 'فحم', 'سيلفون'} <= suggested
+
+    hot = ok(o.get('/api/product-assist?name=اسبريسو'))
+    assert hot['category_name'] == 'مشروبات ساخنة'
+    unknown = ok(o.get('/api/product-assist?name=اسم%20غير%20معروف%20تماماً'))
+    assert unknown['category_id'] is None and unknown['suggestions'] == []
+
+    ok(o.post(f"/api/categories/{hookah['id']}/ingredients", {'name': 'مادة اختبار مستقبلية', 'unit': 'قطعة'}))
+    future = ok(o.get('/api/product-assist?name=نركيلة%20مستقبلية'))
+    assert 'مادة اختبار مستقبلية' in {x['name'] for x in future['suggestions']}
+    assert o.post(f"/api/categories/{hookah['id']}/ingredients", {'name': 'وحدة غير مسموحة', 'unit': 'مل'}).status_code == 400
+
+    learned_name = 'صنف مخصص تعلم القسم'
+    ok(o.post('/api/products', {'name': learned_name, 'price': 1000, 'category_id': hookah['id']}))
+    learned = ok(o.get('/api/product-assist?name=' + learned_name.replace(' ', '%20')))
+    assert learned['category_id'] == hookah['id']
+    auto = ok(o.post('/api/products', {'name': 'نركيلة تصنيف تلقائي للاختبار', 'price': 1000}))
+    saved = next(p for p in ok(o.get('/api/products'))['products'] if p['id'] == auto['id'])
+    assert saved['category_id'] == hookah['id']

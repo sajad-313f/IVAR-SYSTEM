@@ -20,6 +20,86 @@ DEVICE_KINDS = {'pc': 'كمبيوتر', 'ps5': 'PlayStation 5', 'console': 'من
 DEPTS = {'gaming': 'الألعاب', 'mini_bar': 'المشروبات والحلويات', 'hookah': 'الأركيلة', 'cashier': 'الكاشير'}
 METHODS = {'cash': 'نقداً', 'card': 'بطاقة', 'zaincash': 'زين كاش', 'transfer': 'حوالة', 'other': 'أخرى'}
 
+# Smart product preparation defaults. Quantities are intentionally never guessed.
+def _assist_norm(value):
+    value = str(value or '').strip().lower()
+    value = value.translate(str.maketrans({'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ة': 'ه', 'ى': 'ي'}))
+    value = re.sub(r'[\u064b-\u065f\u0670ـ]', '', value)
+    return re.sub(r'[\W_]+', '', value, flags=re.UNICODE)
+
+
+_CATEGORY_INGREDIENTS = {
+    'الاراكيل': [('معسل', 'غرام'), ('فحم', 'قطعة'), ('سيلفون', 'قطعة')],
+    'العصائرالطبيعيه': [('فواكه', 'غرام'), ('ماء', 'ملم'), ('سكر', 'غرام'), ('ثلج', 'قطعة')],
+    'التحلايه': [('طحين', 'غرام'), ('حليب', 'ملم'), ('بيض', 'قطعة'), ('سكر', 'غرام'),
+                 ('زيت', 'ملم'), ('شوكولاتة', 'غرام'), ('زبدة', 'غرام')],
+    'مشروباتالطاقه': [('علبة مشروب طاقة', 'قطعة'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
+    'الموهيتو': [('نعناع', 'غرام'), ('ليمون', 'غرام'), ('سكر', 'غرام'), ('ماء غازي', 'ملم'), ('ثلج', 'قطعة')],
+    'ميلكشيك': [('حليب', 'ملم'), ('آيس كريم', 'غرام'), ('صوص ونكهات', 'غرام'), ('ثلج', 'قطعة')],
+    'مشروباتساخنه': [('قهوة', 'غرام'), ('شاي', 'غرام'), ('ماء', 'ملم'), ('سكر', 'غرام'), ('كوب ورقي', 'قطعة')],
+    'البراد': [('ماء', 'ملم'), ('ثلج', 'قطعة'), ('كوب بلاستيك', 'قطعة')],
+}
+
+_CATEGORY_KEYWORDS = {
+    'الاراكيل': ('نركيلة', 'نركيله', 'اركيله', 'أركيلة', 'اراكيل', 'شيشة', 'شيشه', 'hookah', 'shisha'),
+    'العصائرالطبيعيه': ('عصير', 'عصائر', 'juice', 'smoothie'),
+    'التحلايه': ('كريب', 'crepe', 'وافل', 'waffle', 'بان كيك', 'pancake', 'براونيز', 'brownie',
+                 'كوكيز', 'cookies', 'حلى', 'حلويات', 'كيك', 'dessert'),
+    'مشروباتالطاقه': ('مشروب طاقة', 'مشروبات طاقة', 'energy drink', 'ريدبول', 'ريد بول', 'تايكر', 'فوريو'),
+    'الموهيتو': ('موهيتو', 'mojito'),
+    'ميلكشيك': ('ميلك شيك', 'ميلكشيك', 'milkshake', 'milk shake'),
+    'مشروباتساخنه': ('اسبريسو', 'اسبرسو', 'espresso', 'قهوة', 'شاي', 'كابتشينو', 'cappuccino',
+                     'هوت شوكليت', 'hot chocolate', 'مشروب ساخن'),
+    'البراد': ('بيبسي', 'كولا', 'سفن اب', 'ميرندا', 'ماء', 'مياه', 'مشروب غازي', 'soda'),
+}
+
+
+def _ensure_category_templates():
+    """Seed each existing category once; later edits/removals remain exactly as the owner chose."""
+    categories = qall('SELECT id,name,templates_initialized FROM categories WHERE tenant_id=? AND active=1', (T(),))
+    for category in categories:
+        if category.get('templates_initialized'):
+            continue
+        defaults = _CATEGORY_INGREDIENTS.get(_assist_norm(category['name']), [])
+        for pos, (name, unit) in enumerate(defaults):
+            item = qone('SELECT id FROM inventory_items WHERE tenant_id=? AND lower(name)=lower(?) AND active=1 ORDER BY id LIMIT 1',
+                        (T(), name))
+            iid = item['id'] if item else run(
+                'INSERT INTO inventory_items(tenant_id,name,kind,unit) VALUES(?,?,?,?)',
+                (T(), name, 'ingredient', unit)).lastrowid
+            run('INSERT OR IGNORE INTO category_ingredient_templates(tenant_id,category_id,item_id,sort) VALUES(?,?,?,?)',
+                (T(), category['id'], iid, pos))
+        run('UPDATE categories SET templates_initialized=1 WHERE id=? AND tenant_id=?', (category['id'], T()))
+
+
+def _category_for_product(name):
+    normalized = _assist_norm(name)
+    if not normalized:
+        return None
+    learned = qone('SELECT c.* FROM product_category_aliases a JOIN categories c ON c.id=a.category_id '
+                   'WHERE a.tenant_id=? AND a.normalized_name=? AND c.active=1', (T(), normalized))
+    if learned:
+        return learned
+    categories = qall('SELECT * FROM categories WHERE tenant_id=? AND active=1', (T(),))
+    candidates = []
+    for category in categories:
+        key = _assist_norm(category['name'])
+        for keyword in _CATEGORY_KEYWORDS.get(key, ()):
+            word = _assist_norm(keyword)
+            if word and word in normalized:
+                candidates.append((len(word), category))
+    return max(candidates, key=lambda x: x[0])[1] if candidates else None
+
+
+def _remember_product_category(name, category_id):
+    normalized = _assist_norm(name)
+    if normalized and category_id:
+        run('INSERT INTO product_category_aliases(tenant_id,normalized_name,category_id) VALUES(?,?,?) '
+            'ON CONFLICT(tenant_id,normalized_name) DO UPDATE SET category_id=excluded.category_id',
+            (T(), normalized, category_id))
+
+
+
 
 def clean(s, n=120):
     return (s or '').strip()[:n]
@@ -728,9 +808,76 @@ def product_cost(p):
 @bp.get('/categories')
 @need('products', 'view')
 def cats_list():
+    _ensure_category_templates()
     return jsonify({'categories': qall('SELECT c.*,(SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.active=1) n '
                                        'FROM categories c WHERE c.tenant_id=? AND c.active=1 ORDER BY c.sort,c.name', (T(),)),
                     'departments': DEPTS})
+
+
+@bp.get('/product-assist')
+@need('products', 'view')
+def product_assist():
+    _ensure_category_templates()
+    name = clean(request.args.get('name'), 120)
+    cid = request.args.get('category_id')
+    category = own('categories', cid, 'القسم', 'AND active=1') if cid else (_category_for_product(name) if name else None)
+    suggestions = []
+    if category:
+        suggestions = qall('SELECT i.id item_id,i.name,i.unit FROM category_ingredient_templates t '
+                            'JOIN inventory_items i ON i.id=t.item_id WHERE t.tenant_id=? AND t.category_id=? '
+                            'AND i.active=1 ORDER BY t.sort,i.name', (T(), category['id']))
+    return jsonify({'category_id': category['id'] if category else None,
+                    'category_name': category['name'] if category else None,
+                    'matched': bool(category), 'suggestions': suggestions})
+
+
+@bp.get('/categories/<int:cid>/ingredients')
+@need('products', 'view')
+def category_ingredients(cid):
+    own('categories', cid, 'القسم', 'AND active=1')
+    _ensure_category_templates()
+    rows = qall('SELECT i.id item_id,i.name,i.unit,t.sort FROM category_ingredient_templates t '
+                'JOIN inventory_items i ON i.id=t.item_id WHERE t.tenant_id=? AND t.category_id=? '
+                'AND i.active=1 ORDER BY t.sort,i.name', (T(), cid))
+    return jsonify({'ingredients': rows})
+
+
+@bp.post('/categories/<int:cid>/ingredients')
+@need('products', 'edit')
+def category_ingredient_add(cid):
+    own('categories', cid, 'القسم', 'AND active=1')
+    d = body()
+    if d.get('item_id'):
+        item = own('inventory_items', d.get('item_id'), 'مادة المخزون', 'AND active=1')
+    else:
+        if not has('inventory', 'create'):
+            raise ApiError('تحتاج صلاحية إنشاء مادة في المخزون', 403)
+        name = clean(d.get('name'), 100)
+        unit = clean(d.get('unit'), 20)
+        if not name:
+            raise ApiError('اسم المادة مطلوب')
+        if unit not in ('ملم', 'غرام', 'قطعة'):
+            raise ApiError('وحدة المادة يجب أن تكون ملم أو غرام أو قطعة')
+        item = qone('SELECT * FROM inventory_items WHERE tenant_id=? AND lower(name)=lower(?) AND active=1 ORDER BY id LIMIT 1',
+                    (T(), name))
+        if not item:
+            iid = run('INSERT INTO inventory_items(tenant_id,name,kind,unit) VALUES(?,?,?,?)',
+                      (T(), name, 'ingredient', unit)).lastrowid
+            item = own('inventory_items', iid, 'المادة')
+    run('INSERT OR IGNORE INTO category_ingredient_templates(tenant_id,category_id,item_id,sort) '
+        'VALUES(?,?,?,COALESCE((SELECT MAX(sort)+1 FROM category_ingredient_templates WHERE tenant_id=? AND category_id=?),0))',
+        (T(), cid, item['id'], T(), cid))
+    audit('category_ingredient_add', 'category', cid, new={'item_id': item['id'], 'name': item['name']})
+    return jsonify({'ok': True, 'item_id': item['id']})
+
+
+@bp.delete('/categories/<int:cid>/ingredients/<int:iid>')
+@need('products', 'edit')
+def category_ingredient_remove(cid, iid):
+    own('categories', cid, 'القسم', 'AND active=1')
+    run('DELETE FROM category_ingredient_templates WHERE tenant_id=? AND category_id=? AND item_id=?', (T(), cid, iid))
+    audit('category_ingredient_remove', 'category', cid, new={'item_id': iid})
+    return jsonify({'ok': True})
 
 
 @bp.post('/categories')
@@ -849,11 +996,17 @@ def _set_recipe(pid, recipe):
 @need('products', 'create')
 def products_create():
     d = body()
+    _ensure_category_templates()
+    if not d.get('category_id'):
+        inferred = _category_for_product(d.get('name'))
+        if inferred:
+            d['category_id'] = inferred['id']
     f = _product_fields(d)
     f.setdefault('department', 'mini_bar')
     pid = run('INSERT INTO products(tenant_id,' + ','.join(f) + ') VALUES(?,' + ','.join('?' * len(f)) + ')',
               (T(), *f.values())).lastrowid
     _set_recipe(pid, d.get('recipe'))
+    _remember_product_category(f.get('name'), f.get('category_id'))
     audit('product_create', 'product', pid, new=f)
     return jsonify({'id': pid})
 
@@ -869,6 +1022,7 @@ def products_update(pid):
     if f:
         run('UPDATE products SET ' + ','.join(f'{k}=?' for k in f) + ' WHERE id=?', (*f.values(), pid))
     _set_recipe(pid, d.get('recipe'))
+    _remember_product_category(f.get('name', p['name']), f.get('category_id', p['category_id']))
     audit('product_update', 'product', pid, old={k: p[k] for k in f}, new=f, reason=d.get('reason'))
     return jsonify({'ok': True})
 
