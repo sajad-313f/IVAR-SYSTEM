@@ -345,14 +345,9 @@ def tenants_create():
     run('INSERT INTO settings(tenant_id,key,value) VALUES(?,?,?)', (tid, 'business_name', name))
     uid = run('INSERT INTO users(tenant_id,role,email,full_name,name_norm,password_hash,must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?)',
               (tid, 'owner', email, oname, norm_name(oname), hash_pw(secrets.token_urlsafe(24)), 1, now())).lastrowid
-    tok = make_token(uid, 'owner_setup', hours=72)
-    sent, link = send_link_email(email, f'{system_name()} — إنشاء حسابك وتأكيد بريدك',
-                                 f'مرحباً {oname}، تم تجهيز نسخة {name} لك. افتح الرابط لإنشاء كلمة مرور حسابك وتأكيد بريدك الإلكتروني، ثم سجّل الدخول ببريدك وكلمة المرور التي اخترتها.',
-                                 'إنشاء حسابي وتأكيد البريد', 'owner-setup', tok,
-                                 'الرابط صالح 72 ساعة ويُستخدم مرة واحدة فقط.')
+    # Sending is deliberately triggered by the explicit «تسليم النسخة» action, not by merely adding a customer row.
     audit('tenant_create', 'tenant', tid, new={'name': name, 'slug': slug, 'owner_email': email}, tenant_id=None)
-    return jsonify({'id': tid, 'email_sent': bool(sent), 'setup_stage': 'account_setup',
-                    'setup_link': None if sent else link})
+    return jsonify({'id': tid, 'email_sent': False, 'setup_stage': 'pending_delivery', 'setup_link': None})
 
 
 
