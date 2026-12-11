@@ -1131,6 +1131,16 @@ def test_new_manager_can_take_payment_and_cancel_only_if_the_owner_granted_it(en
     uid = j['id']
     assert ok(o.get(f'/api/users/{uid}/permissions'))['perms'].get('checkout') == ['create', 'view']             # starts with payment, nothing else
     ok(o.put(f'/api/users/{uid}/permissions', {'perms': {'pos': ['view', 'create'], 'checkout': ['view', 'create']}}))
+    delegated_id, delegated = staff(env, 'Delegated Cancel Employee', role='employee')
+    ok(m.put('/api/register/cancel-permissions/' + str(delegated_id), {'enabled': True}))
+    delegated_table = ok(o.post('/api/devices', {'name': 'Delegated Cancel Table', 'kind': 'pc'}))['id']
+    delegated_order = ok(delegated.post('/api/devices/' + str(delegated_table) + '/order', {}))['id']
+    assert ok(delegated.get('/api/orders/' + str(delegated_order)))['order']['can_cancel'] is True
+    ok(delegated.post('/api/orders/' + str(delegated_order) + '/cancel', {'reason': 'إذن المدير', 'pin': '2468'}))
+    ok(m.put('/api/register/cancel-permissions/' + str(delegated_id), {'enabled': False}))
+    revoked_order = ok(delegated.post('/api/devices/' + str(delegated_table) + '/order', {}))['id']
+    assert delegated.post('/api/orders/' + str(revoked_order) + '/cancel', {'reason': 'بعد سحب الصلاحية', 'pin': '2468'}).status_code == 403
+    ok(o.post('/api/orders/' + str(revoked_order) + '/cancel', {'reason': 'تنظيف اختبار', 'pin': '2468'}))
     oid = ok(m.post('/api/orders', {}))['id']
     ok(m.post(f'/api/orders/{oid}/items', {'product_id': V['pep'], 'qty': 2}))
     iid = ok(m.get(f'/api/orders/{oid}'))['order']['items'][0]['id']
