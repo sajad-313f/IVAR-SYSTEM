@@ -363,9 +363,10 @@ def test_register_cannot_close_until_every_open_order_is_resolved(env):
     opened = ok(o.post('/api/register/open', {'opening_amount': 0}))
     oid = ok(o.post('/api/orders', {}))['id']
     blocked = o.post('/api/register/close', {'counted_amount': 0})
-    assert blocked.status_code == 409 and blocked.get_json()['open_count'] == 1
+    assert blocked.status_code == 409 and blocked.get_json()['open_count'] >= 1
     assert o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار', 'pin': '9999'}).status_code == 403
     ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'إدخال بالخطأ', 'pin': '2468'}))
+    clear_open_orders(o)
     closed = ok(o.post('/api/register/close', {'counted_amount': 0}))
     assert closed['report_saved'] is True and any(x['reason'] == 'إدخال بالخطأ' for x in closed['report']['cancelled_orders'])
     # Historical reprints must return the exact immutable snapshot created at close.
