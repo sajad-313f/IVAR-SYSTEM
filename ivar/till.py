@@ -299,13 +299,16 @@ def _report(regs, scope):
                   'by': names.get(x['user_id'], '—'), 'reason': x['reason'] or '—', 'at': x['created_at'], 'source': x['source']}
                  for x in cancel_rows]
     activity_actions = ('order_cancel','qr_order_reject','order_cancel_approved','order_item_remove','order_item_qty',
-                        'order_return','order_discount','offer_apply','register_open','register_close','till_purchase','till_purchase_void')
+                        'order_return','order_discount','offer_apply','order_cancel_pin_failed','cancel_pin_changed','cancel_permission_set',
+                        'register_open','register_close','till_purchase','till_purchase_void')
     activity_rows = qall("SELECT l.action,l.entity,l.entity_id,l.user_id,l.reason,l.new_json,l.old_json,l.created_at,o.number "
                          "FROM audit_log l LEFT JOIN orders o ON l.entity='order' AND o.id=CAST(l.entity_id AS INTEGER) "
                          f"WHERE l.tenant_id=? AND l.created_at>=? AND l.created_at<=? AND l.action IN ({','.join('?' * len(activity_actions))}) "
                          "ORDER BY l.created_at", (t, w_from, w_to, *activity_actions))
     activity_labels = {**EVENTS, 'order_item_qty': 'تعديل كمية صنف', 'order_discount': 'تطبيق خصم',
                        'register_open': 'فتح الصندوق', 'register_close': 'إغلاق الصندوق',
+                       'order_cancel_pin_failed': 'محاولة رمز إلغاء خاطئ', 'cancel_pin_changed': 'تغيير رمز الإلغاء',
+                       'cancel_permission_set': 'تعديل صلاحية إلغاء موظف',
                        'till_purchase': 'شراء من الدخل', 'till_purchase_void': 'إلغاء مشتريات من الدخل'}
     activity = []
     for x in activity_rows:
