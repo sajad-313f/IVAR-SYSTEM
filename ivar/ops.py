@@ -1293,6 +1293,7 @@ def _check_cancel_pin(value=None):
     rate_limit('cancel-pin:%s:%s' % (T(), g.user['id']), 8, 300)
     if not check_pw(pin, row['pin_hash']):
         audit('order_cancel_pin_failed', 'register', None, reason='رمز إلغاء غير صحيح')
+        commit()  # preserve the security event even though the request is rejected
         raise ApiError('رمز الإلغاء غير صحيح', 403)
 
 
