@@ -337,6 +337,16 @@ def test_discount_limits_cancellation_approval_and_returns(env):
     assert o.post(f'/api/orders/{oid}/cancel', {}).status_code == 400 and o.post(f'/api/orders/{oid}/cancel', {'reason': ' '}).status_code == 400
     assert ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'خطأ بالطلب', 'pin': '2468'}))['status'] == 'cancelled'
     assert ok(o.get(f'/api/orders/{oid}'))['order']['status'] == 'cancelled'
+    # A manager can delegate item cancellation; the PIN travels in JSON, not the URL.
+    emp_id = ok(e.get('/api/me'))['user']['id']
+    ok(o.put(f'/api/register/cancel-permissions/{emp_id}', {'enabled': True}))
+    item_order = ok(e.post('/api/orders', {}))['id']
+    ok(e.post(f'/api/orders/{item_order}/items', {'product_id': S['hookah'], 'qty': 1}))
+    item_id = ok(e.get(f'/api/orders/{item_order}'))['order']['items'][0]['id']
+    assert e.post(f'/api/orders/{item_order}/items/{item_id}/remove', {'reason': 'أُضيف للطاولة الخطأ', 'pin': '9999'}).status_code == 403
+    ok(e.post(f'/api/orders/{item_order}/items/{item_id}/remove', {'reason': 'أُضيف للطاولة الخطأ', 'pin': '2468'}))
+    assert ok(e.get(f'/api/orders/{item_order}'))['order']['items'] == []
+    ok(o.put(f'/api/register/cancel-permissions/{emp_id}', {'enabled': False}))
     # returns need approval permission and an open register; cannot exceed the invoice
     p = S['paid_order']
     assert e.post(f'/api/orders/{p}/return', {'amount': 1000, 'reason': 'x'}).status_code == 403
