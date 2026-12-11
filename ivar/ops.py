@@ -54,13 +54,28 @@ _CATEGORY_KEYWORDS = {
 }
 
 
+def _category_profile_key(name):
+    key = _assist_norm(name)
+    profiles = set(_CATEGORY_INGREDIENTS) | set(_CATEGORY_KEYWORDS)
+    if key in profiles:
+        return key
+    for profile in profiles:
+        if key.endswith(profile):
+            return profile
+    if 'ساخن' in key:
+        return 'مشروباتساخنه'
+    if 'اراكيل' in key or 'اركيله' in key:
+        return 'الاراكيل'
+    return key
+
+
 def _ensure_category_templates():
     """Seed each existing category once; later edits/removals remain exactly as the owner chose."""
     categories = qall('SELECT id,name,templates_initialized FROM categories WHERE tenant_id=? AND active=1', (T(),))
     for category in categories:
         if category.get('templates_initialized'):
             continue
-        defaults = _CATEGORY_INGREDIENTS.get(_assist_norm(category['name']), [])
+        defaults = _CATEGORY_INGREDIENTS.get(_category_profile_key(category['name']), [])
         for pos, (name, unit) in enumerate(defaults):
             item = qone('SELECT id FROM inventory_items WHERE tenant_id=? AND lower(name)=lower(?) AND active=1 ORDER BY id LIMIT 1',
                         (T(), name))
@@ -83,7 +98,7 @@ def _category_for_product(name):
     categories = qall('SELECT * FROM categories WHERE tenant_id=? AND active=1', (T(),))
     candidates = []
     for category in categories:
-        key = _assist_norm(category['name'])
+        key = _category_profile_key(category['name'])
         for keyword in _CATEGORY_KEYWORDS.get(key, ()):
             word = _assist_norm(keyword)
             if word and word in normalized:
