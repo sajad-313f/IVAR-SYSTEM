@@ -534,7 +534,7 @@ def test_price_plans_fixed_block_overtime_open_time_and_permissions(env):
     items = ok(e.get(f"/api/orders/{r['order_id']}"))['order']['items']
     assert items[-1]['name'].startswith('نص ساعة — جلسة لعب') and items[-1]['price'] == 3000
     # overtime: 40 minutes on a 30-minute block -> 3000 + 10 min at the block's own rate (6000/h) = 1000
-    ok(o.post(f"/api/orders/{r['order_id']}/cancel", {'reason': 'اختبار', 'pin': '2468'}))
+    ok(o.post(f"/api/orders/{r['order_id']}/cancel", {'reason': 'اختبار', 'pin': '2468', 'pin': '2468'}))
     s2 = ok(e.post('/api/sessions', {'device_id': V['ps5_1'], 'plan_id': names['نص ساعة']['id']}))
     _age(env, s2['id'], 40)
     r2 = ok(e.post(f"/api/sessions/{s2['id']}/stop"))
@@ -543,13 +543,13 @@ def test_price_plans_fixed_block_overtime_open_time_and_permissions(env):
     ok(o.patch(f"/api/price-plans/{names['نص ساعة']['id']}", {'price': 3500}))
     assert ok(o.get(f"/api/orders/{r2['order_id']}"))['order']['items'][-1]['price'] == 4000   # (not via the "today" list: aged sessions can start before midnight)
     # open time ("وقت مفتوح تصاعدي"): billed by the clock at the plan's hourly price, 70 min * 5000/h = 5833 -> 6000 (250 step)
-    ok(o.post(f"/api/orders/{r2['order_id']}/cancel", {'reason': 'اختبار'}))
+    ok(o.post(f"/api/orders/{r2['order_id']}/cancel", {'reason': 'اختبار', 'pin': '2468'}))
     s3 = ok(e.post('/api/sessions', {'device_id': V['ps5_2'], 'plan_id': names['وقت مفتوح']['id']}))
     assert [d for d in ok(e.get('/api/devices'))['devices'] if d['id'] == V['ps5_2']][0]['session']['planned_minutes'] is None
     _age(env, s3['id'], 70)
     r3 = ok(e.post(f"/api/sessions/{s3['id']}/stop"))
     assert r3['price'] == 6000
-    ok(o.post(f"/api/orders/{r3['order_id']}/cancel", {'reason': 'اختبار'}))                    # free the table for the next test
+    ok(o.post(f"/api/orders/{r3['order_id']}/cancel", {'reason': 'اختبار', 'pin': '2468'}))                    # free the table for the next test
     # a plan of another type cannot be used, and plans can be edited/removed by those with configure permission
     assert e.post('/api/sessions', {'device_id': V['pc'], 'plan_id': names['ساعة']['id']}).status_code == 400
     assert e.patch(f"/api/price-plans/{names['ساعة']['id']}", {'price': 1}).status_code == 403
@@ -593,7 +593,7 @@ def test_table_invoice_one_open_order_per_table_from_first_drink_to_payment(env)
     assert row()['order'] is None                                                                 # settled: the table is free again
     nxt = ok(e.post(f'/api/devices/{t}/order', {}))
     assert nxt['created'] is True and nxt['id'] != a['id']
-    ok(o.post(f"/api/orders/{nxt['id']}/cancel", {'reason': 'اختبار'}))
+    ok(o.post(f"/api/orders/{nxt['id']}/cancel", {'reason': 'اختبار', 'pin': '2468'}))
     assert row()['order'] is None
     # broken tables cannot start an invoice; unknown tables 404
     ok(o.patch(f'/api/devices/{t}', {'status': 'broken'}))
@@ -624,7 +624,7 @@ def test_same_product_merges_into_one_line_and_quantity_can_be_changed(env):
     assert e.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}).status_code == 403
     assert o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1}).status_code == 400            # the manager must give a reason too
     ok(o.patch(f'/api/orders/{oid}/items/{iid}', {'qty': 1, 'reason': 'الزبون غيّر رأيه'}))
-    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار'}))
+    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار', 'pin': '2468'}))
 
 
 def test_tables_can_be_deleted_one_by_one_or_in_bulk_but_never_while_busy(env):
@@ -645,8 +645,8 @@ def test_tables_can_be_deleted_one_by_one_or_in_bulk_but_never_while_busy(env):
     s = ok(e.post('/api/sessions', {'device_id': ids[2]}))
     assert o.delete(f'/api/devices/{ids[2]}').status_code == 400
     stopped = ok(e.post(f"/api/sessions/{s['id']}/stop"))
-    ok(o.post(f"/api/orders/{stopped['order_id']}/cancel", {'reason': 'اختبار'}))
-    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار'}))
+    ok(o.post(f"/api/orders/{stopped['order_id']}/cancel", {'reason': 'اختبار', 'pin': '2468'}))
+    ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار', 'pin': '2468'}))
     # now all five go in one tap; old invoices stay readable and the names can be used again
     assert ok(o.post('/api/devices/bulk-delete', {'ids': ids + ids}))['deleted'] == 5            # duplicate ids are counted once
     assert not ({f'DEL {i}' for i in range(1, 6)} & names())
