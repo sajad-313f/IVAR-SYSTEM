@@ -12,17 +12,18 @@ button{border:0;border-radius:12px;padding:10px 14px;background:linear-gradient(
 #send{width:100%;padding:14px;font-size:16px}.msg{padding:12px;border-radius:12px;background:#28213e;color:#ddd;margin:10px 0}.hidden{display:none}
 </style></head>
 <body><main>
-<section class="hero"><div class="tag">IVAR GAMING · ONLINE ORDER</div><h1 id="title">قائمة طلبات القاعة</h1><div class="muted" id="table"></div><p class="muted">اختَر المنتجات والكميات، ثم أرسل طلبك للموظف.</p></section>
+<section class="hero"><div class="tag">IVAR GAMING · ONLINE ORDER</div><h1 id="title">قائمة طلبات القاعة</h1><div class="muted" id="table"></div><p class="muted">اختَر المنتجات والكميات، ثم أرسل طلبك للموظف.</p><button id="refresh" type="button">↻ تحديث القائمة</button></section>
 <div id="message" class="msg hidden"></div><section id="products" class="items"></section>
 <section class="cart"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><b>ملخص الطلب</b><b id="total">0 د.ع</b></div><label class="muted">اسمك (اختياري) <input id="name" style="width:100%;text-align:right;margin-top:5px" maxlength="60" placeholder="اسم الزبون"></label><p class="muted" id="count">0 صنف</p><button id="send" disabled>إرسال الطلب للقاعة</button></section>
 </main>
 <script>
 (()=>{
-const q=new URLSearchParams(location.search), lounge=q.get('lounge')||'main', table=q.get('table')||'';
+const q=new URLSearchParams(location.search), token=q.get('token')||'';
 const prefix=(location.pathname.match(/^\/c\/[^/]+/)||[''])[0], api=prefix+'/api';
-const chosen=new Map();let products=[];
+const chosen=new Map();let products=[], loading=false;
 const $=id=>document.getElementById(id),money=n=>Number(n||0).toLocaleString('en-US')+' د.ع';
-$('table').textContent=table?'الطاولة: '+table:'طلب خارجي';
+if(!token){$('send').disabled=true;$('table').textContent='رابط QR غير صالح';}
+
 function message(t){$('message').textContent=t;$('message').classList.remove('hidden')}
 function draw(){
 const box=$('products');box.replaceChildren();
@@ -38,8 +39,28 @@ const total=products.reduce((s,p)=>s+(chosen.get(p.id)||0)*Number(p.price),0),n=
 $('total').textContent=money(total);$('count').textContent=n+' صنف';$('send').disabled=!n;
 }
 $('send').onclick=async()=>{const items=[...chosen].map(([product_id,qty])=>({product_id,qty}));$('send').disabled=true;
-try{const r=await fetch(api+'/public/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lounge,table,name:$('name').value,items})});const j=await r.json();if(!r.ok)throw Error(j.error||'تعذر إرسال الطلب');chosen.clear();draw();message('تم استلام طلبك رقم '+j.number+'، والموظف سيراجعه قريباً.');}
+try{const r=await fetch(api+'/public/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,name:$('name').value,items})});const j=await r.json();if(!r.ok)throw Error(j.error||'تعذر إرسال الطلب');chosen.clear();draw();message('تم استلام طلبك رقم '+j.number+'، والموظف سيراجعه قريباً.');}
 catch(e){message(e.message);$('send').disabled=false}};
-fetch(api+'/public/menu?lounge='+encodeURIComponent(lounge)).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error||'تعذر تحميل القائمة');$('title').textContent=j.lounge||'قائمة طلبات القاعة';products=j.products||[];if(!products.length)message('لا توجد منتجات متاحة حالياً.');draw()}).catch(e=>message(e.message));
+async function loadMenu(){
+ if(!token||loading||document.hidden)return;
+ loading=true;$('refresh').disabled=true;
+ try{
+  const r=await fetch(api+'/public/menu?token='+encodeURIComponent(token),{cache:'no-store'});
+  const j=await r.json();if(!r.ok)throw Error(j.error||'تعذر تحميل القائمة');
+  $('title').textContent=j.lounge||'قائمة طلبات القاعة';
+  $('table').textContent=j.table?'الطاولة: '+j.table:'';
+  products=j.products||[];
+  const active=new Set(products.map(p=>p.id));
+  for(const id of chosen.keys())if(!active.has(id))chosen.delete(id);
+  if(!products.length)message('لا توجد منتجات متاحة حالياً.');
+  else {$('message').classList.add('hidden');}
+  draw();
+ }catch(e){message(e.message)}
+ finally{loading=false;$('refresh').disabled=false}
+}
+$('refresh').onclick=loadMenu;
+loadMenu();
+setInterval(loadMenu,30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadMenu()});
 })();
 </script></body></html>
