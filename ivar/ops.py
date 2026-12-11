@@ -212,8 +212,8 @@ def devices_create():
     if cap and qone('SELECT COUNT(*) c FROM devices WHERE tenant_id=? AND active=1', (T(),))['c'] >= cap:
         raise ApiError(f'وصلت الحد الأقصى لباقتك ({cap} جهاز). تواصل مع مزود النظام لترقية الباقة.', 403)
     rate = to_int(d.get('hourly_rate', 0), 'سعر الساعة', 0)
-    did = run('INSERT INTO devices(tenant_id,branch_id,name,kind,hourly_rate,notes) VALUES(?,?,?,?,?,?)',
-              (T(), d.get('branch_id'), name, d['kind'], rate, d.get('notes'))).lastrowid
+    did = run('INSERT INTO devices(tenant_id,branch_id,name,kind,hourly_rate,notes,qr_token) VALUES(?,?,?,?,?,?,?)',
+              (T(), d.get('branch_id'), name, d['kind'], rate, d.get('notes'), secrets.token_urlsafe(24))).lastrowid
     audit('device_create', 'device', did, new={'name': name, 'rate': rate})
     return jsonify({'id': did})
 
@@ -261,7 +261,8 @@ def devices_bulk():
     if cap and have + len(plan) > cap:
         raise ApiError(f'الباقة تسمح بـ {cap} جهاز وعندك {have}؛ لا يمكن إضافة {len(plan)} إضافية. تواصل مع مزود النظام لترقية الباقة.', 403)
     for name, kind, rate in plan:
-        run('INSERT INTO devices(tenant_id,name,kind,hourly_rate) VALUES(?,?,?,?)', (T(), name, kind, rate))
+        run('INSERT INTO devices(tenant_id,name,kind,hourly_rate,qr_token) VALUES(?,?,?,?,?)',
+            (T(), name, kind, rate, secrets.token_urlsafe(24)))
     made = 0
     for kind, f in wanted_plans:     # price plans of the group; an existing plan with the same name is left untouched
         made += run('INSERT OR IGNORE INTO price_plans(tenant_id,kind,name,minutes,price,sort) VALUES(?,?,?,?,?,?)',
@@ -1835,22 +1836,48 @@ def printers_test(pid):
 
 
 # ================================================================ QR ordering (public)
+def _public_qr_table(token):
+    if not token:
+        return None
+    return qone("SELECT d.id device_id,d.name table_name,t.id tenant_id,t.name lounge_name "
+                "FROM devices d JOIN tenants t ON t.id=d.tenant_id "
+                "WHERE d.qr_token=? AND d.active=1 AND t.status='active'", (token,))
+
+
 @bp.get('/public/menu')
 def public_menu():
-    t = qone("SELECT id,name FROM tenants WHERE slug=? AND status='active'", (request.args.get('lounge', 'main'),))
+    token = clean(request.args.get('token'), 100)
+    table = _public_qr_table(token)
+    if token and not table:
+        raise ApiError('رمز الطاولة غير صالح أو تم تعطيله', 404)
+    if table:
+        t = {'id': table['tenant_id'], 'name': table['lounge_name']}
+    else:  # Backward compatibility for previously shared non-token menu links.
+        t = qone("SELECT id,name FROM tenants WHERE slug=? AND status='active'", (request.args.get('lounge', 'main'),))
     if not t:
         raise ApiError('الصالة غير موجودة', 404)
     require_tenant_feature(t['id'], 'products')
     rows = qall('SELECT p.id,p.name,p.price,c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id '
                 'WHERE p.tenant_id=? AND p.active=1 ORDER BY c.name,p.name', (t['id'],))
-    return jsonify({'lounge': t['name'], 'products': rows})
+    return jsonify({'lounge': t['name'], 'table': table['table_name'] if table else None, 'products': rows})
 
 
 @bp.post('/public/order')
 def public_order():
     rate_limit('qr:' + client_ip(), 10, 600)
     d = body()
-    t = qone("SELECT id FROM tenants WHERE slug=? AND status='active'", (d.get('lounge', 'main'),))
+    token = clean(d.get('token'), 100)
+    table = _public_qr_table(token)
+    if token and not table:
+        raise ApiError('رمز الطاولة غير صالح أو تم تعطيله', 404)
+    if table:
+        t = {'id': table['tenant_id']}
+        did = table['device_id']
+        label = table['table_name']
+    else:  # Keep old public links working, but all newly printed QR codes use permanent table tokens.
+        t = qone("SELECT id FROM tenants WHERE slug=? AND status='active'", (d.get('lounge', 'main'),))
+        did = None
+        label = clean(d.get('table'), 40)
     if not t:
         raise ApiError('الصالة غير موجودة', 404)
     require_tenant_feature(t['id'], 'products')
@@ -1858,20 +1885,23 @@ def public_order():
     items = d.get('items')
     if not isinstance(items, list) or not items or len(items) > 30:
         raise ApiError('اختر منتجات (حتى 30 بنداً)')
-    label = clean(d.get('table'), 40)
     cname = clean(d.get('name'), 60)
-    num = f'Q{local_now().strftime("%y%m%d")}-{qone("SELECT COUNT(*)+1 n FROM orders WHERE tenant_id=?", (t["id"],))["n"]:04d}'
-    oid = run("INSERT INTO orders(tenant_id,number,status,source,note,created_at) VALUES(?,?,'pending_review','qr',?,?)",
-              (t['id'], num, f'QR | {label} | {cname}', now())).lastrowid
+    selected = []
     for it in items:
         p = qone('SELECT * FROM products WHERE id=? AND tenant_id=? AND active=1', (it.get('product_id'), t['id']))
         if not p:
-            raise ApiError('منتج غير صالح')
+            raise ApiError('منتج غير صالح أو غير متاح حالياً')
         q = to_num(it.get('qty', 1), 'الكمية', 1)
         if q > 20:
             raise ApiError('الكمية كبيرة')
+        selected.append((p, int(q)))
+    num = f'Q{local_now().strftime("%y%m%d")}-{qone("SELECT COUNT(*)+1 n FROM orders WHERE tenant_id=?", (t["id"],))["n"]:04d}'
+    oid = run("INSERT INTO orders(tenant_id,number,status,source,note,created_at,device_id) "
+              "VALUES(?,?,'pending_review','qr',?,?,?)",
+              (t['id'], num, f'QR | {label} | {cname}', now(), did)).lastrowid
+    for p, q in selected:
         run('INSERT INTO order_items(order_id,product_id,kind,name,qty,price,cost,department) VALUES(?,?,?,?,?,?,?,?)',
-            (oid, p['id'], 'product', p['name'], int(q), p['price'], p['cost'], p['department']))
+            (oid, p['id'], 'product', p['name'], q, p['price'], p['cost'], p['department']))
     sub = qone('SELECT COALESCE(SUM(qty*price),0) s FROM order_items WHERE order_id=?', (oid,))['s']
     run('UPDATE orders SET subtotal=?,total=? WHERE id=?', (int(sub), int(sub), oid))
     audit('qr_order', 'order', oid, tenant_id=t['id'], user_id=None)
