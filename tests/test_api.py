@@ -460,11 +460,28 @@ def test_qr_ordering_is_public_safe_and_enters_pos(env):
     pub = Client(env)
     menu = ok(pub.get('/api/public/menu?lounge=main'))
     assert 'cost' not in menu['products'][0] and set(menu['products'][0]) == {'id', 'name', 'price', 'category'}
-    r = ok(pub.post('/api/public/order', {'lounge': 'main', 'table': 'PC-3', 'name': 'زائر',
+
+    # A table's QR token is created once, survives repeated reads, and resolves the current table/menu.
+    devices = ok(S['owner'].get('/api/devices'))['devices']
+    device = next(d for d in devices if d['id'] == S['d1'])
+    token = device['qr_token']
+    assert token and next(d for d in ok(S['owner'].get('/api/devices'))['devices'] if d['id'] == S['d1'])['qr_token'] == token
+    token_menu = ok(pub.get('/api/public/menu?token=' + token))
+    assert token_menu['table'] == device['name']
+    assert 'cost' not in token_menu['products'][0]
+
+    # QR orders are linked to the actual table ID, not a user-editable table label.
+    r = ok(pub.post('/api/public/order', {'token': token, 'name': 'زائر',
                                          'items': [{'product_id': S['mojito'], 'qty': 2}]}))
     pend = ok(S['emp'].get('/api/orders?status=pending'))['orders']
-    assert any(p['number'] == r['number'] for p in pend)
+    assert any(p['number'] == r['number'] and p['device_name'] == device['name'] for p in pend)
     oid = [p for p in pend if p['number'] == r['number']][0]['id']
+
+    # Legacy public links remain compatible during transition.
+    legacy = ok(pub.post('/api/public/order', {'lounge': 'main', 'table': 'PC-3', 'name': 'زائر',
+                                               'items': [{'product_id': S['mojito'], 'qty': 2}]}))
+    assert legacy['number']
+    assert pub.post('/api/public/order', {'token': 'invalid-token', 'items': [{'product_id': S['mojito']}]}).status_code == 404
     assert pub.post('/api/public/order', {'lounge': 'main', 'items': [{'product_id': 99999}]}).status_code == 400
     ok(S['emp'].post(f'/api/orders/{oid}/accept', {}))
     assert ok(S['emp'].get(f'/api/orders/{oid}'))['order']['status'] == 'open'
