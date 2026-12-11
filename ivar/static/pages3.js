@@ -179,7 +179,7 @@ const CUSTOMER_FEATURES = {
 page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: true, async render(root) {
   const t = (await GET('/api/platform/tenants')).tenants.filter(x => x.id !== state.user.tenant_id);
   clear(root).append(h('div', {class: 'row sb'}, h('h1', {}, 'الزبائن'), btn('+ صالة', () => openForm('صالة جديدة', [{name: 'name', label: 'الاسم', required: true}, {name: 'slug', label: 'الرمز (لاتيني)', required: true}, {name: 'owner_name', label: 'اسم المالك', required: true}, {name: 'owner_email', label: 'بريد المالك لتأكيد الحساب', type: 'email', required: true}, sel('plan', 'الباقة', Object.entries(PLAN_L)), {name: 'max_devices', label: 'حد الأجهزة (للباقة المخصصة فقط، 0 = بلا حد)', type: 'number'}],
-    async v => { const r = await POST('/api/platform/tenants', v); if (r.email_sent) toast('تم إنشاء حساب المالك وإرسال رابط تأكيد البريد', 'ok'); else if (r.setup_link) modal('رابط تأكيد بريد المالك', h('div', {}, h('p', {}, 'البريد لم يُرسل تلقائياً. سلّم هذا الرابط للمالك لتأكيد بريده، وبعدها تصله رسالة إنشاء كلمة المرور.'), h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link))); else modal('تعذر إرسال رسالة التأكيد', h('p', {}, 'تم إنشاء حساب الزبون، لكن تعذر إرسال البريد ولم يتوفر رابط آمن للمشاركة. اضبط SMTP_HOST وIVAR_BASE_URL على الخادم، ثم اضغط «تسليم النسخة» لإعادة إرسال التأكيد.')); PAGES.platform.render(root); }), 'sm pri')),
+    async v => { const r = await POST('/api/platform/tenants', v); if (r.email_sent) toast('تم إنشاء نسخة الزبون وإرسال رابط إنشاء الحساب وتأكيد البريد', 'ok'); else if (r.setup_link) modal('رابط إنشاء حساب الزبون', h('div', {}, h('p', {}, 'لم يصل البريد تلقائياً. انسخ هذا الرابط وأرسله للزبون؛ من خلاله ينشئ كلمة مروره ويؤكد بريده بخطوة واحدة.'), h('div', {class: 'num small', style: 'word-break:break-all'}, r.setup_link), btn('نسخ رابط إنشاء الحساب', () => copyText(r.setup_link, 'تم نسخ الرابط'), 'sm pri'))); else modal('تعذر إرسال رسالة إنشاء الحساب', h('p', {}, 'تم إنشاء نسخة الزبون، لكن تعذر إرسال البريد ولم يتوفر رابط آمن. اضبط SMTP_HOST وIVAR_BASE_URL على الخادم، ثم اضغط «تسليم النسخة» لإعادة المحاولة.')); PAGES.platform.render(root); }), 'sm pri')),
     h('div', {class: 'note small'}, 'هذا القسم خاص بحساب مطوّر النظام. كل زبون يحصل على صالة وحساب وبيانات مستقلة. أدخل بريد المالك ليؤكد بريده وينشئ كلمة مروره بنفسه؛ بعدها يدخل إلى نسخته ويضيف الموظفين من قسم المستخدمون والصلاحيات. وتُحدد مميزات نسخته من هنا.'),
     h('div', {class: 'card'}, h('h3', {}, 'عزل روابط الزبائن والاختبارات'),
       h('p', {class: 'small muted'}, 'لكل زبون رابط دخول مستقل بمسار خاص، وملف جلسة منفصل. رابط الزبون لا يمنحه صلاحيات مطوّر النظام ولا يفتح لوحة الزبائن.'),
@@ -198,19 +198,19 @@ page('platform', {title: 'الزبائن', icon: '👥', perm: null, platform: t
                 h('br'), 'رابط الدخول الخاص بالزبون: ', h('span', {class: 'num small', dir: 'ltr', style: 'word-break:break-all'}, loginUrl),
                 h('br'), 'مسار العزل: ', h('span', {class: 'num small', dir: 'ltr'}, delivery.login_path)),
               h('div', {class: 'note'}, delivery.email_sent
-                ? (delivery.setup_stage === 'email_verification'
-                    ? 'أرسلنا رابط تأكيد البريد إلى الزبون. بعد تأكيده تصله تلقائياً رسالة ثانية لإنشاء كلمة مروره.'
-                    : 'تم إرسال رابط إنشاء كلمة المرور إلى بريد الزبون.')
-                : (delivery.setup_stage === 'email_verification'
-                    ? 'تعذر إرسال البريد تلقائياً؛ انسخ رابط تأكيد البريد وسلمه للزبون. بعد تأكيده ستظهر له خطوة إنشاء كلمة المرور.'
-                    : 'تعذر إرسال البريد تلقائياً؛ انسخ رابط إنشاء كلمة المرور وسلمه للزبون.')),
-              h('p', {class: 'small muted'}, delivery.setup_stage === 'email_verification'
-                ? 'رابط تأكيد البريد صالح 48 ساعة ويُستخدم مرة واحدة. بعد التأكيد سيصل رابط إنشاء كلمة المرور.'
-                : 'رابط إنشاء كلمة المرور صالح 72 ساعة ويُستخدم مرة واحدة.'),
+                ? (delivery.setup_stage === 'account_setup'
+                    ? 'تم إرسال رسالة إلى بريد الزبون تحتوي رابطاً واحداً لإنشاء حسابه وتأكيد بريده. بعد اختيار كلمة المرور يستطيع الدخول مباشرة.'
+                    : 'تم إرسال رابط إعداد كلمة المرور إلى بريد الزبون.')
+                : (delivery.setup_stage === 'account_setup'
+                    ? 'لم يُرسل البريد تلقائياً. انسخ رابط إنشاء الحساب وأرسله للزبون؛ الرابط يجمع إنشاء كلمة المرور وتأكيد البريد بخطوة واحدة.'
+                    : 'تعذر إرسال البريد تلقائياً؛ انسخ رابط إعداد كلمة المرور وسلمه للزبون.')),
+              h('p', {class: 'small muted'}, delivery.setup_stage === 'account_setup'
+                ? 'رابط إنشاء الحساب صالح 72 ساعة ويُستخدم مرة واحدة فقط.'
+                : 'رابط إعداد كلمة المرور صالح 72 ساعة ويُستخدم مرة واحدة.'),
               h('div', {class: 'row', style: 'flex-wrap:wrap'},
                 btn('فتح رابط الزبون', () => window.open(loginUrl, '_blank', 'noopener'), 'sm'),
                 btn('نسخ رابط الدخول', () => copyText(loginUrl, 'تم نسخ رابط الدخول'), 'sm'),
-                btn(delivery.setup_stage === 'email_verification' ? 'نسخ رابط تأكيد البريد' : 'نسخ رابط إنشاء كلمة المرور', () => copyText(delivery.setup_link, 'تم نسخ الرابط'), 'sm pri'))));
+                btn(delivery.setup_stage === 'account_setup' ? 'نسخ رابط إنشاء الحساب' : 'نسخ رابط إعداد كلمة المرور', () => copyText(delivery.setup_link, 'تم نسخ الرابط'), 'sm pri'))));
         }, 'sm pri'),
         btn('معاينة النسخة', async () => {
           const tab = window.open('about:blank', '_blank');
