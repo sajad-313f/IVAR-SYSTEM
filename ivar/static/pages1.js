@@ -82,7 +82,7 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
           const line = (a, b) => h('div', {class: 'row sb', style: 'margin:6px 0'}, h('span', {}, a), h('b', {}, b));
           modal('تم إغلاق الصندوق', h('div', {}, line('النقد المتوقع', money(r.expected)), r.till_out ? line('منه مأخوذ من الدخل (مشتريات)', money(r.till_out)) : null, line('النقد المعدود', money(r.counted)), line('الفرق', dtext(r.diff)),
             r.diff < 0 ? h('div', {class: 'note small'}, 'إذا أخذت مبلغاً من الدرج لمشتريات (سكر، شاي، ماء…) خبّر المدير يسجّله من «الدوام والمشتريات» وينصحح الفرق.') : null)); }), 'sm') : null)); }
-  let listLoading = false, listTimer = null, lastListAt = 0;
+  let listLoading = false, lastListAt = 0;
   const listMeta = h('div', {class: 'pos-list-meta small muted'}, 'جاري تحميل الطلبات…');
   async function loadList() {
     if (listLoading || document.hidden) return;
@@ -121,9 +121,7 @@ page('pos', {title: 'الكاشير', icon: '🧾', perm: ['pos', 'view'], async
     tabBar, listMeta, list);
   clear(root).append(posHero, h('section', {class: 'pos-register-wrap'}, head), listCard);
   await loadReg(); await loadList();
-  if (listTimer) clearInterval(listTimer);
-  listTimer = setInterval(loadList, 15000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadList(); }, {once: true});
+  live(loadList, 15000);
 }});
 const ST = {open: ['مفتوح', 'acc'], completed: ['مكتمل', 'ok'], cancelled: ['ملغي', 'bad'], cancel_requested: ['طلب إلغاء', 'warn'], pending_review: ['بانتظار القبول', 'warn'], refunded: ['مسترجع', 'bad']};
 const statusBadge = s => badge((ST[s] || [s])[0], (ST[s] || [])[1]);
