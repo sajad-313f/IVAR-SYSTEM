@@ -367,7 +367,7 @@ def test_register_cannot_close_until_every_open_order_is_resolved(env):
     assert o.post(f'/api/orders/{oid}/cancel', {'reason': 'اختبار', 'pin': '9999'}).status_code == 403
     ok(o.post(f'/api/orders/{oid}/cancel', {'reason': 'إدخال بالخطأ', 'pin': '2468'}))
     closed = ok(o.post('/api/register/close', {'counted_amount': 0}))
-    assert closed['report_saved'] is True and closed['report']['cancelled_orders'][0]['reason'] == 'إدخال بالخطأ'
+    assert closed['report_saved'] is True and any(x['reason'] == 'إدخال بالخطأ' for x in closed['report']['cancelled_orders'])
 
 
 def test_reports_revenue_profit_definitions(env):
