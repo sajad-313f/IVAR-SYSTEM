@@ -212,9 +212,12 @@ page('order', {title: 'الطلب', icon: '🧾', perm: ['pos', 'view'], hidden:
             async v => { await POST(`/api/orders/${id}/redeem`, {points: v.points}); toast(v.points ? 'تم تطبيق الخصم' : 'أُلغي استبدال النقاط', 'ok'); load(); }, 'تطبيق');
         }, 'sp') : null,
         btn('عميل', async () => { const c = (await GET('/api/customers')).customers; openForm('ربط عميل', [{name: 'customer_id', label: 'العميل', type: 'select', options: c.map(x => [x.id, x.name])}], async v => { await POST(`/api/orders/${id}/customer`, v); load(); }); }, 'sp'));
-      if (o.remaining > 0) view.append(acts, can('checkout', 'create') ? btn('💵 دفع', () => p5Pay(o, () => load()), 'ok block') : h('div', {class: 'note'}, 'المحاسبة وقبض المبلغ من الكاشير أو المدير.'),
-        o.can_cancel ? btn('إلغاء الطلب', () => openForm('إلغاء الطلب', [{name: 'reason', label: 'سبب الإلغاء (إلزامي)', required: true}, {name: 'pin', label: 'رمز الإلغاء', required: true, type: 'password'}], async v => { await POST(`/api/orders/${id}/cancel`, v); toast('أُلغي الطلب', 'ok'); load(); }, 'إلغاء الطلب'), 'bad block') : h('div', {class: 'small muted'}, '🔒 إلغاء الطلب أو أي صنف منه من المدير فقط.'));
-      else view.append(acts);
+      view.append(acts);
+      if (o.remaining > 0) view.append(can('checkout', 'create') ? btn('💵 دفع', () => p5Pay(o, () => load()), 'ok block') : h('div', {class: 'note'}, 'المحاسبة وقبض المبلغ من الكاشير أو المدير.'));
+      // Empty orders must also be cancellable; otherwise they can block register close forever.
+      if (o.paid === 0) view.append(o.can_cancel
+        ? btn('إلغاء الطلب', () => openForm('إلغاء الطلب', [{name: 'reason', label: 'سبب الإلغاء (إلزامي)', required: true}, {name: 'pin', label: 'رمز الإلغاء', required: true, type: 'password'}], async v => { await POST(`/api/orders/${id}/cancel`, v); toast('أُلغي الطلب', 'ok'); load(); }, 'إلغاء الطلب'), 'bad block')
+        : h('div', {class: 'small muted'}, '🔒 إلغاء الطلب أو أي صنف منه من المدير فقط.'));
     }
     if (o.status === 'pending_review') view.append(h('div', {class: 'row'}, btn('قبول الطلب', () => act(async () => { await POST(`/api/orders/${id}/accept`, {accept: true}); load(); }), 'ok sp'), o.can_cancel ? btn('رفض', () => openForm('رفض طلب QR', [{name: 'reason', label: 'سبب الرفض', required: true}, {name: 'pin', label: 'رمز الإلغاء', required: true, type: 'password'}], async v => { await POST(`/api/orders/${id}/accept`, {...v, accept: false}); load(); }, 'رفض الطلب'), 'bad sp') : null));
     if (o.status === 'cancel_requested') view.append(h('div', {class: 'note'}, 'طلب إلغاء: ' + (o.cancel_reason || '')), o.can_cancel ? h('div', {class: 'row'}, btn('اعتماد الإلغاء', () => openForm('اعتماد إلغاء الطلب', [{name: 'pin', label: 'رمز الإلغاء', required: true, type: 'password'}], async v => { await POST(`/api/orders/${id}/cancel-decision`, {...v, approve: true}); load(); }, 'اعتماد الإلغاء'), 'bad sp'), btn('رفض الإلغاء', () => act(async () => { await POST(`/api/orders/${id}/cancel-decision`, {approve: false}); load(); }), 'sp')) : null);
