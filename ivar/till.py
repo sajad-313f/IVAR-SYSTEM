@@ -7,6 +7,7 @@ Money rules (all amounts are whole IQD):
 A till purchase is never deleted, only voided with a reason, and one entered after the register was closed is flagged "late"
 and re-computes that register's expected cash and difference, so the books always add up."""
 from collections import defaultdict
+import json
 from datetime import timedelta
 
 from flask import Blueprint, g, jsonify, request
@@ -20,7 +21,7 @@ KINDS = {'supplies': 'مستلزمات (سكر، شاي، فحم…)', 'goods': 
 LATE_DAYS = 7                 # a closed register can still receive a forgotten purchase for this many days
 MAX_AMOUNT = 100_000_000
 WEEKDAYS = ['الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد']      # python weekday() order
-EVENTS = {'order_cancel': 'فواتير أُلغيت', 'order_cancel_approved': 'إلغاءات اعتُمدت', 'order_item_remove': 'أصناف حُذفت من فواتير', 'order_return': 'مرتجعات'}
+EVENTS = {'order_cancel': 'فواتير أُلغيت', 'order_cancel_approved': 'إلغاءات اعتُمدت', 'qr_order_reject': 'طلبات QR مرفوضة', 'order_item_remove': 'أصناف حُذفت من فواتير', 'order_return': 'مرتجعات', 'offer_apply': 'عروض طُبقت'}
 
 
 def _names():
@@ -202,7 +203,7 @@ def _report(regs, scope):
             oids.add(x['id'])
     orders = []
     for ch in _chunks(oids):
-        orders += qall(f"SELECT id,number,user_id,approved_by,subtotal,discount,discount_reason,points_discount,total,completed_at FROM orders WHERE id IN ({','.join('?' * len(ch))})", ch)
+        orders += qall(f"SELECT id,number,user_id,approved_by,customer_id,subtotal,discount,discount_reason,points_discount,total,completed_at,offer_id FROM orders WHERE id IN ({','.join('?' * len(ch))})", ch)
     # ---- items sold (full count of everything that went on the invoices)
     sec = defaultdict(lambda: {'qty': 0.0, 'amount': 0, 'items': defaultdict(lambda: [0.0, 0])})
     hookah = 0.0
@@ -247,6 +248,34 @@ def _report(regs, scope):
                   (t, w_from, w_to, *acts)):
         ev[r['action']][names.get(r['user_id'], '—')] += r['n']
     events = [{'action': a, 'label': EVENTS[a], 'total': sum(v.values()), 'by_user': [{'user': u, 'n': n} for u, n in sorted(v.items(), key=lambda x: -x[1])]} for a, v in ev.items()]
+    # ---- actual published offers used on paid invoices only
+    offer_rows = []
+    if oids:
+        for ch in _chunks(oids):
+            offer_rows += qall(f"SELECT u.offer_id,f.name offer_name,u.order_id,o.number,o.customer_id,u.discount_amount,u.user_id,u.created_at "
+                               f"FROM offer_usages u JOIN offers f ON f.id=u.offer_id JOIN orders o ON o.id=u.order_id "
+                               f"WHERE u.tenant_id=? AND u.order_id IN ({','.join('?' * len(ch))}) ORDER BY u.created_at", (t, *ch))
+    offer_totals = defaultdict(lambda: {'offer_id': 0, 'name': '', 'invoices': 0, 'savings': 0, 'customer_ids': set()})
+    for u in offer_rows:
+        x = offer_totals[u['offer_id']]
+        x['offer_id'], x['name'] = u['offer_id'], u['offer_name']
+        x['invoices'] += 1
+        x['savings'] += int(u['discount_amount'] or 0)
+        if u['customer_id']:
+            x['customer_ids'].add(u['customer_id'])
+    offers_report = {'count': len(offer_rows), 'savings': sum(int(x['discount_amount'] or 0) for x in offer_rows),
+                     'known_customers': len({x['customer_id'] for x in offer_rows if x['customer_id']}),
+                     'items': [{'offer_id': x['offer_id'], 'name': x['name'], 'invoices': x['invoices'],
+                                'known_customers': len(x['customer_ids']), 'savings': x['savings']}
+                               for x in offer_totals.values()]}
+    # ---- cancelled invoices in this register window
+    cancel_rows = qall("SELECT l.entity_id,l.user_id,l.reason,l.created_at,o.number,o.total,o.source "
+                       "FROM audit_log l LEFT JOIN orders o ON o.id=CAST(l.entity_id AS INTEGER) "
+                       "WHERE l.tenant_id=? AND l.entity='order' AND l.action IN ('order_cancel','qr_order_reject','order_cancel_approved') "
+                       "AND l.created_at>=? AND l.created_at<=? ORDER BY l.created_at", (t, w_from, w_to))
+    cancelled = [{'number': x['number'] or ('#' + str(x['entity_id'])), 'amount': x['total'] or 0,
+                  'by': names.get(x['user_id'], '—'), 'reason': x['reason'] or '—', 'at': x['created_at'], 'source': x['source']}
+                 for x in cancel_rows]
     # ---- till purchases
     plist = [_purchase_out(r, names) for r in qall(f'SELECT * FROM till_purchases WHERE register_id IN ({marks}) ORDER BY id', rids)]
     live = [p for p in plist if not p['voided']]
@@ -292,7 +321,8 @@ def _report(regs, scope):
                   'till_out': sum(s['till_out'] for s in rows), 'expected_cash': cash_expected, 'counted': counted, 'diff': diff, 'diff_label': _label(diff), 'diff_partial': bool(closed_rows) and not all_closed,
                   'by_method': by_method, 'sales_all_methods': sales_all, 'returns_total': int(ret['s']), 'returns_count': ret['n'], 'net_income': sales_all - int(ret['s']),
                   'orders': len(orders), 'gross_orders_total': sum(o['total'] for o in orders), 'avg_invoice': int(sum(o['total'] for o in orders) / len(orders)) if orders else 0},
-        'till': till, 'discounts': discounts, 'sold': {'hookah': round(hookah, 2), 'products_qty': round(products_qty, 2), 'sections': sections},
+        'till': till, 'discounts': discounts, 'offers': offers_report, 'cancelled_orders': cancelled,
+        'sold': {'hookah': round(hookah, 2), 'products_qty': round(products_qty, 2), 'sections': sections},
         'events': events, 'peak': peak, 'warnings': warn, 'threshold': th}
 
 
@@ -300,6 +330,9 @@ def _report(regs, scope):
 @need('shifts', 'view')
 def shift_report(rid):
     reg = own('cash_registers', rid, 'الدوام')
+    saved = qone('SELECT report_json FROM shift_reports WHERE tenant_id=? AND register_id=?', (T(), rid))
+    if saved:
+        return jsonify(json.loads(saved['report_json']))
     rep = _report([reg], {'type': 'shift', 'id': rid})
     audit('shift_report', 'register', rid)
     return jsonify(rep)
