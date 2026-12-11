@@ -296,6 +296,28 @@ def _report(regs, scope):
     cancelled = [{'number': x['number'] or ('#' + str(x['entity_id'])), 'amount': x['total'] or 0,
                   'by': names.get(x['user_id'], '—'), 'reason': x['reason'] or '—', 'at': x['created_at'], 'source': x['source']}
                  for x in cancel_rows]
+    activity_actions = ('order_cancel','qr_order_reject','order_cancel_approved','order_item_remove','order_item_qty',
+                        'order_return','order_discount','offer_apply','register_open','register_close','till_purchase','till_purchase_void')
+    activity_rows = qall("SELECT l.action,l.entity,l.entity_id,l.user_id,l.reason,l.new_json,l.old_json,l.created_at,o.number "
+                         "FROM audit_log l LEFT JOIN orders o ON l.entity='order' AND o.id=CAST(l.entity_id AS INTEGER) "
+                         f"WHERE l.tenant_id=? AND l.created_at>=? AND l.created_at<=? AND l.action IN ({','.join('?' * len(activity_actions))}) "
+                         "ORDER BY l.created_at", (t, w_from, w_to, *activity_actions))
+    activity_labels = {**EVENTS, 'order_item_qty': 'تعديل كمية صنف', 'order_discount': 'تطبيق خصم',
+                       'register_open': 'فتح الصندوق', 'register_close': 'إغلاق الصندوق',
+                       'till_purchase': 'شراء من الدخل', 'till_purchase_void': 'إلغاء مشتريات من الدخل'}
+    activity = []
+    for x in activity_rows:
+        try:
+            new_data = json.loads(x['new_json'] or '{}')
+        except (TypeError, ValueError):
+            new_data = {}
+        try:
+            old_data = json.loads(x['old_json'] or '{}')
+        except (TypeError, ValueError):
+            old_data = {}
+        activity.append({'label': activity_labels.get(x['action'], x['action']), 'entity': x['entity'],
+                         'reference': x['number'] or x['entity_id'] or '', 'by': names.get(x['user_id'], '—'),
+                         'reason': x['reason'] or '', 'at': x['created_at'], 'new': new_data, 'old': old_data})
     # ---- till purchases
     plist = [_purchase_out(r, names) for r in qall(f'SELECT * FROM till_purchases WHERE register_id IN ({marks}) ORDER BY id', rids)]
     live = [p for p in plist if not p['voided']]
@@ -342,7 +364,7 @@ def _report(regs, scope):
                   'by_method': by_method, 'sales_all_methods': sales_all, 'returns_total': int(ret['s']), 'returns_count': ret['n'], 'net_income': sales_all - int(ret['s']),
                   'orders': len(orders), 'gross_orders_total': sum(o['total'] for o in orders), 'avg_invoice': int(sum(o['total'] for o in orders) / len(orders)) if orders else 0},
         'till': till, 'discounts': discounts, 'offers': offers_report, 'cancelled_orders': cancelled,
-        'invoices': invoice_out, 'payments_detail': payment_out, 'returns_detail': returns_out,
+        'invoices': invoice_out, 'payments_detail': payment_out, 'returns_detail': returns_out, 'activity': activity,
         'sold': {'hookah': round(hookah, 2), 'products_qty': round(products_qty, 2), 'sections': sections},
         'events': events, 'peak': peak, 'warnings': warn, 'threshold': th}
 
