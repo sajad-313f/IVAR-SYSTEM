@@ -13,7 +13,13 @@ page('inventory', {title: 'المخزون', icon: '📦', perm: ['inventory', 'v
     if (tab === 'items') {
       const cols = [{t: 'المادة', f: r => h('span', {}, r.name, r.low ? badge('منخفض', 'bad') : '', r.qty < 0 ? badge('سالب', 'bad') : '')}, {t: 'الكمية', f: r => num(r.qty, 2) + ' ' + r.unit}, {t: 'الحد الأدنى', f: r => num(r.min_stock, 2)}, {t: 'انتهاء', k: 'expiry'}];
       if (it.items.length && it.items[0].avg_cost !== undefined) cols.push({t: 'متوسط الكلفة', f: r => num(r.avg_cost, 2)}, {t: 'القيمة', f: r => money(r.value)});
-      cols.push({t: '', f: r => can('inventory', 'edit') ? btn('حد أدنى', () => openForm('الحد الأدنى', [{name: 'min_stock', label: 'الحد الأدنى', type: 'number', value: r.min_stock}], async v => { await PATCH('/api/inventory/items/' + r.id, v); reload('items'); }), 'sm') : ''});
+      cols.push({t: '', f: r => can('inventory', 'edit') ? h('div', {class: 'row'},
+        btn('حد أدنى', () => openForm('الحد الأدنى', [{name: 'min_stock', label: 'الحد الأدنى', type: 'number', value: r.min_stock}], async v => { await PATCH('/api/inventory/items/' + r.id, v); reload('items'); }), 'sm'),
+        btn('حذف', async () => {
+          if (!confirm('تأكيد حذف المادة «' + r.name + '»؟ ستُخفى من المواد النشطة مع الاحتفاظ بسجل حركاتها.')) return;
+          try { await DEL('/api/inventory/items/' + r.id); toast('تم حذف المادة من قائمة المواد النشطة', 'ok'); reload('items'); }
+          catch (e) { fail(e); }
+        }, 'sm danger')) : ''});
       body.append(h('div', {class: 'card'}, table(cols, it.items, 'لا توجد مواد')));
     } else if (tab === 'stock') {
       const s = (await GET('/api/inventory/stock')).stock;
