@@ -97,6 +97,29 @@ def items_update(iid):
     return jsonify({'ok': True})
 
 
+@bp.delete('/inventory/items/<int:iid>')
+@need('inventory', 'edit')
+def items_delete(iid):
+    it = own('inventory_items', iid, 'المادة')
+    if not it.get('active'):
+        raise ApiError('المادة محذوفة مسبقاً')
+    qty = qone('SELECT COALESCE(SUM(qty),0) qty FROM stock WHERE tenant_id=? AND item_id=?',
+               (T(), iid))['qty']
+    if abs(qty or 0) > 1e-9:
+        raise ApiError('لا يمكن حذف المادة لأن رصيدها بالمخزون غير صفر. صفّر رصيدها أولاً.')
+    used_recipe = qone('SELECT 1 FROM recipes WHERE item_id=? LIMIT 1', (iid,))
+    used_preparation = qone('SELECT 1 FROM preparation_recipe_items x JOIN preparation_recipes r ON r.id=x.recipe_id '
+                            'WHERE r.tenant_id=? AND x.item_id=? LIMIT 1', (T(), iid))
+    used_product = qone('SELECT 1 FROM products WHERE tenant_id=? AND item_id=? AND active=1 LIMIT 1', (T(), iid))
+    if used_recipe or used_preparation or used_product:
+        raise ApiError('لا يمكن حذف المادة لأنها مرتبطة بوصفة أو صنف جاهز. افصل ارتباطها أولاً.')
+    run('UPDATE inventory_items SET active=0 WHERE id=? AND tenant_id=?', (iid, T()))
+    run('DELETE FROM category_ingredient_templates WHERE tenant_id=? AND item_id=?', (T(), iid))
+    audit('item_archive', 'item', iid, old={'name': it['name'], 'active': it['active']},
+          new={'active': 0})
+    return jsonify({'ok': True, 'archived': True})
+
+
 @bp.get('/inventory/stock')
 @need('inventory', 'view')
 def stock_list():
