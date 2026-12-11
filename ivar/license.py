@@ -368,8 +368,11 @@ def gate():
     if c['state'] != 'active':
         raise ApiError(STATE_TEXT[c['state']], 402, license_required=True, license_state=c['state'])
     p = c['payload']
-    if path.startswith('/api/platform/'):       # managing other customers is the vendor's own tool, never part of a sold copy
-        raise ApiError('هذه الصفحة غير متاحة في هذه النسخة', 403)
+    if path.startswith('/api/platform/'):       # only the authenticated platform operator may manage customer copies
+        is_platform_operator = bool(getattr(g, 'user', None) and
+                                     qone('SELECT 1 FROM platform_operators WHERE user_id=?', (g.user['id'],)))
+        if not is_platform_operator:
+            raise ApiError('هذه الصفحة غير متاحة في هذه النسخة', 403)
     if p.get('srv') and not current_app.testing:
         last = c['row'].get('last_check_at')
         if not last or now_dt() - parse(last) > CHECK_EVERY:
