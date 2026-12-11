@@ -54,6 +54,10 @@ function p6ProductForm({product, cats, categoryId, onSaved}) {
   const recBox = h('div', {class: 'card'}, h('h3', {}, 'مواد التحضير والاستهلاك'), status);
   const drawRecipe = () => {
     clear(recBox).append(h('h3', {}, 'مواد التحضير والاستهلاك'), status);
+    if (p && p.prepared_in_batches) {
+      recBox.append(h('div', {class: 'small muted'}, 'هذا الصنف يُحضّر على دفعات. عدّل المواد الخام من قسم الوصفات والتحضير، والبيع يخصم القطعة الجاهزة فقط.'));
+      return;
+    }
     if (!can('inventory', 'view')) {
       recBox.append(h('div', {class: 'small muted'}, 'عرض وتعديل المكونات يحتاج صلاحية عرض المخزون.'));
       return;
@@ -88,7 +92,7 @@ function p6ProductForm({product, cats, categoryId, onSaved}) {
   const m = openForm(p ? 'تعديل الصنف' : 'إضافة صنف', fields, async v => {
     v.category_id = v.category_id === '' || v.category_id == null ? null : Number(v.category_id);
     if (v.cost === '' || v.cost == null) delete v.cost;
-    if (can('inventory', 'view')) v.recipe = recipe.filter(r => Number(r.qty) > 0).map(r => ({item_id: Number(r.item_id), qty: Number(r.qty)}));
+    if (can('inventory', 'view') && !(p && p.prepared_in_batches)) v.recipe = recipe.filter(r => Number(r.qty) > 0).map(r => ({item_id: Number(r.item_id), qty: Number(r.qty)}));
     const pid = p ? p.id : (await POST('/api/products', v)).id;
     if (p) await PATCH('/api/products/' + p.id, v);
     try { await photo.commit(pid); } catch (e) { toast('انحفظ الصنف لكن الصورة ما انرفعت: ' + e.message, 'err'); }
@@ -116,7 +120,7 @@ function p6ProductForm({product, cats, categoryId, onSaved}) {
       items = r.items || [];
       drawRecipe();
       if (!p && categoryId) assist('', categoryId);
-      else if (p && p.category_id && !recipeTouched) assist('', p.category_id);
+      else if (p && p.category_id && !recipeTouched && !p.prepared_in_batches) assist('', p.category_id);
       else if (!p && nameInput.value.trim()) assist(nameInput.value.trim(), '');
     }).catch(e => { status.textContent = 'تعذر تحميل مواد المخزون: ' + e.message; });
   } else drawRecipe();

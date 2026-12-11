@@ -25,6 +25,62 @@ page('inventory', {title: 'المخزون', icon: '📦', perm: ['inventory', 'v
       const a = await GET('/api/inventory/alerts');
       body.append(h('div', {class: 'card'}, h('h3', {}, 'تحت الحد الأدنى'), table([{t: 'المادة', k: 'name'}, {t: 'الكمية', f: r => num(r.qty, 2)}, {t: 'الحد', f: r => num(r.min_stock, 2)}], a.low, 'لا يوجد')),
         h('div', {class: 'card'}, h('h3', {}, 'تنتهي خلال 14 يوماً'), table([{t: 'المادة', k: 'name'}, {t: 'تاريخ الانتهاء', k: 'expiry'}], a.expiring, 'لا يوجد')));
+    } else if (tab === 'preparation') {
+      const [recipes, batches, products] = await Promise.all([
+        GET('/api/preparations/recipes'), GET('/api/preparations/batches'),
+        can('products', 'view') ? GET('/api/products') : Promise.resolve({products: []})
+      ]);
+      const rawItems = it.items.filter(x => x.kind === 'ingredient' || x.kind === 'supply');
+      function recipeForm(existing) {
+        if (!products.products.length || !rawItems.length) return toast('تحتاج أصنافاً ومواد خام في المخزون أولاً', 'err');
+        const lines = existing ? existing.items.map(x => ({item_id: x.item_id, qty: x.qty})) : [{item_id: rawItems[0].id, qty: 1}];
+        const box = h('div', {});
+        function drawLines() {
+          clear(box).append(h('h3', {}, 'المواد الخام لكل دفعة'), ...lines.map((line, i) => h('div', {class: 'row', style: 'margin:6px 0'},
+            h('div', {style: 'flex:2'}, h('select', {onchange: e => line.item_id = Number(e.target.value)},
+              rawItems.map(x => h('option', {value: x.id, selected: x.id === line.item_id}, x.name + ' (' + x.unit + ')')))),
+            h('div', {style: 'flex:1'}, h('input', {type: 'number', min: '0.0001', step: 'any', value: line.qty, dir: 'ltr',
+              oninput: e => line.qty = Number(e.target.value)})),
+            btn('حذف', () => { lines.splice(i, 1); drawLines(); }, 'sm'))),
+            btn('+ مادة خام', () => { lines.push({item_id: rawItems[0].id, qty: 1}); drawLines(); }, 'sm'));
+        }
+        drawLines();
+        const fields = [
+          sel('product_id', 'الصنف الجاهز للبيع', products.products.map(x => [x.id, x.name]), existing ? existing.product_id : products.products[0].id),
+          {name: 'yield_qty', label: 'عدد القطع الناتجة من دفعة واحدة', type: 'number', required: true, value: existing ? existing.yield_qty : 10}
+        ];
+        const m = openForm(existing ? 'تعديل وصفة التحضير' : 'وصفة تحضير جديدة', fields, async v => {
+          v.product_id = Number(v.product_id); v.yield_qty = Number(v.yield_qty);
+          v.items = lines.filter(x => x.qty > 0).map(x => ({item_id: x.item_id, qty: x.qty}));
+          await POST('/api/preparations/recipes', v);
+          toast('تم حفظ وصفة التحضير', 'ok'); reload('preparation');
+        });
+        m.el.querySelector('form').insertBefore(box, m.el.querySelector('form button[type=submit]'));
+      }
+      function prepareBatch(recipe) {
+        openForm('تحضير دفعة — ' + recipe.product_name, [
+          sel('warehouse_id', 'المخزن', whOpts, whOpts.length ? whOpts[0][0] : ''),
+          {name: 'batches', label: 'عدد الدفعات', type: 'number', required: true, value: 1}
+        ], async v => {
+          const result = await POST('/api/preparations/recipes/' + recipe.product_id + '/batches',
+            {warehouse_id: Number(v.warehouse_id), batches: Number(v.batches)});
+          toast('تم التحضير وإضافة ' + num(result.produced_qty, 2) + ' قطعة للمخزون الجاهز', 'ok');
+          reload('preparation');
+        });
+      }
+      body.append(h('div', {class: 'card'}, h('div', {class: 'row sb'}, h('h3', {}, 'وصفات التحضير'),
+        can('inventory', 'edit') && can('products', 'view') ? btn('+ وصفة تحضير', () => recipeForm(null), 'sm pri') : null),
+        table([{t: 'الصنف', k: 'product_name'}, {t: 'الناتج/دفعة', f: r => num(r.yield_qty, 2) + ' قطعة'},
+          {t: 'المواد الخام', f: r => r.items.map(x => x.name + ' × ' + num(x.qty, 2) + ' ' + x.unit).join('، ')},
+          {t: 'مخزون المنتج الجاهز', k: 'output_item_name'},
+          {t: '', f: r => h('div', {class: 'row'},
+            can('inventory', 'edit') ? btn('تحضير دفعة', () => prepareBatch(r), 'sm ok') : null,
+            can('inventory', 'edit') && can('products', 'view') ? btn('تعديل', () => recipeForm(r), 'sm') : null)}],
+        recipes.recipes, 'لا توجد وصفات تحضير بعد.'))));
+      body.append(h('div', {class: 'card'}, h('h3', {}, 'سجل التحضير'), table([
+        {t: 'التاريخ', f: r => fdt(r.created_at)}, {t: 'الصنف', k: 'product_name'}, {t: 'الدفعات', k: 'batch_count'},
+        {t: 'الناتج', f: r => num(r.produced_qty, 2) + ' قطعة'}, {t: 'المخزن', k: 'warehouse_name'}, {t: 'بواسطة', k: 'user_name'}
+      ], batches.batches, 'لا توجد عمليات تحضير بعد.')));
     }
   }
   const ops = [];
@@ -40,7 +96,7 @@ page('inventory', {title: 'المخزون', icon: '📦', perm: ['inventory', 'v
       async v => { await POST('/api/inventory/transfer', v); reload('stock'); }), 'sm'));
   if (can('inventory', 'configure')) ops.push(btn('+ مخزن', () => openForm('مخزن جديد', [{name: 'name', label: 'الاسم', required: true}], async v => { await POST('/api/warehouses', v); reload('items'); }), 'sm'));
   clear(root).append(h('h1', {}, 'المخزون'), h('div', {class: 'row'}, ops), h('div', {style: 'height:8px'}),
-    tabs([['items', 'المواد'], ['stock', 'حسب المخزن'], ['moves', 'الحركات'], ['alerts', 'التنبيهات']], tab, reload), body);
+    tabs([['items', 'المواد'], ['stock', 'حسب المخزن'], ['moves', 'الحركات'], ['alerts', 'التنبيهات'], ['preparation', 'الوصفات والتحضير']], tab, reload), body);
   await draw();
 }});
 
