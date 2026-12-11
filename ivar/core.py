@@ -558,7 +558,7 @@ def go_link(kind, token):
         return None
     digest = hashlib.sha256(token.encode()).hexdigest()
     token_kind = {'reset': 'password_reset', 'verify': 'email_verify',
-                  'confirm-email': 'email_change'}.get(kind, kind)
+                  'confirm-email': 'email_change', 'owner-setup': 'owner_setup'}.get(kind, kind)
     customer = qone(
         "SELECT tenants.slug FROM email_tokens "
         "JOIN users ON users.id=email_tokens.user_id "
