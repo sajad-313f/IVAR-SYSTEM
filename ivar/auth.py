@@ -154,6 +154,8 @@ def login():
     u = chosen
     if u['status'] != 'active':
         raise ApiError('هذا الحساب غير نشط: ' + STATUSES.get(u['status'], ''), 403)
+    if u['role'] == 'owner' and u['must_change_password']:
+        raise ApiError('أكمل تأكيد بريدك وإنشاء كلمة المرور من الرسالة المرسلة إليك أولاً', 403)
     if u['tenant_id']:
         t = qone('SELECT status FROM tenants WHERE id=?', (u['tenant_id'],))
         if t and t['status'] != 'active':
@@ -290,10 +292,28 @@ def email_confirm():
 @bp.post('/account/email/verify')
 def email_verify():
     t = use_token(body().get('token'), 'email_verify')
-    run('UPDATE users SET email_verified=1 WHERE id=?', (t['user_id'],))
-    u = qone('SELECT tenant_id FROM users WHERE id=?', (t['user_id'],))
-    audit('email_verified', 'user', t['user_id'], user_id=t['user_id'], tenant_id=u['tenant_id'])
-    return jsonify({'ok': True})
+    u = qone('SELECT id,tenant_id,role,email,full_name,must_change_password FROM users WHERE id=?', (t['user_id'],))
+    route_tenant_id = getattr(g, 'route_tenant_id', None)
+    if not u or (route_tenant_id is not None and u['tenant_id'] != route_tenant_id):
+        raise ApiError('رابط التأكيد لا يخص هذه النسخة', 403)
+    run('UPDATE users SET email_verified=1 WHERE id=?', (u['id'],))
+    setup_sent = False
+    setup_link = None
+    setup_required = bool(u['role'] == 'owner' and u['must_change_password'])
+    if setup_required:
+        # Email ownership is proven first; only then issue the one-time password-creation link.
+        run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind='password_reset' AND used_at IS NULL",
+            (now(), u['id']))
+        reset_token = make_token(u['id'], 'password_reset', hours=72)
+        setup_sent, setup_link = send_link_email(
+            u['email'], f'{system_name()} — إنشاء كلمة مرور حسابك',
+            f'تم تأكيد بريدك بنجاح، {u["full_name"]}. اضغط الرابط لإنشاء كلمة مرورك الخاصة.',
+            'إنشاء كلمة المرور', 'reset', reset_token,
+            'الرابط صالح 72 ساعة ويعمل مرة واحدة فقط.')
+    audit('email_verified', 'user', u['id'], user_id=u['id'], tenant_id=u['tenant_id'])
+    return jsonify({'ok': True, 'password_setup_required': setup_required,
+                    'password_setup_sent': bool(setup_sent),
+                    'password_setup_link': None if setup_sent else setup_link})
 
 
 @bp.post('/account/email/resend')
@@ -358,6 +378,8 @@ def reset():
     route_tenant_id = getattr(g, 'route_tenant_id', None)
     if route_tenant_id is not None and u['tenant_id'] != route_tenant_id:
         raise ApiError('رابط إعادة التعيين لا يخص هذه النسخة', 403)
+    if u['role'] == 'owner' and not u['email_verified']:
+        raise ApiError('أكد بريدك الإلكتروني أولاً قبل إنشاء كلمة المرور', 403)
     validate_password(d.get('new_password'), u['tenant_id'], u['role'])
     run('UPDATE users SET password_hash=?,must_change_password=0,failed_logins=0,locked_until=NULL '
         'WHERE id=?', (hash_pw(d['new_password']), u['id']))
