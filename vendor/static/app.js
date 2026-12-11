@@ -71,7 +71,7 @@ function featureBox(st, selected) {            // selected: null = every module,
 
 function codeBox(res, venue) {
   const ta = h('textarea', { readonly: true, rows: 5 }); ta.value = res.code;
-  const sys = res.brand || st0.default_brand || 'IVAR GAMING';
+  const sys = res.brand || venue || 'اسم الصالة';
   const msg = res.update ? `كود تحديث نظام ${sys}${venue ? ' لصالة ' + venue : ''}:\n${res.code}\n\nالصقه بالنظام: الترخيص ← تحديث الميزات بكود ← تطبيق.`
     : `كود تفعيل نظام ${sys}${venue ? ' لصالة ' + venue : ''}:\n${res.code}`;
   return h('div', { class: 'card code' }, h('h2', {}, 'الكود جاهز'),
@@ -82,12 +82,12 @@ function codeBox(res, venue) {
 
 function issueView(box, st) {
   const fb = featureBox(st, null);
-  const f = { venue: h('input', { maxlength: 80 }), owner: h('input', { maxlength: 80 }), device: h('input', { class: 'ltr', placeholder: 'ABCD-1234-EF56-7890', autocapitalize: 'characters' }), phone: h('input', { type: 'tel' }), note: h('input', {}), brand: h('input', { maxlength: 40, placeholder: 'اتركه فارغ ليبقى ' + (st.default_brand || 'IVAR GAMING') }) };
+  const f = { venue: h('input', { maxlength: 80 }), owner: h('input', { maxlength: 80 }), device: h('input', { class: 'ltr', placeholder: 'ABCD-1234-EF56-7890', autocapitalize: 'characters' }), phone: h('input', { type: 'tel' }), note: h('input', {}), brand: h('input', { maxlength: 40, placeholder: 'اتركه فارغاً لاعتماد اسم الصالة تلقائياً' }) };
   const out = h('div', {});
   clear(box).append(h('div', { class: 'card' }, h('h2', {}, 'إصدار كود لزبون جديد'),
     h('p', { class: 'muted small' }, 'الزبون يفتح النظام عنده، تطلع له شاشة التفعيل بـ«رمز الجهاز». ينسخه ويرسله لك. اكتب هنا الاسم الحقيقي للقاعة والمالك: الكود يتسجّل بهالأسماء فقط.'),
     field('اسم القاعة', f.venue), field('اسم المالك (كما يكتبه بالنظام)', f.owner), field('رمز الجهاز (من شاشة التفعيل عند الزبون)', f.device),
-    field('اسم النظام عند هذا الزبون (اختياري، يطلع بدل IVAR GAMING)', f.brand), field('المميزات اللي يستلمها', fb.el),
+    field('اسم النظام عند هذا الزبون (اختياري؛ الافتراضي اسم الصالة)', f.brand), field('المميزات اللي يستلمها', fb.el),
     field('هاتف الزبون (للسجل، اختياري)', f.phone), field('ملاحظة (اختياري)', f.note),
     h('button', { class: 'block', onclick: () => act(async () => {
       const v = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
@@ -107,7 +107,7 @@ function listView(box, st) {
       box.append(h('div', { class: 'card' },
         h('div', { class: 'row' }, h('b', {}, l.venue), h('span', { class: 'badge ' + (ok ? 'ok' : 'bad') }, ok ? 'فعّال' : 'ملغي'), h('span', { class: 'badge' }, 'إصدار ' + l.gen)),
         h('dl', { class: 'kv' }, h('dt', {}, 'المالك'), h('dd', {}, l.owner), h('dt', {}, 'رقم الترخيص'), h('dd', { class: 'ltr' }, l.lid), h('dt', {}, 'الجهاز الحالي'), h('dd', { class: 'ltr' }, l.device),
-          h('dt', {}, 'اسم النظام'), h('dd', {}, l.brand || st.default_brand), h('dt', {}, 'المميزات'), h('dd', {}, l.features ? l.features.length + ' ميزة' : 'كلها'),
+          h('dt', {}, 'اسم النظام'), h('dd', {}, l.brand || l.venue), h('dt', {}, 'المميزات'), h('dd', {}, l.features ? l.features.length + ' ميزة' : 'كلها'),
           h('dt', {}, 'آخر إصدار'), h('dd', {}, dt(l.issued_at)), l.phone ? [h('dt', {}, 'الهاتف'), h('dd', {}, l.phone)] : null, !ok ? [h('dt', {}, 'سبب الإلغاء'), h('dd', {}, l.revoked_reason || '')] : null),
         h('div', { class: 'row' }, h('button', { class: 'sec', onclick: () => showDetail(l, detail) }, 'الكود والسجل'),
           ok ? h('button', { onclick: () => updateForm(l, detail, st) }, 'تعديل الاسم والمميزات') : null,
@@ -129,7 +129,7 @@ async function showDetail(l, box) {
 }
 
 function updateForm(l, box, st) {
-  const brand = h('input', { maxlength: 40, value: l.brand || '', placeholder: 'اتركه فارغ ليبقى ' + (st.default_brand || 'IVAR GAMING') }), fb = featureBox(st, l.features), out = h('div', {});
+  const brand = h('input', { maxlength: 40, value: l.brand || l.venue || '', placeholder: 'اسم الصالة إذا لم ترد اسماً مختلفاً' }), fb = featureBox(st, l.features), out = h('div', {});
   clear(box).append(h('div', { class: 'code' },
     h('div', { class: 'note' }, 'تصدر كود تحديث لنفس جهاز الزبون: يلصقه بصفحة «الترخيص» عنده فتتغير الميزات والاسم، وبياناته ما تتأثر. الكود القديم يبطل مفعوله (الأحدث يغلب).'),
     field('اسم النظام عند الزبون', brand), field('المميزات', fb.el),
