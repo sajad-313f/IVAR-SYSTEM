@@ -48,6 +48,8 @@ start_main() {
     stop_gracefully '[g]unicorn wsgi:app' "IVAR" || return 1        # running but not answering: replace it, never keep two
   fi
   export IVAR_SETUP_TOKEN="$(cat instance/SETUP_TOKEN.txt)"
+  # The Codespaces test copy must expose the activation flow; do not inherit a stale off override.
+  export IVAR_LICENSE=on
   export IVAR_TRUST_PROXY=1
   local cmd=(.venv/bin/gunicorn wsgi:app --bind 0.0.0.0:"$PORT" --workers 1 --threads 8 --timeout 60 --access-logfile -)
   setsid nohup "${cmd[@]}" > instance/server.log 2>&1 < /dev/null 9>&- &
