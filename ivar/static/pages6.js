@@ -203,6 +203,15 @@ function p6ReportEl(rep, paper) {
   out.push(row('إجمالي المبيعات (كل الطرق)', num(mo.sales_all_methods, 0)));
   if (mo.returns_total) out.push(row(`المرتجعات (${mo.returns_count}) — تنقص`, num(mo.returns_total, 0)));
   out.push(row('صافي الدخل', money(mo.net_income), 'rc-t'), row('عدد الفواتير', num(mo.orders, 0)), row('متوسط الفاتورة', num(mo.avg_invoice, 0)), h('hr'));
+  out.push(head('تفاصيل الفواتير والمدفوعات'));
+  (rep.invoices || []).forEach(x => out.push(h('div', {class: 'rp-sub'}, `فاتورة ${x.number} • ${x.cashier} • ${ftime(x.at)} • ${num(x.amount, 0)} د.ع${x.discount ? ' • خصم ' + num(x.discount, 0) : ''}${x.reason ? ' • ' + x.reason : ''}`)));
+  if (!(rep.invoices || []).length) out.push(h('div', {class: 'rp-sub'}, 'لا توجد فواتير مكتملة.'));
+  (rep.payments_detail || []).forEach(x => out.push(h('div', {class: 'rp-sub'}, `دفعة ${x.number} • ${METHODS[x.method] || x.method} • ${num(x.amount, 0)} د.ع • ${x.by} • ${ftime(x.at)}`)));
+  if ((rep.payments_detail || []).length) out.push(h('hr'));
+  out.push(head('تفاصيل المرتجعات وأسبابها'));
+  (rep.returns_detail || []).forEach(x => out.push(h('div', {class: 'rp-sub'}, `فاتورة ${x.number} • ${num(x.amount, 0)} د.ع • ${METHODS[x.method] || x.method} • ${x.by} • ${ftime(x.at)} • ${x.reason}`)));
+  if (!(rep.returns_detail || []).length) out.push(h('div', {class: 'rp-sub'}, 'لا توجد مرتجعات.'));
+  out.push(h('hr'));
   // till purchases
   out.push(head('المشتريات المأخوذة من الدخل'));
   if (!rep.till.list.length) out.push(h('div', {class: 'rc-c'}, 'لا توجد مشتريات'));
@@ -215,7 +224,7 @@ function p6ReportEl(rep, paper) {
   out.push(head('الخصومات'), row('عدد الفواتير المخصومة', num(d.count, 0)), row('مجموع الخصومات', num(d.total, 0)));
   if (d.points_total) out.push(row('خصم نقاط الولاء', num(d.points_total, 0)));
   d.by_user.forEach(u => out.push(row('• ' + u.user, `${u.count} × = ${num(u.total, 0)}`)));
-  d.list.slice(0, 8).forEach(x => out.push(h('div', {class: 'rp-sub'}, `${x.number}: ${num(x.amount, 0)} — ${x.by}${x.reason ? ' — ' + x.reason : ''}`)));
+  d.list.forEach(x => out.push(h('div', {class: 'rp-sub'}, `${x.number}: ${num(x.amount, 0)} — ${x.by}${x.reason ? ' — ' + x.reason : ''}`)));
   out.push(h('hr'));
   const offers = rep.offers || {count: 0, savings: 0, known_customers: 0, items: []};
   out.push(head('العروض الترويجية'), row('مرات استخدام العروض', num(offers.count, 0)), row('عدد الزبائن المعروفين', num(offers.known_customers, 0)), row('إجمالي التوفير من العروض', num(offers.savings, 0)));
