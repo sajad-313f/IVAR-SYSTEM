@@ -162,7 +162,7 @@ def _pubkey_raw():
 # Nothing was removed: the checks, the activation screen, the vendor console and the tests are all still here.
 # To bring the feature back set LICENSING_SUSPENDED = False below, or start the server with IVAR_LICENSE=on
 # (IVAR_LICENSE=off suspends it again). A copy that holds a vendor public key is then locked until it is activated.
-LICENSING_SUSPENDED = True
+LICENSING_SUSPENDED = False
 
 
 def suspended():
