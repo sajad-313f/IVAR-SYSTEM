@@ -360,7 +360,7 @@ def revoke_one(sid):
 def owner_account_setup():
     """One-time customer invitation: verify the email and let its owner choose a password in one step."""
     d = body()
-    token = use_token(d.get('token'), 'owner_setup')
+    token = use_token(d.get('token'), 'email_verify')
     u = qone('SELECT * FROM users WHERE id=?', (token['user_id'],))
     route_tenant_id = getattr(g, 'route_tenant_id', None)
     if not u or u['role'] != 'owner' or not u['tenant_id']:
@@ -375,7 +375,7 @@ def owner_account_setup():
     validate_password(d.get('new_password'), u['tenant_id'], 'owner')
     run('UPDATE users SET email_verified=1,password_hash=?,must_change_password=0,failed_logins=0,locked_until=NULL WHERE id=?',
         (hash_pw(d['new_password']), u['id']))
-    run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind IN ('owner_setup','email_verify','password_reset') AND used_at IS NULL",
+    run("UPDATE email_tokens SET used_at=? WHERE user_id=? AND kind IN ('email_verify','password_reset') AND used_at IS NULL",
         (now(), u['id']))
     revoke_user_sessions(u['id'])
     audit('owner_account_setup', 'user', u['id'], new={'email_verified': True}, user_id=u['id'], tenant_id=u['tenant_id'])
