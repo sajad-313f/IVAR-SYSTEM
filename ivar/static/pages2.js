@@ -19,7 +19,7 @@ page('inventory', {title: 'المخزون', icon: '📦', perm: ['inventory', 'v
           if (!confirm('تأكيد حذف المادة «' + r.name + '»؟ ستُخفى من المواد النشطة مع الاحتفاظ بسجل حركاتها.')) return;
           try { await DEL('/api/inventory/items/' + r.id); toast('تم حذف المادة من قائمة المواد النشطة', 'ok'); reload('items'); }
           catch (e) { fail(e); }
-        }, 'sm danger')) : ''});
+        }, 'sm bad')) : ''});
       body.append(h('div', {class: 'card'}, table(cols, it.items, 'لا توجد مواد')));
     } else if (tab === 'stock') {
       const s = (await GET('/api/inventory/stock')).stock;
