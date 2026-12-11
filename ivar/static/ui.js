@@ -44,8 +44,8 @@ async function api(method, url, data) {
   else if (data !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(data); }
   let r;
   try { r = await fetch(url, o); } catch (e) { throw new Error('تعذر الاتصال بالخادم. تحقق من الإنترنت.'); }
-  let j = null;
-  try { j = await r.json(); } catch (e) { /* non-json */ }
+  let j = null, raw = '';
+  try { raw = await r.text(); j = raw ? JSON.parse(raw) : null; } catch (e) { /* non-JSON response */ }
   if (!r.ok) {
     if (r.status === 403 && previewToken && j && (String(j.error || '').includes('انتهت صلاحية المعاينة') || String(j.error || '').includes('رمز المعاينة غير صالح'))) {
       sessionStorage.removeItem('ivar_preview_token');
@@ -53,7 +53,8 @@ async function api(method, url, data) {
     }
     if (r.status === 401 && state.user) { state.user = null; state.csrf = null; location.hash = '#/login'; }
     if (r.status === 402 && j && j.license_required) setTimeout(() => location.reload(), 300);     // the copy lost its activation (moved / cancelled): back to the activation screen
-    const err = new Error((j && j.error) || 'حدث خطأ'); err.status = r.status; throw err;
+    const fallback = raw ? 'استجابة غير مفهومة من الخادم (HTTP ' + r.status + ')' : 'الخادم لم يرجع تفاصيل الخطأ (HTTP ' + r.status + ')';
+    const err = new Error((j && j.error) || fallback); err.status = r.status; throw err;
   }
   return j;
 }
