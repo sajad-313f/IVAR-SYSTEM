@@ -11,7 +11,7 @@ from flask import Blueprint, current_app, g, jsonify, request
 from datetime import datetime, timedelta
 
 from . import printing
-from .core import (ApiError, T, audit, body, client_ip, commit, get_db, has, iso, local_now, need, now, now_dt, own,
+from .core import (ApiError, T, audit, body, check_pw, client_ip, commit, get_db, has, hash_pw, iso, local_now, need, now, now_dt, own,
                    parse, qall, qone, rate_limit, require_feature, require_tenant_feature, run, setting, to_int, to_num, today_local)
 
 bp = Blueprint('ops', __name__, url_prefix='/api')
@@ -1275,9 +1275,22 @@ def orders_create():
 
 
 def _need_cancel_right():
-    """Taking an item off the bill or cancelling an order is the manager's call (pos.approve). Employees and cashiers only add."""
-    if not has('pos', 'approve'):
-        raise ApiError('إلغاء أي صنف أو طلب من الفاتورة يكون من المدير فقط. ناده يدخل حسابه ويلغيه.', 403)
+    """Cancellation is manager-approved or explicitly granted to this staff account by the lounge manager."""
+    granted = qone('SELECT 1 FROM order_cancel_permissions WHERE tenant_id=? AND user_id=?', (T(), g.user['id']))
+    if not has('pos', 'approve') and not granted:
+        raise ApiError('ما عندك صلاحية إلغاء الطلب. اطلب من المدير تفعيلها لحسابك.', 403)
+
+
+def _check_cancel_pin(value=None):
+    d = request.get_json(silent=True) if request.is_json else {}
+    pin = str(value if value is not None else (d or {}).get('pin') or '')
+    row = qone('SELECT pin_hash FROM register_security WHERE tenant_id=?', (T(),))
+    if not row or not row.get('pin_hash'):
+        raise ApiError('المدير لازم يعيّن رمز إلغاء الطلبات من إعدادات الصندوق أولاً', 409)
+    rate_limit('cancel-pin:%s:%s' % (T(), g.user['id']), 8, 300)
+    if not check_pw(pin, row['pin_hash']):
+        audit('order_cancel_pin_failed', 'register', None, reason='رمز إلغاء غير صحيح')
+        raise ApiError('رمز الإلغاء غير صحيح', 403)
 
 
 def _cancel_reason():
@@ -1335,6 +1348,7 @@ def order_item_qty(oid, iid):
     if q < it['qty']:       # lowering a line is cancelling part of it: manager only, with a reason
         _need_cancel_right()
         reason = _cancel_reason()
+        _check_cancel_pin()
     run('UPDATE order_items SET qty=? WHERE id=?', (q, iid))
     recalc(oid)
     audit('order_item_qty', 'order', oid, old={'name': it['name'], 'qty': it['qty']}, new={'qty': q}, reason=reason)
@@ -1352,6 +1366,7 @@ def order_remove_item(oid, iid):
         raise ApiError('لا يمكن حذف بند الجلسة؛ ألغِ الطلب أو عدّل الجلسة')
     _need_cancel_right()
     reason = _cancel_reason()
+    _check_cancel_pin()
     run('DELETE FROM order_items WHERE id=?', (iid,))
     recalc(oid)
     audit('order_item_remove', 'order', oid, old={'name': it['name'], 'qty': it['qty'], 'price': it['price']}, reason=reason)
@@ -1374,11 +1389,32 @@ def order_discount(oid):
         raise ApiError('الخصم أكبر من المجموع')
     if o['subtotal'] and amt * 100 / o['subtotal'] > limit and not has('pos', 'approve'):
         raise ApiError(f'الخصم يتجاوز {limit:g}% ويحتاج صلاحية اعتماد', 403)
-    run('UPDATE orders SET discount=?,discount_reason=?,approved_by=? WHERE id=?',
+    run('UPDATE orders SET discount=?,discount_reason=?,approved_by=?,offer_id=NULL WHERE id=?',
         (amt, reason, g.user['id'] if amt else None, oid))
+    run('DELETE FROM offer_usages WHERE order_id=?', (oid,))
     recalc(oid)
     audit('order_discount', 'order', oid, old={'discount': o['discount']}, new={'discount': amt}, reason=reason)
     return jsonify({'ok': True})
+
+
+@bp.post('/orders/<int:oid>/offer')
+@need('checkout', 'create')
+def order_apply_offer(oid):
+    o = _order(oid, ('open',))
+    offer = own('offers', to_int(body().get('offer_id'), 'العرض', 1), 'العرض', "AND status='published'")
+    recalc(oid)
+    o = _order(oid)
+    if offer['price'] > o['subtotal']:
+        raise ApiError('سعر العرض أعلى من مجموع الطلب؛ أضف أصناف العرض أولاً أو اختر عرضاً مناسباً')
+    discount = o['subtotal'] - offer['price']
+    run('UPDATE orders SET discount=?,discount_reason=?,approved_by=?,offer_id=? WHERE id=?',
+        (discount, 'العرض: ' + offer['name'], g.user['id'], offer['id'], oid))
+    recalc(oid)
+    run('INSERT INTO offer_usages(tenant_id,offer_id,order_id,user_id,discount_amount,created_at) VALUES(?,?,?,?,?,?) '
+        'ON CONFLICT(order_id) DO UPDATE SET offer_id=excluded.offer_id,user_id=excluded.user_id,discount_amount=excluded.discount_amount,created_at=excluded.created_at',
+        (T(), offer['id'], oid, g.user['id'], discount, now()))
+    audit('offer_apply', 'order', oid, new={'offer_id': offer['id'], 'discount': discount}, reason=offer['name'])
+    return jsonify({'ok': True, 'discount': discount, 'offer': offer['name']})
 
 
 @bp.post('/orders/<int:oid>/customer')
@@ -1576,6 +1612,7 @@ def order_cancel(oid):
     _need_cancel_right()
     o = _order(oid, ('open', 'cancel_requested', 'pending_review'))
     reason = _cancel_reason()
+    _check_cancel_pin()
     if qone('SELECT 1 FROM payments WHERE order_id=?', (oid,)):
         raise ApiError('الطلب فيه دفعات؛ استخدم المرتجعات')
     if qone("SELECT 1 FROM game_sessions WHERE order_id=? AND status!='ended'", (oid,)):
@@ -1590,6 +1627,8 @@ def order_cancel(oid):
 def order_cancel_decision(oid):
     o = _order(oid, ('cancel_requested',))
     if body().get('approve'):
+        _need_cancel_right()
+        _check_cancel_pin()
         run("UPDATE orders SET status='cancelled',approved_by=? WHERE id=?", (g.user['id'], oid))
         audit('order_cancel_approved', 'order', oid, reason=o['cancel_reason'])
     else:
@@ -1607,9 +1646,14 @@ def order_accept(oid):
         run("UPDATE orders SET status='open',user_id=? WHERE id=?", (g.user['id'], oid))
         audit('qr_order_accept', 'order', oid)
     else:
+        _need_cancel_right()
+        reason = clean(d.get('reason'), 200)
+        if len(reason) < 3:
+            raise ApiError('سبب رفض طلب QR مطلوب')
+        _check_cancel_pin()
         run("UPDATE orders SET status='cancelled',cancel_reason=?,approved_by=? WHERE id=?",
-            ('رُفض من الموظف', g.user['id'], oid))
-        audit('qr_order_reject', 'order', oid)
+            (reason, g.user['id'], oid))
+        audit('qr_order_reject', 'order', oid, reason=reason)
     return jsonify({'ok': True})
 
 
@@ -1672,12 +1716,69 @@ def register_open():
     return jsonify({'id': rid})
 
 
+def _cancel_manager():
+    if g.user['role'] not in ('owner', 'manager', 'developer_super_admin'):
+        raise ApiError('إعدادات الإلغاء للمدير فقط', 403)
+
+
+@bp.get('/register/cancel-security')
+@need('checkout', 'view')
+def register_cancel_security():
+    _cancel_manager()
+    pin = qone('SELECT 1 FROM register_security WHERE tenant_id=? AND pin_hash IS NOT NULL', (T(),))
+    users = qall("SELECT id,full_name,job FROM users WHERE tenant_id=? AND role='employee' AND status='active' ORDER BY full_name", (T(),))
+    granted = {r['user_id'] for r in qall('SELECT user_id FROM order_cancel_permissions WHERE tenant_id=?', (T(),))}
+    return jsonify({'pin_configured': bool(pin), 'users': [{'id': u['id'], 'name': u['full_name'], 'job': u['job'], 'can_cancel': u['id'] in granted} for u in users]})
+
+
+@bp.put('/register/cancel-pin')
+@need('checkout', 'create')
+def register_cancel_pin():
+    _cancel_manager()
+    pin = str(body().get('pin') or '')
+    if not pin.isdigit() or not 4 <= len(pin) <= 12:
+        raise ApiError('رمز الإلغاء يجب أن يكون من 4 إلى 12 رقماً')
+    run('INSERT INTO register_security(tenant_id,pin_hash,updated_by,updated_at) VALUES(?,?,?,?) '
+        'ON CONFLICT(tenant_id) DO UPDATE SET pin_hash=excluded.pin_hash,updated_by=excluded.updated_by,updated_at=excluded.updated_at',
+        (T(), hash_pw(pin), g.user['id'], now()))
+    audit('cancel_pin_changed', 'register', None)
+    return jsonify({'ok': True, 'pin_configured': True})
+
+
+@bp.put('/register/cancel-permissions/<int:uid>')
+@need('checkout', 'create')
+def register_cancel_permission(uid):
+    _cancel_manager()
+    user = qone("SELECT id,full_name,role,status FROM users WHERE id=? AND tenant_id=?", (uid, T()))
+    if not user or user['role'] != 'employee' or user['status'] != 'active':
+        raise ApiError('الحساب غير موجود أو ليس حساب موظف/كاشير نشطاً')
+    enabled = bool(body().get('enabled'))
+    if enabled:
+        run('INSERT OR IGNORE INTO order_cancel_permissions(tenant_id,user_id,granted_by,created_at) VALUES(?,?,?,?)', (T(), uid, g.user['id'], now()))
+    else:
+        run('DELETE FROM order_cancel_permissions WHERE tenant_id=? AND user_id=?', (T(), uid))
+    audit('cancel_permission_set', 'user', uid, new={'enabled': enabled})
+    return jsonify({'ok': True, 'enabled': enabled})
+
+
+@bp.get('/register/open-orders')
+@need('checkout', 'view')
+def register_open_orders():
+    rows = qall("SELECT o.id,o.number,o.status,o.total,o.created_at,o.source,u.full_name cashier,d.name device_name FROM orders o "
+                "LEFT JOIN users u ON u.id=o.user_id LEFT JOIN devices d ON d.id=o.device_id "
+                "WHERE o.tenant_id=? AND o.status IN ('open','cancel_requested','pending_review') ORDER BY o.created_at", (T(),))
+    return jsonify({'orders': rows})
+
+
 @bp.post('/register/close')
 @need('checkout', 'create')
 def register_close():
     reg = qone("SELECT * FROM cash_registers WHERE tenant_id=? AND user_id=? AND status='open'", (T(), g.user['id']))
     if not reg:
         raise ApiError('لا يوجد صندوق مفتوح')
+    blockers = qall("SELECT id,number,status,total FROM orders WHERE tenant_id=? AND status IN ('open','cancel_requested','pending_review') ORDER BY created_at", (T(),))
+    if blockers:
+        raise ApiError('لا يمكن إغلاق الصندوق قبل حسم جميع الطلبات المفتوحة. ألغِ كل طلب على حدة بسبب ورمز الإلغاء أو أكمل دفعه.', 409, open_orders=blockers, open_count=len(blockers))
     d = body()
     counted = to_int(d.get('counted_amount'), 'المبلغ المعدود', 0)
     note = clean(d.get('note'), 200) or None
@@ -1686,7 +1787,12 @@ def register_close():
     run("UPDATE cash_registers SET status='closed',closed_at=?,counted_amount=?,expected_amount=?,diff=?,note=? WHERE id=?",
         (now(), counted, t['expected'], diff, note, reg['id']))
     audit('register_close', 'register', reg['id'], new={'expected': t['expected'], 'counted': counted, 'diff': diff, 'till_out': t['till_out']})
-    return jsonify({'expected': t['expected'], 'counted': counted, 'diff': diff, 'till_out': t['till_out']})
+    closed_reg = qone('SELECT * FROM cash_registers WHERE id=? AND tenant_id=?', (reg['id'], T()))
+    from .till import _report
+    report = _report([closed_reg], {'type': 'shift', 'id': reg['id']})
+    run('INSERT INTO shift_reports(tenant_id,register_id,report_json,created_at) VALUES(?,?,?,?) ON CONFLICT(register_id) DO UPDATE SET report_json=excluded.report_json,created_at=excluded.created_at',
+        (T(), reg['id'], json.dumps(report, ensure_ascii=False), now()))
+    return jsonify({'expected': t['expected'], 'counted': counted, 'diff': diff, 'till_out': t['till_out'], 'report': report, 'report_saved': True})
 
 
 # ================================================================ printers
