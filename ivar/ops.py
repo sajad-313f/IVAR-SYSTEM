@@ -1358,9 +1358,7 @@ def order_item_qty(oid, iid):
     return jsonify({'ok': True})
 
 
-@bp.delete('/orders/<int:oid>/items/<int:iid>')
-@need('pos', 'create')
-def order_remove_item(oid, iid):
+def _remove_order_item(oid, iid):
     _order(oid, ('open',))
     it = qone('SELECT * FROM order_items WHERE id=? AND order_id=?', (iid, oid))
     if not it:
@@ -1374,6 +1372,19 @@ def order_remove_item(oid, iid):
     recalc(oid)
     audit('order_item_remove', 'order', oid, old={'name': it['name'], 'qty': it['qty'], 'price': it['price']}, reason=reason)
     return jsonify({'ok': True})
+
+
+@bp.delete('/orders/<int:oid>/items/<int:iid>')
+@need('pos', 'create')
+def order_remove_item(oid, iid):
+    return _remove_order_item(oid, iid)
+
+
+@bp.post('/orders/<int:oid>/items/<int:iid>/remove')
+@need('pos', 'create')
+def order_remove_item_secure(oid, iid):
+    # JSON body keeps the cancellation PIN out of URL/access logs.
+    return _remove_order_item(oid, iid)
 
 
 @bp.post('/orders/<int:oid>/discount')
