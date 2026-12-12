@@ -632,10 +632,13 @@ def email_page(paragraphs, button=None, url=None, note='', heading=None):
     body = ''.join(f'<p style="font-size:16px;line-height:1.9;margin:0 0 14px;color:#1b1f3b">{e(str(p)).replace(chr(10), "<br>")}</p>' for p in paras)
     btn = ''
     if button and url:
-        btn = (f'<p style="text-align:center;margin:22px 0"><a href="{e(url)}" style="display:inline-block;background:#7c3aed;color:#ffffff;'
-               f'padding:14px 34px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:16px">{e(button)}</a></p>'
-               f'<p style="font-size:13px;color:#555;margin:0 0 6px">إذا الزر ما اشتغل، انسخ الرابط التالي وافتحه بالمتصفح:</p>'
-               f'<p dir="ltr" style="font-size:12px;word-break:break-all;text-align:left;margin:0 0 16px"><a href="{e(url)}">{e(url)}</a></p>')
+        # a "bulletproof" button: the whole coloured box is the link (a bare padded <a> only reacts on its text in some mail apps)
+        btn = (f'<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:22px auto"><tr>'
+               f'<td align="center" bgcolor="#7c3aed" style="background:#7c3aed;border-radius:10px">'
+               f'<a href="{e(url)}" target="_blank" style="display:block;background:#7c3aed;color:#ffffff;padding:15px 38px;border-radius:10px;'
+               f'text-decoration:none;font-weight:bold;font-size:17px;line-height:1.4;mso-padding-alt:0">{e(button)}</a></td></tr></table>'
+               f'<p style="font-size:13px;color:#555;margin:0 0 6px">إذا الزر ما اشتغل أو فتح داخل تطبيق البريد ولم يعمل، انسخ الرابط التالي وافتحه بالمتصفح (Safari أو Chrome):</p>'
+               f'<p dir="ltr" style="font-size:12px;word-break:break-all;text-align:left;margin:0 0 16px"><a href="{e(url)}" target="_blank">{e(url)}</a></p>')
     note_html = f'<p style="font-size:12px;color:#777;margin:0 0 12px">{e(note)}</p>' if note else ''
     page = (f'<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;padding:18px;background:#eef0f7;font-family:Tahoma,Arial,sans-serif">'
             f'<div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;text-align:right;direction:rtl">'
