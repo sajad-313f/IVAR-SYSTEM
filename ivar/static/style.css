@@ -1396,3 +1396,9 @@ html,body{min-width:0}
 
 /* QR table ordering cards */
 .pos-qr-card{text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}.pos-qr-card img{width:180px;height:180px;max-width:100%;object-fit:contain;background:#fff;border-radius:12px;padding:7px}.pos-qr-card .small{overflow-wrap:anywhere}
+
+/* wrong password on the login screen: red field, one line of text, dots that fall off (see wrongPassword in ui.js) */
+.pw-wrong input{border-color:var(--bad);box-shadow:0 0 0 3px rgba(251,113,133,.2)}
+.pw-err{color:var(--bad);font-size:13px;margin:8px 2px 0}
+.pw-drops{position:fixed;inset:0;z-index:9999;pointer-events:none}
+.pw-drops i{position:absolute;left:0;top:0;width:9px;height:9px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--text);box-shadow:0 0 8px rgba(167,139,250,.75);will-change:transform}

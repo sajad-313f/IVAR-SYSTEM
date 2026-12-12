@@ -194,7 +194,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '67';   // bump with sw.js VER when the interface changes
+const UI_VER = '68';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => {
   const viewport = h('div', {class: 'brand-marquee-viewport', 'aria-label': 'اسم النظام والتاريخ والوقت'});
@@ -288,6 +288,36 @@ function pwField(input) {
   const b = h('button', {type: 'button', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; b.textContent = input.type === 'password' ? 'إظهار' : 'إخفاء'; }}, 'إظهار');
   return h('div', {class: 'pw'}, input, b);
 }
+/* wrong password on the login screen: the typed dots fall off the field and bounce away, the field empties, a red line says what happened */
+function wrongPassword(input, message) {
+  const box = input.closest('.pw') || input.parentElement, form = input.closest('form') || box;
+  const n = Math.min(Math.max(input.value.length, 4), 14), r = input.getBoundingClientRect(), floor = form.getBoundingClientRect().bottom - 6;
+  input.value = ''; input.focus();
+  box.classList.add('pw-wrong');
+  let msg = form.querySelector('.pw-err');
+  if (!msg) { msg = h('div', {class: 'pw-err', role: 'alert'}); box.after(msg); }
+  msg.textContent = message || 'كلمة المرور غير صحيحة. حاول مرة ثانية.';
+  input.addEventListener('input', () => { box.classList.remove('pw-wrong'); msg.remove(); }, {once: true});
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const layer = h('div', {class: 'pw-drops', 'aria-hidden': 'true'});
+  document.body.append(layer);
+  const dots = Array.from({length: n}, (_, i) => {
+    const el = h('i', {}); layer.append(el);
+    return {el, x: r.left + 16 + i * 11 + Math.random() * 3, y: r.top + r.height / 2, vx: (Math.random() - 0.5) * 240, vy: -40 - Math.random() * 140};
+  });
+  let last = performance.now(); const t0 = last;
+  const step = now => {
+    const dt = Math.min(0.034, (now - last) / 1000), age = (now - t0) / 1000; last = now;
+    dots.forEach(d => {
+      d.vy += 1900 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+      if (d.y > floor && d.vy > 0) { d.y = floor; d.vy *= -0.45; d.vx *= 0.8; }
+      d.el.style.transform = 'translate(' + d.x + 'px,' + d.y + 'px)';
+    });
+    layer.style.opacity = age > 1.1 ? Math.max(0, 1 - (age - 1.1) / 0.5) : 1;
+    if (age < 1.6) requestAnimationFrame(step); else layer.remove();
+  };
+  requestAnimationFrame(step);
+}
 /* the password rule that applies to the signed-in account (the owner can relax it in Settings) */
 const pwRule = () => { const n = state.pwMin || 10, w = n === 1 ? 'حرف واحد' : n === 2 ? 'حرفان' : n <= 10 ? n + ' أحرف' : n + ' حرفاً'; return w + ' على الأقل' + (n >= 10 ? '، أحرف وأرقام' : ''); };
 
@@ -299,11 +329,14 @@ async function screenLogin(root) {
     state.business = j.business_name || j.lounge || 'IVAR GAMING';
     if (j.enabled && j.staff.length) staff = j.staff;
   } catch (e) { /* classic form with the default brand */ }
-  const signIn = async (body, pwInput) => {
+  const signIn = async (body, pwInput, keepOnOther) => {
     try {
       const j = await POST('/api/login', body);
       state.user = j.user; state.csrf = j.csrf; history.replaceState(null, '', '#/home'); boot();   // one render: boot() reads the lounge name, then routes
-    } catch (er) { fail(er); if (pwInput) { pwInput.value = ''; pwInput.focus(); } }
+    } catch (er) {
+      if (pwInput && (er.status === 401 || er.status === 403)) return wrongPassword(pwInput, er.message);    // wrong name / password: the dots fall
+      fail(er); if (pwInput && !keepOnOther) { pwInput.value = ''; pwInput.focus(); }
+    }
   };
   function classic() {
     const id = h('input', {name: 'i', autocomplete: 'username', placeholder: 'البريد الإلكتروني أو الاسم الثلاثي', dir: 'auto'});
@@ -313,7 +346,7 @@ async function screenLogin(root) {
       staff ? h('button', {class: 'btn block', type: 'button', style: 'margin-top:10px', onclick: picker}, '← اختيار اسمي من القائمة') : null,
       h('p', {class: 'small'}, h('a', {href: '#/forgot'}, 'نسيت كلمة المرور؟')),
       h('p', {class: 'small muted'}, 'الموظفون يدخلون بالاسم الثلاثي وكلمة المرور. المالك والمدير يدخلون بالبريد.'));
-    form.addEventListener('submit', e => { e.preventDefault(); signIn({identifier: id.value, password: pw.value}); });
+    form.addEventListener('submit', e => { e.preventDefault(); signIn({identifier: id.value, password: pw.value}, pw, true); });
     clear(root).append(authShell('تسجيل الدخول', form));
   }
   function picker() {
