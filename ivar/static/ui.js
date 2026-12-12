@@ -194,7 +194,7 @@ const initials = name => (String(name || '').trim().split(/\s+/)[0] || '?').slic
 const iconTile = (ic, cls = '') => h('span', {class: 'ico ' + cls}, ic);
 
 /* ---------- auth screens ---------- */
-const UI_VER = '68';   // bump with sw.js VER when the interface changes
+const UI_VER = '69';   // bump with sw.js VER when the interface changes
 const versionText = () => `الإصدار: واجهة ${UI_VER} • خادم ${state.build || '؟'}`;
 const brandEl = name => {
   const viewport = h('div', {class: 'brand-marquee-viewport', 'aria-label': 'اسم النظام والتاريخ والوقت'});
@@ -288,35 +288,45 @@ function pwField(input) {
   const b = h('button', {type: 'button', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; b.textContent = input.type === 'password' ? 'إظهار' : 'إخفاء'; }}, 'إظهار');
   return h('div', {class: 'pw'}, input, b);
 }
-/* wrong password on the login screen: the typed dots fall off the field and bounce away, the field empties, a red line says what happened */
+/* wrong password on the login screen (same on phone, iPad and laptop): the red line appears, then the typed dots come off the field one by one
+   from the end, fall, bounce along the bottom edge of the card and fade. The real field is emptied at once and keeps the cursor. */
 function wrongPassword(input, message) {
   const box = input.closest('.pw') || input.parentElement, form = input.closest('form') || box;
-  const n = Math.min(Math.max(input.value.length, 4), 14), r = input.getBoundingClientRect(), floor = form.getBoundingClientRect().bottom - 6;
+  const typed = input.value.length, st = getComputedStyle(input), r = input.getBoundingClientRect();
   input.value = ''; input.focus();
-  box.classList.add('pw-wrong');
   let msg = form.querySelector('.pw-err');
   if (!msg) { msg = h('div', {class: 'pw-err', role: 'alert'}); box.after(msg); }
   msg.textContent = message || 'كلمة المرور غير صحيحة. حاول مرة ثانية.';
-  input.addEventListener('input', () => { box.classList.remove('pw-wrong'); msg.remove(); }, {once: true});
-  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const layer = h('div', {class: 'pw-drops', 'aria-hidden': 'true'});
-  document.body.append(layer);
+  input.addEventListener('input', () => msg.remove(), {once: true});
+  if (!typed || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+  const cv = document.createElement('canvas').getContext('2d'); cv.font = st.fontSize + ' ' + st.fontFamily;
+  const step = Math.max(9, cv.measureText('\u2022').width * 1.15 || 12), dia = Math.round(step * 0.62);        // one dot per typed letter, like the field showed
+  const padL = parseFloat(st.paddingLeft) + parseFloat(st.borderLeftWidth), room = r.width - padL - parseFloat(st.paddingRight) - 4;
+  const n = Math.max(1, Math.min(typed, Math.floor(room / step), 24));
+  const card = input.closest('.auth-card') || form, vv = window.visualViewport;
+  const visibleBottom = vv ? vv.offsetTop + vv.height : innerHeight;                                           // phone keyboard open: land above it
+  const floor = Math.max(r.bottom + 90, Math.min(card.getBoundingClientRect().bottom - 8, visibleBottom - 12));
+  const layer = h('div', {class: 'pw-drops', 'aria-hidden': 'true'}); document.body.append(layer);
+  const ph = input.placeholder; input.placeholder = ''; setTimeout(() => { input.placeholder = ph; }, 180 + n * 45 + 200);   // an empty field while the dots leave
+  const t0 = performance.now();
   const dots = Array.from({length: n}, (_, i) => {
-    const el = h('i', {}); layer.append(el);
-    return {el, x: r.left + 16 + i * 11 + Math.random() * 3, y: r.top + r.height / 2, vx: (Math.random() - 0.5) * 240, vy: -40 - Math.random() * 140};
+    const el = h('i', {style: 'width:' + dia + 'px;height:' + dia + 'px;margin:' + (-dia / 2) + 'px 0 0 ' + (-dia / 2) + 'px'}); layer.append(el);
+    return {el, x: r.left + padL + step * (i + 0.5), y: r.top + r.height / 2, vx: 15 + Math.random() * 90, vy: 0, at: 180 + (n - 1 - i) * 45, free: false};   // the last typed dot leaves first
   });
-  let last = performance.now(); const t0 = last;
-  const step = now => {
-    const dt = Math.min(0.034, (now - last) / 1000), age = (now - t0) / 1000; last = now;
+  const frame = now => {
+    const ms = now - t0, dt = Math.min(0.034, (now - (frame.last || now)) / 1000); frame.last = now;
     dots.forEach(d => {
-      d.vy += 1900 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
-      if (d.y > floor && d.vy > 0) { d.y = floor; d.vy *= -0.45; d.vx *= 0.8; }
+      if (!d.free && ms >= d.at) d.free = true;
+      if (d.free) {
+        d.vy += 2300 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+        if (d.y > floor && d.vy > 0) { d.y = floor; d.vy *= -0.38; d.vx *= 0.9; if (Math.abs(d.vy) < 40) d.vy = 0; }
+      }
       d.el.style.transform = 'translate(' + d.x + 'px,' + d.y + 'px)';
     });
-    layer.style.opacity = age > 1.1 ? Math.max(0, 1 - (age - 1.1) / 0.5) : 1;
-    if (age < 1.6) requestAnimationFrame(step); else layer.remove();
+    layer.style.opacity = ms > 1500 ? Math.max(0, 1 - (ms - 1500) / 500) : 1;
+    if (ms < 2000) requestAnimationFrame(frame); else layer.remove();
   };
-  requestAnimationFrame(step);
+  requestAnimationFrame(frame);
 }
 /* the password rule that applies to the signed-in account (the owner can relax it in Settings) */
 const pwRule = () => { const n = state.pwMin || 10, w = n === 1 ? 'حرف واحد' : n === 2 ? 'حرفان' : n <= 10 ? n + ' أحرف' : n + ' حرفاً'; return w + ' على الأقل' + (n >= 10 ? '، أحرف وأرقام' : ''); };
@@ -329,12 +339,12 @@ async function screenLogin(root) {
     state.business = j.business_name || j.lounge || 'IVAR GAMING';
     if (j.enabled && j.staff.length) staff = j.staff;
   } catch (e) { /* classic form with the default brand */ }
-  const signIn = async (body, pwInput, keepOnOther) => {
+  const signIn = async (body, pwInput, keepOnOther, wrongText) => {
     try {
       const j = await POST('/api/login', body);
       state.user = j.user; state.csrf = j.csrf; history.replaceState(null, '', '#/home'); boot();   // one render: boot() reads the lounge name, then routes
     } catch (er) {
-      if (pwInput && (er.status === 401 || er.status === 403)) return wrongPassword(pwInput, er.message);    // wrong name / password: the dots fall
+      if (pwInput && (er.status === 401 || er.status === 403)) return wrongPassword(pwInput, er.status === 401 ? (wrongText || (er.message + '. حاول مرة ثانية.')) : er.message);    // wrong name / password: the dots fall
       fail(er); if (pwInput && !keepOnOther) { pwInput.value = ''; pwInput.focus(); }
     }
   };
@@ -363,7 +373,7 @@ async function screenLogin(root) {
     const form = h('form', {}, h('div', {class: 'who who-on'}, h('span', {class: 'av'}, initials(u.name)), h('span', {class: 'wn'}, h('b', {}, u.name), h('small', {}, u.role_label))),
       pwField(pw), h('button', {class: 'btn pri block', style: 'margin-top:14px', type: 'submit'}, 'دخول'),
       h('button', {class: 'btn block sm', type: 'button', style: 'margin-top:10px', onclick: picker}, '← ماكو أنا، غيّر الاسم'));
-    form.addEventListener('submit', e => { e.preventDefault(); if (pw.value) signIn({user_id: u.id, password: pw.value}, pw); });
+    form.addEventListener('submit', e => { e.preventDefault(); if (pw.value) signIn({user_id: u.id, password: pw.value}, pw, false, 'كلمة المرور غير صحيحة. حاول مرة ثانية.'); });
     clear(root).append(authShell('أهلاً ' + u.name.split(' ')[0], form));
     pw.focus();   // straight to the password field (still inside the tap, so the iPhone keyboard opens)
   }

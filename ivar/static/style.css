@@ -126,7 +126,7 @@ input[type=checkbox]{accent-color:var(--acc)}
 .auth-card .sec{margin:20px 0 4px;padding-top:14px;border-top:1px solid var(--line);font-weight:600;font-size:15px}
 .auth-card .sec:first-of-type{border:0;margin-top:10px;padding-top:0}
 .pw{position:relative}.pw button{position:absolute;inset-inline-end:6px;top:50%;transform:translateY(-50%);min-height:34px;padding:0 10px;border:0;background:none;color:var(--mut);cursor:pointer}
-.pw input{padding-inline-end:56px}
+.pw input{padding-inline-end:56px}.pw input[dir=ltr]{padding-inline-start:58px;padding-inline-end:14px}   /* a left-to-right field keeps its letters clear of the إظهار button, which sits on the left of an Arabic page */
 
 /* ---------- home ---------- */
 .hero-banner{position:relative;overflow:hidden;border-radius:28px;padding:20px 18px;margin-bottom:14px;border:1px solid var(--line2);background:linear-gradient(120deg,rgba(34,211,238,.14),rgba(139,92,246,.2) 55%,rgba(236,72,153,.18)),rgba(10,14,44,.6);min-height:132px}
@@ -1397,8 +1397,7 @@ html,body{min-width:0}
 /* QR table ordering cards */
 .pos-qr-card{text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}.pos-qr-card img{width:180px;height:180px;max-width:100%;object-fit:contain;background:#fff;border-radius:12px;padding:7px}.pos-qr-card .small{overflow-wrap:anywhere}
 
-/* wrong password on the login screen: red field, one line of text, dots that fall off (see wrongPassword in ui.js) */
-.pw-wrong input{border-color:var(--bad);box-shadow:0 0 0 3px rgba(251,113,133,.2)}
+/* wrong password on the login screen: one red line, dots that come off the field and fall (see wrongPassword in ui.js) */
 .pw-err{color:var(--bad);font-size:13px;margin:8px 2px 0}
 .pw-drops{position:fixed;inset:0;z-index:9999;pointer-events:none}
-.pw-drops i{position:absolute;left:0;top:0;width:9px;height:9px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--text);box-shadow:0 0 8px rgba(167,139,250,.75);will-change:transform}
+.pw-drops i{position:absolute;left:0;top:0;border-radius:50%;background:var(--text);box-shadow:0 0 8px rgba(167,139,250,.7);will-change:transform}
